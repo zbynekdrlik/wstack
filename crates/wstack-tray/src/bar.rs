@@ -3,7 +3,7 @@
 use crate::{Does, Line, Picture, Shown, Tray};
 use std::io;
 use std::path::Path;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
@@ -25,14 +25,31 @@ pub struct Bar {
     click: Option<Does>,
     clicked: Option<Instant>,
     news: Receiver<Shown>,
-    shown: Shown,
+    /// Nothing before the first answer, so that it is always told to the system: the library does
+    /// not say when the system refused the icon itself.
+    shown: Option<Shown>,
     /// The system did not take the last change.
     is_refused: bool,
+    /// How often it did not.
+    #[cfg(windows)]
+    pub refusals: u32,
 }
 
 /// Whether a click so long after the last one belongs to it.
 fn is_second(since: Option<Duration>) -> bool {
     since.is_some_and(|since| since < DOUBLE)
+}
+
+/// What `look` has answered since the last time.
+fn answer(news: &Receiver<Shown>) -> io::Result<Option<Shown>> {
+    match news.try_recv() {
+        Ok(shown) => Ok(Some(shown)),
+        Err(TryRecvError::Empty) => Ok(None),
+        // It would say for good what was true once.
+        Err(TryRecvError::Disconnected) => Err(io::Error::other(
+            "the application is not asked any more: `look` has panicked",
+        )),
+    }
 }
 
 /// One `&` would underline the letter after it.
@@ -112,8 +129,10 @@ impl Bar {
             click: tray.click,
             clicked: None,
             news,
-            shown: tray.first,
+            shown: None,
             is_refused: false,
+            #[cfg(windows)]
+            refusals: 0,
         })
     }
 
@@ -123,14 +142,14 @@ impl Bar {
     }
 
     /// Does what was asked for since the last time; `false` when it is to end.
-    pub fn turn(&mut self) -> bool {
-        while let Ok(shown) = self.news.try_recv() {
+    pub fn turn(&mut self) -> io::Result<bool> {
+        while let Some(shown) = answer(&self.news)? {
             self.show(shown);
         }
         while let Ok(MenuEvent { id }) = MenuEvent::receiver().try_recv() {
             if self.end.as_ref() == Some(&id) {
                 tracing::info!("the icon was ended in its menu");
-                return false;
+                return Ok(false);
             }
             if let Some((_, does)) = self.does.iter_mut().find(|(line, _)| *line == id) {
                 does();
@@ -147,15 +166,16 @@ impl Bar {
             };
             let since = self.clicked.map(|last| last.elapsed());
             if let (Some(does), false) = (&mut self.click, is_second(since)) {
-                self.clicked = Some(Instant::now());
                 does();
+                // Now: a second click may have waited until it was done.
+                self.clicked = Some(Instant::now());
             }
         }
-        true
+        Ok(true)
     }
 
     fn show(&mut self, shown: Shown) {
-        if self.shown == shown && !self.is_refused {
+        if self.shown.as_ref() == Some(&shown) && !self.is_refused {
             return;
         }
         self.line.set_text(plain(&shown.line));
@@ -174,7 +194,11 @@ impl Bar {
             (Err(_), true) => {}
         }
         self.is_refused = changed.is_err();
-        self.shown = shown;
+        #[cfg(windows)]
+        {
+            self.refusals += u32::from(self.is_refused);
+        }
+        self.shown = Some(shown);
     }
 }
 
@@ -199,6 +223,18 @@ mod tests {
     fn two_quick_clicks_are_one() {
         assert!(!is_second(None) && !is_second(Some(DOUBLE)));
         assert!(is_second(Some(DOUBLE - Duration::from_millis(1))));
+    }
+
+    #[test]
+    fn an_application_that_is_not_asked_any_more_is_an_error() {
+        let (tell, news) = channel();
+        assert!(answer(&news).unwrap().is_none());
+        let picture = Picture::draw(1, |_, _| None);
+        let line = "well".into();
+        tell.send(Shown { picture, line }).unwrap();
+        drop(tell);
+        assert_eq!(answer(&news).unwrap().unwrap().line, "well");
+        assert!(answer(&news).is_err());
     }
 
     #[test]

@@ -101,7 +101,7 @@ pub struct Shown {
 pub enum Ended {
     /// Somebody ended it: in its menu, or on Windows another program with `end`.
     ByHand,
-    /// This session has the icon already.
+    /// This session has the icon already; on Linux this user, whose sessions share their folder.
     ThereIsOne,
 }
 
@@ -174,7 +174,8 @@ impl Tray {
     ///
     /// # Errors
     ///
-    /// Fails when there is no desktop for an icon.
+    /// Fails when there is no desktop for an icon, and when `look` panics. On Windows it waits for a
+    /// desktop that has no bar yet.
     pub fn run(self, look: impl FnMut() -> Shown + Send + 'static) -> io::Result<Ended> {
         system::run(self, Box::new(look))
     }

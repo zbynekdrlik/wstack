@@ -5,19 +5,21 @@ use crate::bar::{Bar, TURN};
 use crate::choice::{Choice, Known, choice};
 use crate::{Ended, Shown, Tray};
 use std::io;
+use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, GetLastError, HANDLE, HWND, LPARAM,
-    WAIT_ABANDONED, WAIT_OBJECT_0, WPARAM,
+    CloseHandle, ERROR_FILE_NOT_FOUND, HANDLE, HWND, LPARAM, WAIT_ABANDONED, WAIT_OBJECT_0, WPARAM,
 };
 use windows::Win32::System::Threading::{
-    CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, OpenEventW, OpenMutexW,
-    SYNCHRONIZATION_SYNCHRONIZE, SetEvent, WaitForSingleObject,
+    CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, INFINITE, MUTEX_MODIFY_STATE, OpenEventW,
+    OpenMutexW, ReleaseMutex, SYNCHRONIZATION_SYNCHRONIZE, SetEvent, WaitForSingleObject,
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, PostMessageW,
-    QS_ALLINPUT, RegisterWindowMessageW, SW_SHOWNORMAL, TranslateMessage,
+    DispatchMessageW, IsWindow, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW,
+    PostMessageW, QS_ALLINPUT, RegisterWindowMessageW, SW_SHOWNORMAL, TranslateMessage,
+    WM_CANCELMODE,
 };
 use windows::core::{HSTRING, w};
 use winreg::RegKey;
@@ -25,19 +27,46 @@ use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE};
 
 /// Where Windows keeps which icons are shown.
 const ICONS: &str = r"Control Panel\NotifyIconSettings";
-/// How often it is looked whether Windows knows the icon, and for how long.
+/// How often it is looked whether Windows knows the icon: often at first, and then for as long as it
+/// takes, since the bar may come late.
 const LOOK: Duration = Duration::from_millis(500);
 const LOOKS: u32 = 120;
+const LATER: Duration = Duration::from_secs(10);
 /// How long [`end`] waits for the icon to be gone.
 const GONE: Duration = Duration::from_secs(5);
 
 /// Of the session of the user, and closed when it is dropped.
 struct Handle(HANDLE);
 
+// SAFETY: a handle of the kernel is the same on every thread.
+unsafe impl Send for Handle {}
+// SAFETY: as above.
+unsafe impl Sync for Handle {}
+
 impl Drop for Handle {
     fn drop(&mut self) {
         // SAFETY: it is ours and is closed once.
         let _ = unsafe { CloseHandle(self.0) };
+    }
+}
+
+/// That the icon is this one's. It has to be let go on the thread that took it.
+struct One(Handle);
+
+impl One {
+    /// Waits for it for so long.
+    fn take(handle: Handle, most: Duration) -> Option<Self> {
+        // SAFETY: the handle lives over the call.
+        let taken = unsafe { WaitForSingleObject(handle.0, most.as_millis() as u32) };
+        // Whoever had it may have been killed.
+        (taken == WAIT_OBJECT_0 || taken == WAIT_ABANDONED).then_some(Self(handle))
+    }
+}
+
+impl Drop for One {
+    fn drop(&mut self) {
+        // SAFETY: this thread has it.
+        let _ = unsafe { ReleaseMutex(self.0.0) };
     }
 }
 
@@ -50,40 +79,46 @@ fn end_of(name: &str) -> HSTRING {
 }
 
 pub fn run(tray: Tray, look: Box<dyn FnMut() -> Shown + Send>) -> io::Result<Ended> {
-    // SAFETY: plain calls; the names live over them.
-    let (_one, is_there) = unsafe {
-        let one = CreateMutexW(None, true, &one_of(&tray.name))?;
-        let is_there = GetLastError() == ERROR_ALREADY_EXISTS;
-        (Handle(one), is_there)
-    };
-    if is_there {
+    // SAFETY: a plain call; the name lives over it.
+    let one = Handle(unsafe { CreateMutexW(None, false, &one_of(&tray.name))? });
+    // For a moment another program may look whether there is one.
+    let Some(_one) = One::take(one, TURN) else {
         tracing::info!("this session has the icon already");
         return Ok(Ended::ThereIsOne);
-    }
-    // SAFETY: as above.
-    let end = Handle(unsafe { CreateEventW(None, false, false, &end_of(&tray.name))? });
+    };
+    let end = end_of(&tray.name);
     let mut bar = Bar::new(tray, look, None)?;
+    let window = HWND(bar.icon().window_handle().cast());
+    let end = End::hear(&end, window)?;
     let own = std::env::current_exe()?.display().to_string();
-    let (mut looks, mut looked) = (0, Instant::now());
+    let (mut looks, mut looked, mut refusals) = (0, Instant::now(), 0);
+    let mut is_known = false;
     loop {
         pump();
-        if !bar.turn() {
+        // SAFETY: a plain call.
+        if !unsafe { IsWindow(Some(window)) }.as_bool() {
+            return Err(io::Error::other("another program closed the icon"));
+        }
+        if !bar.turn()? {
             return Ok(Ended::ByHand);
         }
-        if looks < LOOKS && looked.elapsed() >= LOOK {
+        if bar.refusals != refusals {
+            // The library does not add it again when there was no bar at the start.
+            refusals = bar.refusals;
+            add_again(window)?;
+        }
+        let every = if looks < LOOKS { LOOK } else { LATER };
+        if !is_known && looked.elapsed() >= every {
             (looks, looked) = (looks + 1, Instant::now());
-            match keep_shown(&own, &bar) {
-                Ok(true) => looks = LOOKS,
-                Ok(false) => {}
-                Err(error) => {
-                    tracing::warn!(%error, "the icon may be hidden behind the arrow");
-                    looks = LOOKS;
-                }
-            }
+            is_known = keep_shown(&own, window).unwrap_or_else(|error| {
+                tracing::warn!(%error, "the icon may be hidden behind the arrow");
+                true
+            });
         }
         let most = TURN.as_millis() as u32;
         // SAFETY: the handle lives over the call, which ends when there is a message too.
-        let woken = unsafe { MsgWaitForMultipleObjects(Some(&[end.0]), false, most, QS_ALLINPUT) };
+        let woken =
+            unsafe { MsgWaitForMultipleObjects(Some(&[end.event()]), false, most, QS_ALLINPUT) };
         if woken == WAIT_OBJECT_0 {
             tracing::info!("another program ended the icon");
             return Ok(Ended::ByHand);
@@ -91,40 +126,87 @@ pub fn run(tray: Tray, look: Box<dyn FnMut() -> Shown + Send>) -> io::Result<End
     }
 }
 
+/// Hears of [`end`], also while the menu is open: Windows gives the thread back only when that is
+/// closed.
+struct End {
+    /// It stays set once it is.
+    event: Arc<Handle>,
+    closes: Option<JoinHandle<()>>,
+}
+
+impl End {
+    fn hear(name: &HSTRING, window: HWND) -> io::Result<Self> {
+        // SAFETY: a plain call; the name lives over it.
+        let event = Arc::new(Handle(unsafe { CreateEventW(None, true, false, name)? }));
+        let (heard, window) = (Arc::clone(&event), window.0 as isize);
+        let closes = std::thread::Builder::new().name("tray end".into());
+        let closes = closes.spawn(move || {
+            // SAFETY: the handle lives over the call, and a window that is gone gets no message.
+            unsafe {
+                WaitForSingleObject(heard.0, INFINITE);
+                let window = HWND(window as *mut _);
+                let _ = PostMessageW(Some(window), WM_CANCELMODE, WPARAM(0), LPARAM(0));
+            }
+        })?;
+        let closes = Some(closes);
+        Ok(Self { event, closes })
+    }
+
+    fn event(&self) -> HANDLE {
+        self.event.0
+    }
+}
+
+impl Drop for End {
+    fn drop(&mut self) {
+        // SAFETY: the handle is ours.
+        let is_told = unsafe { SetEvent(self.event.0) }.is_ok();
+        if let (Some(closes), true) = (self.closes.take(), is_told) {
+            let _ = closes.join();
+        }
+    }
+}
+
 /// Ends the icon with this name that runs in this session, such as the one of the version before,
 /// and waits until it is gone. Whether there was one.
 ///
+/// It finds only the icon of its own session, so whatever installs a new version calls it as the
+/// user and not as the system. An icon that this crate did not make does not hear it, also when it
+/// has the same name.
+///
 /// # Errors
 ///
-/// Fails when it is not gone within five seconds.
+/// Fails when it is not gone within five seconds, such as when what a line of its menu does takes
+/// longer.
 pub fn end(name: &str) -> io::Result<bool> {
-    // SAFETY: plain calls; the names live over them, and the handles are ours.
-    unsafe {
-        let one = match OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &one_of(name)) {
-            Ok(one) => Handle(one),
-            Err(error) if error.code() == ERROR_FILE_NOT_FOUND.to_hresult() => return Ok(false),
-            Err(error) => return Err(error.into()),
-        };
-        let start = Instant::now();
-        // It is there a moment before it can be told anything.
-        let end = loop {
-            match OpenEventW(EVENT_MODIFY_STATE, false, &end_of(name)) {
-                Ok(end) => break Handle(end),
-                Err(error) if start.elapsed() > GONE => return Err(error.into()),
-                Err(_) => std::thread::sleep(TURN),
+    let start = Instant::now();
+    let mut is_told = false;
+    loop {
+        // SAFETY: plain calls; the names live over them, and the handles are ours.
+        let one = unsafe {
+            if !is_told && let Ok(end) = OpenEventW(EVENT_MODIFY_STATE, false, &end_of(name)) {
+                SetEvent(Handle(end).0)?;
+                is_told = true;
+            }
+            let rights = SYNCHRONIZATION_SYNCHRONIZE | MUTEX_MODIFY_STATE;
+            match OpenMutexW(rights, false, &one_of(name)) {
+                Ok(one) => Handle(one),
+                Err(error) if error.code() == ERROR_FILE_NOT_FOUND.to_hresult() => {
+                    return Ok(is_told);
+                }
+                Err(error) => return Err(error.into()),
             }
         };
-        SetEvent(end.0)?;
-        // It is the icon's until its thread ends.
-        let gone = WaitForSingleObject(one.0, GONE.as_millis() as u32);
-        if gone == WAIT_OBJECT_0 || gone == WAIT_ABANDONED {
+        if One::take(one, TURN).is_some() {
             return Ok(true);
         }
+        if start.elapsed() > GONE {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "the icon does not end",
+            ));
+        }
     }
-    Err(io::Error::new(
-        io::ErrorKind::TimedOut,
-        "the icon does not end",
-    ))
 }
 
 /// Handles what Windows sent to the icon and its menu.
@@ -140,7 +222,7 @@ fn pump() {
 }
 
 /// Has the icon shown beside the clock as [`choice`] says; `true` when there is no more to do.
-fn keep_shown(own: &str, bar: &Bar) -> io::Result<bool> {
+fn keep_shown(own: &str, window: HWND) -> io::Result<bool> {
     let user = RegKey::predef(HKEY_CURRENT_USER);
     let icons = match user.open_subkey_with_flags(ICONS, KEY_READ) {
         Ok(icons) => icons,
@@ -162,7 +244,7 @@ fn keep_shown(own: &str, bar: &Bar) -> io::Result<bool> {
         Choice::Show(key) => {
             let icon = icons.open_subkey_with_flags(key, KEY_SET_VALUE)?;
             icon.set_value("IsPromoted", &1_u32)?;
-            add_again(bar)?;
+            add_again(window)?;
             tracing::info!("the icon is shown beside the clock");
         }
     }
@@ -171,9 +253,8 @@ fn keep_shown(own: &str, bar: &Bar) -> io::Result<bool> {
 
 /// Windows looks at the choice only when the icon comes. The library takes it away and adds it when
 /// it hears that there is a new bar.
-fn add_again(bar: &Bar) -> io::Result<()> {
-    let window = HWND(bar.icon().window_handle().cast());
-    // SAFETY: plain calls; the window is the icon's, which is there.
+fn add_again(window: HWND) -> io::Result<()> {
+    // SAFETY: plain calls; the window is the icon's.
     unsafe {
         let new_bar = RegisterWindowMessageW(w!("TaskbarCreated"));
         PostMessageW(Some(window), new_bar, WPARAM(0), LPARAM(0))?;

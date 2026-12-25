@@ -28,7 +28,7 @@ pub enum Choice {
 /// What to do with the icon of the program `own`: a choice that is there stays, and otherwise the
 /// one for the newest version before counts. Whoever never chose has it shown.
 pub fn choice(all: &[Known], own: &str) -> Choice {
-    let is_own = |icon: &&Known| plain(&icon.program) == plain(own);
+    let is_own = |icon: &&Known| is_at(&icon.program, own);
     // Windows may have written it down twice.
     let mut mine = all.iter().filter(is_own).peekable();
     if mine.peek().is_none() {
@@ -47,6 +47,19 @@ pub fn choice(all: &[Known], own: &str) -> Choice {
     match before {
         Some((_, 0)) => Choice::Leave,
         _ => Choice::Show(new.key.clone()),
+    }
+}
+
+/// Whether `known` is the program `own`. Of one in a folder of Windows' own, such as `Program
+/// Files`, Windows writes the folder as a number: `{6D80…}\\example\\example.exe`.
+fn is_at(known: &str, own: &str) -> bool {
+    let (known, own) = (plain(known), plain(own));
+    let rest = known
+        .strip_prefix('{')
+        .and_then(|rest| rest.split_once('}'));
+    match rest {
+        Some((_, rest)) => rest.starts_with('\\') && own.ends_with(rest),
+        None => known == own,
     }
 }
 
@@ -158,6 +171,21 @@ mod tests {
         let own = r"C:\example\example-tray.exe";
         let all = [known("before", "1.60.8", Some(0)), at("own", own, None)];
         assert_eq!(choice(&all, own), Choice::Leave);
+    }
+
+    #[test]
+    fn a_folder_of_windows_may_be_a_number() {
+        let own = r"C:\Program Files\example\1.60.9\example.exe";
+        let of = |rest: &str, shown| {
+            let folder = "{6D809377-6AF0-444B-8957-A3773F02200E}";
+            at("own", &format!("{folder}{rest}"), shown)
+        };
+        let is = r"\Example\1.60.9\example.exe";
+        assert_eq!(choice(&[of(is, None)], own), show());
+        assert_eq!(choice(&[of(is, Some(0))], own), Choice::Leave);
+        for other in [r"\other\1.60.9\example.exe", "", "example.exe"] {
+            assert_eq!(choice(&[of(other, None)], own), Choice::Wait, "{other}");
+        }
     }
 
     #[test]

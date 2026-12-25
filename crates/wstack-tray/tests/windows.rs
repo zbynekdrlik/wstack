@@ -3,6 +3,11 @@
 
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
+use windows::Win32::Foundation::{LPARAM, WPARAM};
+use windows::Win32::UI::WindowsAndMessaging::{
+    FindWindowW, PostMessageW, WM_RBUTTONDOWN, WM_RBUTTONUP,
+};
+use windows::core::{PCWSTR, w};
 
 fn example() -> Command {
     Command::new(env!("CARGO_BIN_EXE_wstack-tray-example"))
@@ -15,6 +20,26 @@ impl Drop for Process {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
+    }
+}
+
+/// As a click with the right button does. While the menu is open the icon hears nothing else.
+#[allow(unsafe_code)] // Windows' own functions
+fn open_menu() {
+    /// What the library is told of the mouse with.
+    const OF_THE_MOUSE: u32 = 6002;
+    let start = Instant::now();
+    // SAFETY: plain calls; the names are there for good.
+    unsafe {
+        let icon = FindWindowW(w!("tray_icon_app"), PCWSTR::null()).unwrap();
+        for button in [WM_RBUTTONDOWN, WM_RBUTTONUP] {
+            let button = LPARAM(button as isize);
+            PostMessageW(Some(icon), OF_THE_MOUSE, WPARAM(0), button).unwrap();
+        }
+        while FindWindowW(w!("#32768"), PCWSTR::null()).is_err() {
+            assert!(start.elapsed() < Duration::from_secs(10), "no menu");
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 }
 
@@ -36,6 +61,7 @@ fn a_session_has_one_and_the_next_version_can_end_it() {
         assert!(start.elapsed() < Duration::from_secs(20), "both are there");
     }
     assert_eq!(first.0.try_wait().unwrap(), None);
+    open_menu();
     let start = Instant::now();
     assert_eq!(end(), Some(0));
     assert!(first.0.wait().unwrap().success());

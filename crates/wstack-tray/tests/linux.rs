@@ -23,7 +23,7 @@ use zbus::connection::Builder;
 use zbus::{Connection, OwnedObjectPath, OwnedVariant, Proxy, Structure, Variant};
 
 const LONG: Duration = Duration::from_secs(10);
-const NAME: &str = "wstack-tray-example";
+const PICTURES: &str = "wstack-tray-example-pictures";
 const PAGE: &str = "https://page.example.org/?a=1&b=2";
 
 /// Ends with the test.
@@ -167,6 +167,8 @@ impl Desk {
             fs::write(&program, text).unwrap();
             fs::set_permissions(&program, Permissions::from_mode(0o755)).unwrap();
         };
+        // One that was killed has left it.
+        fs::create_dir_all(folder.path().join(PICTURES).join("old")).unwrap();
         program("firefox", "echo \"$*\" > opened");
         let run = "echo \"$*\" > run\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"";
         program("systemd-run", run);
@@ -308,9 +310,10 @@ fn until(what: &str, mut is: impl FnMut() -> bool) {
 fn its_menu_says_how_the_application_is_and_does_what_it_is_given() {
     let mut desk = Desk::new(r#""all is well""#);
     let (menu, pictures) = desk.menu();
-    let own = desk.folder.path().join(NAME);
+    let own = desk.folder.path().join(PICTURES);
     let is_own = Path::new(&pictures).starts_with(&own);
     assert!(is_own, "other icons have the usual one: {pictures}");
+    assert!(!own.join("old").exists());
     // For a moment the menu has no lines.
     let first = |wanted: &str| {
         let is = || lines(&menu).first().is_some_and(|line| line.1 == wanted);
@@ -370,5 +373,8 @@ fn without_a_desktop_it_is_an_error() {
     let mut alone = start("1", ":none", "unix:path=/none", folder.path());
     assert_eq!(alone.status().unwrap().code(), Some(1));
     let mut alone = start("1", ":none", "unix:path=/none", &folder.path().join("none"));
+    assert_eq!(alone.status().unwrap().code(), Some(1));
+    let mut alone = start("1", ":none", "unix:path=/none", folder.path());
+    alone.env_remove("XDG_RUNTIME_DIR");
     assert_eq!(alone.status().unwrap().code(), Some(1));
 }
