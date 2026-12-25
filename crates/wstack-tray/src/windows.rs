@@ -91,7 +91,7 @@ pub fn run(tray: Tray, look: Box<dyn FnMut() -> Shown + Send>) -> io::Result<End
     let window = HWND(bar.icon().window_handle().cast());
     let end = End::hear(&end, window)?;
     let own = std::env::current_exe()?.display().to_string();
-    let (mut looks, mut looked, mut refusals) = (0, Instant::now(), 0);
+    let (mut looks, mut looked) = (0, Instant::now());
     let mut is_known = false;
     loop {
         pump();
@@ -102,9 +102,8 @@ pub fn run(tray: Tray, look: Box<dyn FnMut() -> Shown + Send>) -> io::Result<End
         if !bar.turn()? {
             return Ok(Ended::ByHand);
         }
-        if bar.refusals != refusals {
+        if std::mem::take(&mut bar.is_to_add) {
             // The library does not add it again when there was no bar at the start.
-            refusals = bar.refusals;
             add_again(window)?;
         }
         let every = if looks < LOOKS { LOOK } else { LATER };
