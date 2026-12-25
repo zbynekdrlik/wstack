@@ -30,9 +30,9 @@ pub struct Bar {
     shown: Option<Shown>,
     /// The system did not take the last change.
     is_refused: bool,
-    /// How often it did not.
+    /// The same, for whoever adds the icon again and takes this back.
     #[cfg(windows)]
-    pub refusals: u32,
+    pub is_to_add: bool,
 }
 
 /// Whether a click so long after the last one belongs to it.
@@ -132,7 +132,7 @@ impl Bar {
             shown: None,
             is_refused: false,
             #[cfg(windows)]
-            refusals: 0,
+            is_to_add: false,
         })
     }
 
@@ -195,8 +195,8 @@ impl Bar {
         }
         self.is_refused = changed.is_err();
         #[cfg(windows)]
-        {
-            self.refusals += u32::from(self.is_refused);
+        if self.is_refused {
+            self.is_to_add = true;
         }
         self.shown = Some(shown);
     }

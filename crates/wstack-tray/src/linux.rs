@@ -8,7 +8,7 @@ use std::ffi::OsStr;
 use std::fs::{File, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, ExitStatus};
 use std::rc::Rc;
 
 pub fn run(tray: Tray, look: Box<dyn FnMut() -> Shown + Send>) -> io::Result<Ended> {
@@ -31,9 +31,8 @@ pub fn run(tray: Tray, look: Box<dyn FnMut() -> Shown + Send>) -> io::Result<End
     // The usual one is shared by all icons of the library, and each would write over the others.
     let folder = folder.join(format!("{}-pictures", tray.name));
     // One that was killed leaves its own there.
-    match std::fs::remove_dir_all(&folder) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-        _ => {}
+    if folder.exists() {
+        std::fs::remove_dir_all(&folder)?;
     }
     let mut bar = Bar::new(tray, look, Some(&folder))?;
     let ended = Rc::new(Cell::new(Ok(Ended::ByHand)));
@@ -76,10 +75,12 @@ pub fn open(url: &str) {
         Ok(mut child) => {
             let url = url.to_owned();
             // A browser that is there already is only told the address, and this one ends at once.
-            std::thread::spawn(move || match child.wait() {
-                Ok(status) if status.success() => tracing::info!(url, "opened"),
-                other => {
-                    tracing::error!(url, program = %program.display(), ?other, "nothing opened");
+            std::thread::spawn(move || {
+                let ended = child.wait();
+                if ended.as_ref().is_ok_and(ExitStatus::success) {
+                    tracing::info!(url, "opened");
+                } else {
+                    tracing::error!(url, program = %program.display(), ?ended, "nothing opened");
                 }
             });
         }
