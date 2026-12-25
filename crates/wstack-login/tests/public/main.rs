@@ -273,7 +273,8 @@ async fn nothing_secret_is_in_an_event_that_is_written_down() {
         .header(header::CONTENT_TYPE, "application/json")
         .header(header::COOKIE, "example=secret");
     ask(&web, request, body.into()).await;
-    enter(&web, "secret", "1").await;
+    // The longest name there can be.
+    enter(&web, &"x".repeat(256), "1").await;
     enter(&web, "anna", "secret").await;
     let long = enter(&web, &"x".repeat(257), "1").await;
     assert_eq!(long.status(), StatusCode::NOT_FOUND);
