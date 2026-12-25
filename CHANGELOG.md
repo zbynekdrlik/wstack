@@ -2,6 +2,10 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.3.0
+
+- New: `wstack-tray`, the icon beside the clock, on Windows and on Linux, from the ones of fohmixer, smixer, wall-songs, vswitcher and intercom. The application gives the picture, the line and what the menu does; the part keeps one icon in a session, has Windows show it after an update as the user chose, and ends the one of the version before (`end`). Also by themselves: `open`, `copy`, `ask`, `own_address`. On Linux it is GTK 0.19, so a window with `wry` in the same program needs 0.58.
+
 ## 0.2.0
 
 - `wstack-login`: logging in with a PIN, out of fohmixer's, iemmixer's and smixer's. The application gives the names a PIN can belong to. Hashes made with the pepper of fohmixer or iemmixer, or without one as smixer's, stay valid; put them into `pins.json`, a name and its hash each. Signed tokens (JWT) are replaced by a cookie whose login is kept on the server and can be ended, so everybody logs in once more after the change. What is different from the copies: a login ends when it was not used for 90 days (7 days after it was made in fohmixer and iemmixer), and also on the device that changed its own PIN, which has to log in anew; a handler asks `Door::who`, which refuses requests from the page of somebody else, as a cookie needs it; whoever takes a person off a list removes their PIN too. An application that writes down who logged in calls `Login::enter` itself and answers with `Door::answer`.

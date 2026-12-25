@@ -1,14 +1,14 @@
 # wstack
 
-Shared Rust parts around a web page: HTTPS, login, listening in the browser, look and controls.
+Shared Rust parts around a web page: HTTPS, login, listening in the browser, the tray icon, look and controls.
 
 An application takes a part by a tag, and of the part only the half that it needs:
 
 ```toml
 # the server
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.2.0", features = ["serve"] }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.3.0", features = ["serve"] }
 # the page, compiled to WebAssembly
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.2.0" }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.3.0" }
 ```
 
 | Part | Without a feature | Features |
@@ -16,6 +16,7 @@ wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.2.0" }
 | `wstack-https` | `Https`, how it stands with the public name | `serve`: listens, gets the certificate from Let's Encrypt by a record at Cloudflare, renews it |
 | `wstack-listen` | the rules of when a page plays, connects and gives up | `encode` (server): an Opus packet of 20 ms of sound; `play` (page): the player with its volume and limiter |
 | `wstack-login` | what the two halves say to each other | `serve`: the PINs, the logins, and a guard that makes guessing slow; `page`: logs in and out, and asks who is in |
+| `wstack-tray` | the icon beside the clock with its menu, on Windows and on Linux | |
 
 The server serves the page that it has on its own port under the public name too:
 
@@ -65,5 +66,7 @@ wstack_login::Pins::new(&data.join("login"), None).set("everybody", &pin)?;
 ```
 
 The form is the application's: [pages/login](pages/login/src/main.rs).
+
+The icon beside the clock is a program of its own in the user's session, with the words and the picture of the application: [its example](crates/wstack-tray/examples/tray.rs).
 
 What changed is in [CHANGELOG.md](CHANGELOG.md). [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), as you like.

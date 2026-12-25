@@ -73,6 +73,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      - name: GTK, for the tray icon and its tests
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libgtk-3-dev libayatana-appindicator3-dev xvfb dbus
       - uses: dtolnay/rust-toolchain@master
         with: { toolchain: "${{ env.RUST }}", components: clippy }
       - uses: Swatinem/rust-cache@v2
@@ -88,6 +91,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      - name: GTK, for the tray icon and its tests
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libgtk-3-dev libayatana-appindicator3-dev xvfb dbus
       - uses: dtolnay/rust-toolchain@master
         with: { toolchain: "${{ env.RUST }}", components: llvm-tools }
       - uses: Swatinem/rust-cache@v2
@@ -133,6 +139,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
+      - name: GTK, for the tray icon and its tests
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libgtk-3-dev libayatana-appindicator3-dev xvfb dbus
       - uses: dtolnay/rust-toolchain@master
         with: { toolchain: "${{ env.RUST }}" }
       - uses: Swatinem/rust-cache@v2
