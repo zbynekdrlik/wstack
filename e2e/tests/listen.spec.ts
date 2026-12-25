@@ -14,6 +14,27 @@ const player = (page: Page) =>
   page.evaluate(() => (window as unknown as { __listen: () => Player | null }).__listen());
 const played = async (page: Page) => (await player(page))?.played ?? 0;
 
+/** What really goes to the loudspeaker: listens at the end of the page's own player. */
+const tap = (page: Page) =>
+  page.addInitScript(() => {
+    const connect = AudioNode.prototype.connect as (...to: unknown[]) => AudioNode;
+    AudioNode.prototype.connect = function (this: AudioNode, ...to: unknown[]) {
+      if (to[0] instanceof AudioDestinationNode) {
+        const analyser = new AnalyserNode(this.context, { fftSize: 2048 });
+        connect.call(this, analyser);
+        Object.assign(window, { __out: analyser });
+      }
+      return connect.apply(this, to);
+    } as typeof AudioNode.prototype.connect;
+  });
+const heard = (page: Page) =>
+  page.evaluate(() => {
+    const { __out: out } = window as unknown as { __out: AnalyserNode };
+    const sound = new Float32Array(out.fftSize);
+    out.getFloatTimeDomainData(sound);
+    return sound.reduce((most, x) => Math.max(most, Math.abs(x)), 0);
+  });
+
 let said: string[];
 test.beforeEach(({ page }) => {
   said = [];
@@ -24,7 +45,7 @@ test.beforeEach(({ page }) => {
 });
 test.afterEach(() => expect(said).toEqual([]));
 
-test('a tone is heard through the limiter, and the key ends it', async ({ page }) => {
+test('a tone is played, and the key ends it', async ({ page }) => {
   const limiters: string[] = [];
   page.on('response', (response) => {
     if (response.url().endsWith('/limiter.js')) limiters.push(new URL(response.url()).pathname);
@@ -46,6 +67,81 @@ test('a tone is heard through the limiter, and the key ends it', async ({ page }
   await key.click();
   await expect(status).toHaveText('Off');
   expect(await player(page)).toBeNull();
+});
+
+test('the volume and the limiter are in the way of the sound', async ({ page }) => {
+  await tap(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'LISTEN' }).click();
+  const volume = page.getByLabel('Volume');
+  // As it comes: half of the loudest.
+  await expect.poll(() => heard(page)).toBeCloseTo(0.5, 1);
+  await volume.fill('0');
+  await expect.poll(() => heard(page)).toBe(0);
+  // 12 dB more would be twice the loudest there is.
+  await volume.fill('1');
+  await expect.poll(() => heard(page)).toBeCloseTo(10 ** (-1 / 20), 2);
+});
+
+test('a player that the browser stopped goes on after a touch', async ({ page }) => {
+  await tap(page);
+  await page.goto('/');
+  const status = page.getByRole('status');
+  await page.getByRole('button', { name: 'LISTEN' }).click();
+  await expect(status).toHaveText('Playing');
+  await page.evaluate(() => {
+    const { __out: out } = window as unknown as { __out: AnalyserNode };
+    return (out.context as AudioContext).suspend();
+  });
+  await expect(status).toHaveText('Stopped');
+  await page.mouse.click(5, 300);
+  await expect(status).toHaveText('Playing');
+});
+
+test('a page without its limiter tells a fault', async ({ page }) => {
+  // As when the application was updated under an open page.
+  await page.addInitScript(() => {
+    AudioWorklet.prototype.addModule = () => Promise.reject(new Error('it is gone'));
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'LISTEN' }).click();
+  await expect(page.getByRole('status')).toHaveText('Fault');
+  expect(said).toHaveLength(1);
+  expect(said[0]).toMatch(/^\[listen\] Error: it is gone/);
+  said = [];
+});
+
+test('a browser that cannot play says which it is', async ({ page }) => {
+  await page.addInitScript(() => Reflect.deleteProperty(window, 'AudioDecoder'));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'LISTEN' }).click();
+  await expect(page.getByRole('status')).toHaveText('TooOld');
+  await page.addInitScript(() =>
+    Object.defineProperty(window, 'isSecureContext', { value: false }),
+  );
+  await page.reload();
+  await page.getByRole('button', { name: 'LISTEN' }).click();
+  await expect(page.getByRole('status')).toHaveText('NotSecure');
+});
+
+test('a connection that died without a word is made again', async ({ page }) => {
+  let connections = 0;
+  let deaf = false;
+  await page.routeWebSocket('**/ws/listen', (socket) => {
+    const mine = ++connections;
+    const server = socket.connectToServer();
+    server.onMessage((message) => {
+      if (mine > 1 || !deaf) socket.send(message);
+    });
+  });
+  await page.goto('/');
+  const status = page.getByRole('status');
+  await page.getByRole('button', { name: 'LISTEN' }).click();
+  await expect(status).toHaveText('Playing');
+  deaf = true;
+  await expect(status).toHaveText('Lost');
+  await expect(status).toHaveText('Playing');
+  expect(connections).toBe(2);
 });
 
 test('it goes on by itself after a lost connection', async ({ page }) => {

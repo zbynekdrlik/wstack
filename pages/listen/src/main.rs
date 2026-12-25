@@ -1,13 +1,28 @@
 //! A key, a volume and what the rules say: as little as a page needs to listen.
 
 use futures_util::StreamExt;
-use futures_util::future::{AbortHandle, abortable};
+use futures_util::future::{AbortHandle, Either, abortable, select};
 use gloo_net::websocket::{Message, futures::WebSocket};
 use gloo_timers::future::TimeoutFuture;
 use leptos::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 use wstack_listen::play;
 use wstack_listen::rules::{AGAIN_MS, Act, Listen, VOLUME, gain};
+
+/// A connection that broke off is not always told to the browser. The server sends a packet every
+/// 20 ms, so after this long without any it is gone.
+const SILENT_MS: u32 = 3_000;
+
+/// A page of `https` may connect only to `wss`.
+fn address() -> Option<String> {
+    let page = window().location();
+    let scheme = if page.protocol().ok()? == "https:" {
+        "wss"
+    } else {
+        "ws"
+    };
+    Some(format!("{scheme}://{}/ws/listen", page.host().ok()?))
+}
 
 #[derive(Clone, Copy)]
 struct Hearing {
@@ -50,11 +65,12 @@ impl Hearing {
     }
 
     async fn follow(self) {
-        let host = window().location().host().unwrap_or_default();
-        let Ok(mut socket) = WebSocket::open(&format!("ws://{host}/ws/listen")) else {
+        let Some(Ok(mut socket)) = address().map(|address| WebSocket::open(&address)) else {
             return;
         };
-        while let Some(Ok(message)) = socket.next().await {
+        while let Either::Left((Some(Ok(message)), _)) =
+            select(socket.next(), TimeoutFuture::new(SILENT_MS)).await
+        {
             self.rules.update(|rules| {
                 rules.opened();
                 match message {

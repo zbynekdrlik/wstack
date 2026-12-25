@@ -5,7 +5,13 @@
 //! (`play`). Each is a feature of its own, because they are different programs.
 //!
 //! On the websocket a binary message is one packet, and a text says why there is no sound; it holds
-//! until the next packet. The connection itself belongs to the application.
+//! until the next packet. The connection itself belongs to the application, and so does noticing that
+//! it is dead: a browser is not always told. Let the server send something at least every second,
+//! the reason again too, and take a longer silence for a closed connection.
+//!
+//! The player loads its limiter when the key is pressed, from an address that is another one in
+//! each version. A page that stays open while the application is updated must load itself anew, or
+//! it cannot play any more.
 
 #[cfg(feature = "encode")]
 pub mod encode;
