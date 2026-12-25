@@ -2,6 +2,10 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.2.0
+
+- `wstack-login`: logging in with a PIN, out of fohmixer's, iemmixer's and smixer's. The application gives the names a PIN can belong to. Hashes made with the pepper of fohmixer or iemmixer, or without one as smixer's, stay valid; put them into `pins.json`, a name and its hash each. Signed tokens (JWT) are replaced by a cookie whose login is kept on the server and can be ended, so everybody logs in once more after the change.
+
 ## 0.1.0
 
 - `wstack-listen`: listening to a sound of a program in a browser, from smixer's `web-listen`. New against that: no feature is on by default; `play::start()` takes no address, because `limiter.js` comes with the player and the page copies nothing (its address changes with each version, so an open page must load itself anew after an update); `frames` stays with whoever makes the sound, since converting a sample rate is `dstack-resample`'s.
