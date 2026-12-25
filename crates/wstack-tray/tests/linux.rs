@@ -23,7 +23,7 @@ use zbus::connection::Builder;
 use zbus::{Connection, OwnedObjectPath, OwnedVariant, Proxy, Structure, Variant};
 
 const LONG: Duration = Duration::from_secs(10);
-const NAME: &str = "wstack-tray-example";
+const PICTURES: &str = "wstack-tray-example-pictures";
 const PAGE: &str = "https://page.example.org/?a=1&b=2";
 
 /// Ends with the test.
@@ -155,10 +155,13 @@ impl Desk {
         let (hears, icons) = channel();
         let bus = Builder::address(address.as_str())
             .serve_at("/StatusNotifierWatcher", Bar(hears))
-            // Whoever is asked while it still connects to the bus never answers.
-            .method_timeout(Duration::from_secs(1))
+            // The icon answers on the thread that draws, which may be busy for a while.
+            .method_timeout(LONG)
             .build();
         let bus = block_on(bus).unwrap();
+        // Whoever is asked while it still connects to the bus never answers.
+        let search = Builder::address(address.as_str()).method_timeout(Duration::from_secs(1));
+        let search = block_on(search.build()).unwrap();
 
         // They write down what they were started with.
         let program = |name: &str, does: &str| {
@@ -167,6 +170,8 @@ impl Desk {
             fs::write(&program, text).unwrap();
             fs::set_permissions(&program, Permissions::from_mode(0o755)).unwrap();
         };
+        // One that was killed has left it.
+        fs::create_dir_all(folder.path().join(PICTURES).join("old")).unwrap();
         program("firefox", "echo \"$*\" > opened");
         let run = "echo \"$*\" > run\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"";
         program("systemd-run", run);
@@ -177,7 +182,7 @@ impl Desk {
         let tray = Process(tray.spawn().unwrap());
         // The bar comes when the icon is on the bus. The library (0.5.93) never tells a bar of its icon when it
         // hears of the bar a moment before it has the bus itself.
-        until("the icon is not on the bus", || is_there(&bus));
+        until("the icon is not on the bus", || is_there(&search));
         block_on(bus.request_name("org.kde.StatusNotifierWatcher")).unwrap();
         Self {
             bus,
@@ -308,9 +313,10 @@ fn until(what: &str, mut is: impl FnMut() -> bool) {
 fn its_menu_says_how_the_application_is_and_does_what_it_is_given() {
     let mut desk = Desk::new(r#""all is well""#);
     let (menu, pictures) = desk.menu();
-    let own = desk.folder.path().join(NAME);
+    let own = desk.folder.path().join(PICTURES);
     let is_own = Path::new(&pictures).starts_with(&own);
     assert!(is_own, "other icons have the usual one: {pictures}");
+    assert!(!own.join("old").exists());
     // For a moment the menu has no lines.
     let first = |wanted: &str| {
         let is = || lines(&menu).first().is_some_and(|line| line.1 == wanted);
@@ -370,5 +376,8 @@ fn without_a_desktop_it_is_an_error() {
     let mut alone = start("1", ":none", "unix:path=/none", folder.path());
     assert_eq!(alone.status().unwrap().code(), Some(1));
     let mut alone = start("1", ":none", "unix:path=/none", &folder.path().join("none"));
+    assert_eq!(alone.status().unwrap().code(), Some(1));
+    let mut alone = start("1", ":none", "unix:path=/none", folder.path());
+    alone.env_remove("XDG_RUNTIME_DIR");
     assert_eq!(alone.status().unwrap().code(), Some(1));
 }

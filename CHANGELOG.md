@@ -8,7 +8,7 @@ What an application has to do is said with each breaking change.
 
 ## 0.3.0
 
-- New: `wstack-tray`, the icon beside the clock, on Windows and on Linux, from the ones of fohmixer, smixer, wall-songs, vswitcher and intercom. The application gives the picture, the line and what the menu does; the part keeps one icon in a session, has Windows show it after an update as the user chose, and ends the one of the version before (`end`). Also by themselves: `open`, `copy`, `ask`, `own_address`. On Linux it is GTK 0.19, so a window with `wry` in the same program needs 0.58.
+- New: `wstack-tray`, the icon beside the clock, on Windows and on Linux, from the ones of fohmixer, smixer, wall-songs, vswitcher and intercom. The application gives the picture, the line and what the menu does; the part keeps one icon in a session, has Windows show it after an update as the user chose, and ends the one of the version before (`end`). `end` finds the icon only in the session it is called in, and only one of this part: whoever installs calls it as the user, and ends the icon of the application's own copy once more in the old way. Also by themselves: `open`, `copy`, `ask`, `own_address`. On Linux it is GTK 0.19, so a window with `wry` in the same program needs 0.58.
 
 ## 0.2.0
 

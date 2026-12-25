@@ -3,15 +3,18 @@
 use crate::bar::{Bar, TURN};
 use crate::{Ended, Shown, Tray};
 use glib::ControlFlow;
+use std::cell::Cell;
 use std::ffi::OsStr;
 use std::fs::{File, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::rc::Rc;
 
 pub fn run(tray: Tray, look: Box<dyn FnMut() -> Shown + Send>) -> io::Result<Ended> {
     // The session has this folder; without a session there is no icon either.
-    let folder = glib::user_runtime_dir();
+    let folder = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+    let folder = folder.ok_or_else(|| io::Error::other("XDG_RUNTIME_DIR is not set"))?;
     let mut lock = File::options();
     let lock = lock.create(true).truncate(false).write(true);
     let lock = lock.open(folder.join(format!("{}.lock", tray.name)))?;
@@ -26,17 +29,26 @@ pub fn run(tray: Tray, look: Box<dyn FnMut() -> Shown + Send>) -> io::Result<End
     glib::set_prgname(Some(&tray.name));
     gtk::init().map_err(io::Error::other)?;
     // The usual one is shared by all icons of the library, and each would write over the others.
-    let folder = folder.join(&tray.name);
+    let folder = folder.join(format!("{}-pictures", tray.name));
+    // One that was killed leaves its own there.
+    match std::fs::remove_dir_all(&folder) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
     let mut bar = Bar::new(tray, look, Some(&folder))?;
+    let ended = Rc::new(Cell::new(Ok(Ended::ByHand)));
+    let ends = Rc::clone(&ended);
     glib::timeout_add_local(TURN, move || {
-        if bar.turn() {
-            return ControlFlow::Continue;
+        match bar.turn() {
+            Ok(true) => return ControlFlow::Continue,
+            Ok(false) => {}
+            Err(error) => ends.set(Err(error)),
         }
         gtk::main_quit();
         ControlFlow::Break
     });
     gtk::main();
-    Ok(Ended::ByHand)
+    ended.replace(Ok(Ended::ByHand))
 }
 
 /// Puts `text` where the next paste takes it from. Only while [`Tray::run`](crate::Tray::run) is
@@ -62,9 +74,14 @@ pub fn open(url: &str) {
     };
     match command.args(before).arg(url).spawn() {
         Ok(mut child) => {
-            tracing::info!(url, program = %program.display(), "opened");
-            // Somebody has to hear that it ended.
-            std::thread::spawn(move || child.wait());
+            let url = url.to_owned();
+            // A browser that is there already is only told the address, and this one ends at once.
+            std::thread::spawn(move || match child.wait() {
+                Ok(status) if status.success() => tracing::info!(url, "opened"),
+                other => {
+                    tracing::error!(url, program = %program.display(), ?other, "nothing opened");
+                }
+            });
         }
         Err(error) => tracing::error!(url, program = %program.display(), %error, "nothing opened"),
     }
