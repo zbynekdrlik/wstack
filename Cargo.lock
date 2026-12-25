@@ -2082,6 +2082,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "look-page"
+version = "0.3.0"
+dependencies = [
+ "leptos",
+ "wstack-look",
+]
+
+[[package]]
 name = "manyhow"
 version = "0.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4447,6 +4455,16 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
+]
+
+[[package]]
+name = "wstack-look"
+version = "0.3.0"
+dependencies = [
+ "js-sys",
+ "leptos",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]

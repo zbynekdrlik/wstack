@@ -8,6 +8,8 @@ exclude_globs = [
   # The browser: Playwright checks it (e2e/).
   "crates/wstack-listen/src/play.rs",
   "crates/wstack-login/src/page.rs",
+  "crates/wstack-look/src/page.rs",
+  "crates/wstack-look/src/page/**",
   # Windows: its test runs there.
   "crates/wstack-tray/src/windows.rs",
   # Only for those tests.
