@@ -5,6 +5,7 @@ mod file;
 mod guard;
 mod http;
 mod logins;
+mod pass;
 mod pins;
 
 use std::collections::HashMap;
@@ -17,7 +18,8 @@ use argon2::password_hash::rand_core::{OsRng, RngCore};
 use tokio::sync::Semaphore;
 
 pub use client::{Client, Host, Origin};
-pub use http::Door;
+pub use http::{Door, Event, What};
+pub use pass::{KEY, LONGEST, pass};
 pub use pins::{PEPPER, PinError, Pins};
 
 use guard::Guard;
@@ -55,6 +57,8 @@ pub struct Login {
     pins: Pins,
     logins: Arc<Logins>,
     guard: Mutex<Guard>,
+    /// What a [`pass`] is signed with.
+    key: Option<[u8; KEY]>,
     /// One PIN is looked at a time: each takes 19 MiB and some milliseconds, and the mistake before
     /// has to be counted.
     turn: Arc<Semaphore>,
@@ -99,9 +103,17 @@ impl Login {
             pins,
             logins: Arc::new(Logins::open(folder)?),
             guard: Mutex::default(),
+            key: None,
             turn: Arc::new(Semaphore::new(1)),
             trying: Mutex::default(),
         })
+    }
+
+    /// Takes every [`pass`] too that is signed with `key`. Without a key there are none.
+    #[must_use]
+    pub fn passes(mut self, key: [u8; KEY]) -> Self {
+        self.key = Some(key);
+        self
     }
 
     /// The PINs, to set and remove them.
@@ -122,6 +134,42 @@ impl Login {
         names: &[String],
         pin: &str,
     ) -> Result<Entered, Refusal> {
+        self.when_right(from, names, pin, move |login, name, hash| {
+            let mut value = [0; 32];
+            OsRng.fill_bytes(&mut value);
+            let value = logins::hex(&value);
+            login.logins.add(&value, name, hash);
+            tracing::info!(?from, name, "logged in");
+            let name = name.to_owned();
+            Entered { name, value }
+        })
+        .await
+    }
+
+    /// Whether `pin` is that of `name`, for somebody who is in and wants another one. Mistakes
+    /// count as they do at the login.
+    ///
+    /// # Errors
+    ///
+    /// Fails when it is not, or cannot be tried now.
+    pub async fn check(
+        self: &Arc<Self>,
+        from: Client,
+        name: &str,
+        pin: &str,
+    ) -> Result<(), Refusal> {
+        self.when_right(from, &[name.to_owned()], pin, |_, _, _| ())
+            .await
+    }
+
+    /// Tries `pin`, and calls `then` with the name whose PIN it is and its hash.
+    async fn when_right<T: Send + 'static>(
+        self: &Arc<Self>,
+        from: Client,
+        names: &[String],
+        pin: &str,
+        then: impl FnOnce(&Self, &str, &str) -> T + Send + 'static,
+    ) -> Result<T, Refusal> {
         let first = names.first().ok_or(Refusal::NoPin)?;
         // Whoever has to wait takes no place from the others.
         self.may_try(from, first)?;
@@ -135,7 +183,7 @@ impl Login {
         // It runs to its end, and counts, also when the browser goes away in between.
         let entered = tokio::task::spawn_blocking(move || {
             let _held = (place, turn);
-            login.look(from, &names, &pin)
+            login.look(from, &names, &pin, then)
         });
         entered.await.unwrap_or_else(|error| {
             tracing::error!(%error, "a login failed");
@@ -164,7 +212,13 @@ impl Login {
         }
     }
 
-    fn look(&self, from: Client, names: &[String], pin: &str) -> Result<Entered, Refusal> {
+    fn look<T>(
+        &self,
+        from: Client,
+        names: &[String],
+        pin: &str,
+        then: impl FnOnce(&Self, &str, &str) -> T,
+    ) -> Result<T, Refusal> {
         let first = names.first().ok_or(Refusal::NoPin)?;
         // Again: somebody may have been wrong while this one waited for its turn.
         self.may_try(from, first)?;
@@ -182,15 +236,7 @@ impl Login {
             return Err(Refusal::Wrong);
         };
         lock(&self.guard).right(from, first, Instant::now());
-        let mut value = [0; 32];
-        OsRng.fill_bytes(&mut value);
-        let value = logins::hex(&value);
-        self.logins.add(&value, name, hash);
-        tracing::info!(?from, name, "logged in");
-        Ok(Entered {
-            name: name.clone(),
-            value,
-        })
+        Ok(then(self, name, hash))
     }
 
     /// Whose login this value is. Nobody's any more when they logged out, when their PIN was
@@ -198,6 +244,9 @@ impl Login {
     /// its list has to remove their PIN too.
     #[must_use]
     pub fn who(&self, value: &str) -> Option<String> {
+        if let Some(name) = self.key.and_then(|key| pass::name_in(value, &key)) {
+            return Some(name);
+        }
         let hashes = self.pins.hashes().map_err(|error| {
             tracing::error!(%error, "the PINs cannot be read, so nobody is in");
         });

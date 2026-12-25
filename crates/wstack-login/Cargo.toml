@@ -11,7 +11,7 @@ repository.workspace = true
 [features]
 page = ["dep:gloo-net"]
 serve = [
-  "dep:argon2", "dep:axum", "dep:local-ip-address", "dep:serde_json", "dep:sha2",
+  "dep:argon2", "dep:axum", "dep:hmac", "dep:local-ip-address", "dep:serde_json", "dep:sha2",
   "dep:thiserror", "dep:tokio", "dep:tracing",
 ]
 
@@ -19,6 +19,7 @@ serve = [
 argon2 = { version = "0.5", features = ["std"], optional = true }
 axum = { version = "0.8.9", optional = true }
 gloo-net = { version = "0.6", default-features = false, features = ["http", "json"], optional = true }
+hmac = { version = "0.12", optional = true }
 local-ip-address = { version = "0.6", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", optional = true }

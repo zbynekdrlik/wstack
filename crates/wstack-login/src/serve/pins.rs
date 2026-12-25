@@ -106,7 +106,8 @@ impl Pins {
     }
 
     /// Whether `pin` is that of `name`: for an application that asks for the old one before it sets
-    /// a new one, or wants no two that are the same. Nothing slows whoever guesses with it.
+    /// a new one, or wants no two that are the same. Nothing slows whoever guesses with it: what a person typed
+    /// goes through [`Login::check`](super::Login::check).
     ///
     /// # Errors
     ///
