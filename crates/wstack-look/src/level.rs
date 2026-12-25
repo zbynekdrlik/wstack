@@ -53,8 +53,8 @@ impl Fall {
     /// Whether nothing would move while the level stays `now`.
     #[must_use]
     pub fn rests(&self, now: f64) -> bool {
-        let now = now.max(self.floor);
-        self.shown.level <= now && self.shown.top <= now
+        // The level is never over its top.
+        self.shown.top <= now.max(self.floor)
     }
 }
 
