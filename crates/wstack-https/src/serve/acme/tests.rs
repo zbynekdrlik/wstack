@@ -1,0 +1,192 @@
+//! The real client against doubles of Let's Encrypt and Cloudflare.
+
+use super::*;
+use crate::serve::testing::authority::Double as Authority;
+use crate::serve::testing::cloudflare::{Double as Zone, Record};
+use crate::serve::testing::{APP, DAY, Folder, NAME, now, token};
+
+const PLACE: &str = "_acme-challenge.songs.example.org";
+
+/// The proof of an attempt that was cut off.
+fn left() -> Record {
+    Record {
+        name: PLACE.into(),
+        content: "old".into(),
+        comment: cloudflare::remark(APP),
+    }
+}
+
+pub struct Bench {
+    pub zone: Zone,
+    pub authority: Authority,
+    pub store: Store,
+    pub directory: String,
+    cloudflare: String,
+    // It is removed last.
+    pub root: Folder,
+}
+
+impl Bench {
+    pub async fn new(name: &str) -> Bench {
+        let (cloudflare, zone) = Zone::start().await;
+        let (directory, authority) = Authority::start(zone.clone()).await;
+        let root = Folder::new(name);
+        Bench {
+            zone,
+            authority,
+            store: Store::new(&root.0.join("tls")),
+            directory,
+            cloudflare,
+            root,
+        }
+    }
+
+    pub fn acme(&self) -> Acme {
+        let quick = RetryPolicy::new().initial_delay(Duration::from_millis(5));
+        Acme {
+            directory: self.directory.clone(),
+            cloudflare: self.cloudflare.clone(),
+            settles: Duration::ZERO,
+            patience: quick.timeout(Duration::from_secs(5)),
+            ..Acme::new(NAME, APP, self.store.clone())
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_certificate_comes_for_a_proof_that_goes_again() {
+    let site = Bench::new("acme").await;
+    let acme = site.acme();
+    let certificate = acme.order(&token()).await.unwrap();
+    assert!((now() + 89 * DAY..=now() + 90 * DAY).contains(&certificate.until));
+    assert_eq!(certificate.pem.matches("BEGIN CERTIFICATE").count(), 2);
+    assert!(site.zone.zone().records.is_empty());
+    assert_eq!(site.zone.asked("POST /zones/zone-1/dns_records"), 1);
+
+    // The same account asks again, also after a restart, and its proof still counts.
+    let next = site.acme().order(&token()).await.unwrap();
+    assert_ne!(next.pem, certificate.pem);
+    assert_eq!(site.authority.asked("new-account"), 1);
+    assert_eq!(site.authority.asked("new-order"), 2);
+    assert_eq!(site.authority.asked("look"), 1);
+    assert_eq!(site.zone.asked("POST /zones/zone-1/dns_records"), 1);
+}
+
+#[tokio::test]
+async fn a_proof_that_was_left_behind_goes_first_and_those_of_others_stay() {
+    let site = Bench::new("left").await;
+    let foreign = Record {
+        comment: "certbot".into(),
+        ..left()
+    };
+    for (id, record) in [("ours", left()), ("foreign", foreign)] {
+        site.zone.zone().records.insert(id.into(), record);
+    }
+    site.acme().order(&token()).await.unwrap();
+    let left: Vec<String> = site.zone.zone().records.keys().cloned().collect();
+    assert_eq!(left, ["foreign"]);
+}
+
+#[tokio::test]
+async fn a_proof_that_is_not_believed_goes_too() {
+    let site = Bench::new("strict").await;
+    site.authority.get().strict = true;
+    let error = site.acme().order(&token()).await.unwrap_err();
+    let why = "Let's Encrypt, the proof: API error: no such record ";
+    assert!(error.starts_with(why), "{error}");
+    assert_eq!(site.zone.asked("POST /zones/zone-1/dns_records"), 1);
+    assert!(site.zone.zone().records.is_empty());
+    assert_eq!(site.authority.asked("finish"), 0);
+}
+
+#[tokio::test]
+async fn the_reason_of_a_refusal_is_not_waited_for_without_an_end() {
+    let site = Bench::new("silent-why").await;
+    site.authority.get().strict = true;
+    site.authority.get().silent = true;
+    let (acme, token) = (site.acme(), token());
+    // The clock jumps ahead from the moment when it is asked for the reason.
+    let asked = async {
+        while site.authority.asked("proof") < 2 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        tokio::time::pause();
+        std::future::pending::<()>().await;
+    };
+    let begun = tokio::time::Instant::now();
+    let error = tokio::select! {
+        made = acme.order(&token) => made.unwrap_err(),
+        () = asked => unreachable!(),
+    };
+    assert_eq!(error, "Let's Encrypt, the proof: the order is Invalid");
+    assert!(begun.elapsed() < Duration::from_secs(60));
+}
+
+#[test]
+fn what_lets_encrypt_says_is_told_with_what_it_was_asked_for() {
+    let error = instant_acme::Error::Str("nobody is there");
+    let text = told("a new account", &error);
+    assert!(text.starts_with("Let's Encrypt, a new account: "), "{text}");
+    assert!(text.ends_with("nobody is there"), "{text}");
+}
+
+#[tokio::test]
+async fn an_authority_that_does_not_look_in_time_is_told_so() {
+    let site = Bench::new("late").await;
+    let mut acme = site.acme();
+    acme.patience = RetryPolicy::new().timeout(Duration::ZERO);
+    let error = acme.order(&token()).await.unwrap_err();
+    assert!(error.starts_with("Let's Encrypt, the proof: "), "{error}");
+    assert!(error.to_lowercase().contains("timed out"), "{error}");
+}
+
+#[tokio::test]
+async fn a_proof_that_cannot_be_removed_costs_no_certificate() {
+    let site = Bench::new("sticky").await;
+    site.zone.zone().records.insert("ours".into(), left());
+    site.zone.zone().sticky = true;
+    site.acme().order(&token()).await.unwrap();
+    assert_eq!(site.zone.asked("DELETE"), 2, "the old one and the new one");
+    assert_eq!(site.zone.zone().records.len(), 2);
+}
+
+#[tokio::test]
+async fn nothing_is_asked_of_lets_encrypt_while_cloudflare_refuses() {
+    let site = Bench::new("refused").await;
+    site.zone.zone().broken = Some("Internal error");
+    let error = site.acme().order(&token()).await.unwrap_err();
+    assert!(error.ends_with("Internal error"), "{error}");
+    assert!(site.authority.get().asked.is_empty());
+}
+
+#[tokio::test]
+async fn an_account_that_cannot_be_read_is_made_anew() {
+    let site = Bench::new("account").await;
+    let file = site.root.0.join("tls/account.sealed");
+    std::fs::create_dir(site.root.0.join("tls")).unwrap();
+    // No text at all, as for one that another user has sealed, and a text that is no account.
+    for (made, wrong) in [(1, &[0xff][..]), (2, b"{no JSON")] {
+        crate::serve::sealed::write(&file, wrong).unwrap();
+        for _ in 0..2 {
+            site.acme().order(&token()).await.unwrap();
+            assert_eq!(site.authority.asked("new-account"), made);
+        }
+    }
+    // One that cannot be kept either is enough for one certificate.
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    site.acme().order(&token()).await.unwrap();
+    assert_eq!(site.authority.asked("new-account"), 3);
+}
+
+#[test]
+fn outside_of_tests_it_is_the_real_lets_encrypt_and_the_real_cloudflare() {
+    let folder = Folder::new("real");
+    let acme = Acme::new(NAME, APP, Store::new(&folder.0));
+    let addresses = [acme.directory.as_str(), acme.cloudflare.as_str()];
+    let real = [
+        "https://acme-v02.api.letsencrypt.org/directory",
+        "https://api.cloudflare.com/client/v4",
+    ];
+    assert_eq!(addresses, real);
+}

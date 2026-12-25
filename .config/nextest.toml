@@ -1,0 +1,5 @@
+# For the mutation gate: a changed program often hangs. That is a failed test like any other,
+# and one failed test is enough.
+[profile.mutants]
+fail-fast = { max-fail = 1, terminate = "immediate" }
+slow-timeout = { period = "30s", terminate-after = 1 }

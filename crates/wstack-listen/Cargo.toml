@@ -1,0 +1,21 @@
+[package]
+name = "wstack-listen"
+description = "Listening to a sound of a program in a browser: Opus packets, the page's player, and when it plays"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+# Without a feature there are only the rules of when a page plays, connects and gives up.
+[features]
+encode = ["dep:opus"]
+play = ["dep:js-sys", "dep:wasm-bindgen"]
+
+[dependencies]
+js-sys = { version = "0.3", optional = true }
+opus = { version = "0.4", optional = true }
+wasm-bindgen = { version = "0.2", optional = true }
+
+[lints]
+workspace = true
