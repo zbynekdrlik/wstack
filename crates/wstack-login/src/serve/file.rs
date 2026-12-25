@@ -50,15 +50,12 @@ fn folder_of(file: &Path) -> &Path {
 /// Makes `folder` when it is not there, and lets one program at a time change what is in it, until
 /// what this gives is dropped.
 pub fn alone(folder: &Path) -> Result<File> {
-    if !folder.is_dir() {
-        let above = folder_of(folder);
-        std::fs::create_dir_all(above)?;
-        match std::fs::create_dir(folder) {
-            Ok(()) => give_folder(folder, above)?,
-            // Another program was faster.
-            Err(_) if folder.is_dir() => {}
-            Err(error) => return Err(error),
-        }
+    let above = folder_of(folder);
+    std::fs::create_dir_all(above)?;
+    match std::fs::create_dir(folder) {
+        Ok(()) => give_folder(folder, above)?,
+        Err(_) if folder.is_dir() => {}
+        Err(error) => return Err(error),
     }
     // Windows has no lock for a folder.
     #[cfg(unix)]
