@@ -247,6 +247,11 @@ impl Login {
         if let Some(name) = self.key.and_then(|key| pass::name_in(value, &key)) {
             return Some(name);
         }
+        self.login_of(value)
+    }
+
+    /// The same without a pass.
+    fn login_of(&self, value: &str) -> Option<String> {
         let hashes = self.pins.hashes().map_err(|error| {
             tracing::error!(%error, "the PINs cannot be read, so nobody is in");
         });

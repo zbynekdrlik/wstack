@@ -1,5 +1,6 @@
 //! The login over HTTP.
 
+use std::fmt;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,11 +17,14 @@ use crate::{LOGIN, LOGOUT, SESSION, Try};
 /// How often [`Door::over`] looks.
 const LOOK: Duration = Duration::from_secs(1);
 
+/// Nobody has a longer name.
+const NAME: usize = 256;
+
 /// The names whose PIN counts for who somebody says they are.
 type Names = dyn Fn(Option<&str>) -> Vec<String> + Send + Sync;
 
 /// Something that a [`Door`] did.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub struct Event<'a> {
     pub what: What<'a>,
     /// The whole address of the one who asked for it.
@@ -30,10 +34,26 @@ pub struct Event<'a> {
     pub headers: &'a HeaderMap,
 }
 
-#[derive(Clone, Copy, Debug)]
+impl fmt::Debug for Event<'_> {
+    /// Without what is secret in it: the cookie, and what was typed as a name.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut shown = f.debug_struct("Event");
+        match self.what {
+            What::In { name, .. } => shown.field("in", &name),
+            What::Out(name) => shown.field("out", &name),
+            What::Refused { why, .. } => shown.field("refused", why),
+            What::Unknown { .. } => shown.field("refused", &"nobody has this name"),
+        };
+        shown
+            .field("address", &self.address)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, Copy)]
 pub enum What<'a> {
-    /// This name is in.
-    In(&'a str),
+    /// This name is in, with its PIN typed for `who`.
+    In { name: &'a str, who: Option<&'a str> },
     /// Somebody who said that they are `who` is not let in. That is what was typed: any text, and
     /// now and then a PIN.
     Refused {
@@ -80,9 +100,10 @@ impl Door {
     }
 
     /// Tells the application of every login, refusal and logout at the door's addresses, also when
-    /// the browser went away meanwhile. `tell` must be quick; it holds up the answer.
+    /// the browser went away meanwhile. `tell` must be quick; it holds up the answer. Anybody who
+    /// reaches the page can have as many refusals told as they like: do not keep them all.
     ///
-    /// Not told are a [`pass`](super::pass), and logins that end by themselves or with their PIN.
+    /// Not told are a [`pass`](super::pass()), and logins that end by themselves or with their PIN.
     #[must_use]
     pub fn telling(mut self, tell: impl Fn(Event<'_>) + Send + Sync + 'static) -> Self {
         self.tell = Arc::new(tell);
@@ -158,24 +179,27 @@ impl Door {
         self.values(headers).find_map(|value| self.login.who(value))
     }
 
-    /// The values of our cookies: of that for HTTPS, and of the plain one.
+    /// The values of our cookies. That of HTTPS is the first: the plain one may be of a time
+    /// before, or of somebody between the browser and a page over plain HTTP.
     fn values<'a>(&self, headers: &'a HeaderMap) -> impl Iterator<Item = &'a str> {
-        let cookies = headers.get_all(header::COOKIE).into_iter();
-        let ours = [false, true].map(|https| self.cookie(https));
-        let pairs = cookies
-            .filter_map(|cookies| cookies.to_str().ok())
-            .flat_map(|cookies| cookies.split(';'))
-            .filter_map(|cookie| cookie.trim().split_once('='));
-        pairs
-            .filter(move |(name, _)| ours.iter().any(|our| our == name))
-            .map(|(_, value)| value)
+        let of = |name: String| {
+            let cookies = headers.get_all(header::COOKIE).into_iter();
+            cookies
+                .filter_map(|cookies| cookies.to_str().ok())
+                .flat_map(|cookies| cookies.split(';'))
+                .filter_map(|cookie| cookie.trim().split_once('='))
+                .filter(move |(its, _)| *its == name)
+                .map(|(_, value)| value)
+        };
+        of(self.cookie(true)).chain(of(self.cookie(false)))
     }
 
     /// Its name. Under HTTPS it is another one: a browser lets no page over plain HTTP replace a
-    /// cookie that is `Secure`, and whoever uses both could not log in there any more.
+    /// cookie that is `Secure`, and whoever uses both could not log in there any more. With this
+    /// beginning the browser takes it from nobody else, not from a neighbouring name either.
     fn cookie(&self, https: bool) -> String {
-        let more = if https { "-https" } else { "" };
-        format!("{}{more}", self.cookie)
+        let host = if https { "__Host-" } else { "" };
+        format!("{host}{}", self.cookie)
     }
 
     fn set(&self, https: bool, value: &str, seconds: u64) -> (HeaderName, String) {
@@ -227,6 +251,9 @@ async fn enter(
 ) -> Response {
     to_the_end(async move {
         let who = tried.who.as_deref();
+        if who.is_some_and(|who| who.len() > NAME) {
+            return StatusCode::NOT_FOUND.into_response();
+        }
         let names = (door.names)(who);
         if names.is_empty() {
             door.tell(from, &headers, What::Unknown { who });
@@ -235,7 +262,10 @@ async fn enter(
         let client = door.host.client(from.ip(), &headers);
         let entered = door.login.enter(client, &names, &tried.pin).await;
         let what = match &entered {
-            Ok(entered) => What::In(&entered.name),
+            Ok(entered) => What::In {
+                name: &entered.name,
+                who,
+            },
             Err(why) => What::Refused { who, why },
         };
         door.tell(from, &headers, what);
@@ -253,13 +283,22 @@ async fn leave(
         return StatusCode::FORBIDDEN.into_response();
     }
     to_the_end(async move {
-        let name = door.name(&headers);
+        let mut names: Vec<_> = door
+            .values(&headers)
+            .map(|v| door.login.login_of(v))
+            .collect();
+        names.sort_unstable();
+        names.dedup();
         let login = Arc::clone(&door.login);
         let values: Vec<_> = door.values(&headers).map(str::to_owned).collect();
-        let left = move || values.iter().try_for_each(|value| login.leave(value));
-        let left = tokio::task::spawn_blocking(left).await;
-        if let Some(name) = name {
-            door.tell(from, &headers, What::Out(&name));
+        let left = tokio::task::spawn_blocking(move || {
+            // Each of them, also when one cannot be written.
+            let left: Vec<_> = values.iter().map(|value| login.leave(value)).collect();
+            left.into_iter().collect::<std::io::Result<()>>()
+        });
+        let left = left.await;
+        for name in names.iter().flatten() {
+            door.tell(from, &headers, What::Out(name));
         }
         if let Err(error) = left.unwrap_or_else(|error| Err(error.into())) {
             tracing::error!(%error, "a login that was ended would be back after a restart");

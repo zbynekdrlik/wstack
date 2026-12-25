@@ -12,7 +12,7 @@ What an application has to do is said with each breaking change.
 
 - New: `wstack-look`, the look and the controls out of fohmixer's, iemmixer's and smixer's: a fader that several fingers move, a setting that is slid, stepped and typed, a careful key, and a level. With `page` they are drawn, for Leptos 0.8, and `look` brings the colours and the letters without a file to serve; without it there is the logic alone, for any Leptos: `finger`, `Scale`, `Setting`, `Held` and `Fall`.
 - `wstack-login`: `Door::telling` gives the application every login, refusal and logout with the whole address and the headers, to write down. `pass` makes a login without a PIN that ends by itself after two hours at most, for the application's own checks of its live server; the server takes it when it was opened with `Login::passes` and the same key. `Login::check` tries a PIN behind the guard, for somebody who changes theirs.
-- `wstack-login`: over HTTPS the cookie has a name of its own, which ends with `-https`, and is `Secure`. Whoever is logged in stays so.
+- `wstack-login`: over HTTPS the cookie has a name of its own, `__Host-` and the application's, and is `Secure`; it counts before the plain one. Whoever is logged in stays so.
 - Breaking, `wstack-login`: `Door::answer` takes the request's headers first. A `cookie` that an application reads or sets by its name itself, in a test for example, is now another one over HTTPS.
 
 ## 0.3.0
