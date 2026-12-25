@@ -85,6 +85,22 @@ pub async fn open<T: Fn(Https)>(
     }
 }
 
+/// How an application that listens by itself shows `certificates`: what [`keep`](super::keep) or
+/// [`ByName`](super::ByName) gives.
+///
+/// # Errors
+///
+/// Fails when rustls has no version of TLS that it can speak, which does not happen.
+pub fn config(certificates: Arc<dyn ResolvesServerCert>) -> Result<ServerConfig, rustls::Error> {
+    let mut config = ServerConfig::builder_with_provider(Arc::new(provider()))
+        .with_safe_default_protocol_versions()?
+        .with_no_client_auth()
+        .with_cert_resolver(certificates);
+    // The live values of a page come over a WebSocket, which begins as HTTP/1.1.
+    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    Ok(config)
+}
+
 /// Ends only with an error.
 async fn listen(
     address: SocketAddr,
@@ -92,13 +108,7 @@ async fn listen(
     web: &Router,
     shown: &Arc<Shown>,
 ) -> std::io::Result<()> {
-    let mut config = ServerConfig::builder_with_provider(Arc::new(provider()))
-        .with_safe_default_protocol_versions()
-        .map_err(std::io::Error::other)?
-        .with_no_client_auth()
-        .with_cert_resolver(shown.clone());
-    // The live values of the page come over a WebSocket, which begins as HTTP/1.1.
-    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    let config = config(shown.clone()).map_err(std::io::Error::other)?;
     let web = web
         .clone()
         .into_make_service_with_connect_info::<SocketAddr>();

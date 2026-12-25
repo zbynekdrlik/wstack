@@ -33,6 +33,18 @@ wstack_https::serve(site, store, router, |https| status.set(https)).await;
 
 A page that listens must load itself anew when the application was updated: the address of the player's limiter changes with each version. How a page listens is shown by [pages/listen](pages/listen/src/main.rs), and the server's side by [pages/serve](pages/serve/src/main.rs). A browser plays only on `https://` or on its own computer, and only after a key was pressed.
 
+With a listener of its own, or several names on one, an application takes only the certificates:
+
+```rust
+let store = wstack_https::Store::new(&data.join("tls")).token_in(&credential);
+let of = |name: &str, store| {
+    wstack_https::keep(name.into(), "example", no_token.clone(), store, tell.clone())
+};
+let names = vec![of("page.example.org", store.clone()), of("old.example.org", store.also("old.example.org"))];
+// rustls's own configuration, for any listener.
+let config = wstack_https::config(Arc::new(wstack_https::ByName(names)))?;
+```
+
 The login is a router beside the application's own, and a `Door` that says whose request it is:
 
 ```rust

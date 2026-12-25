@@ -5,6 +5,9 @@
 //! [`serve`] is all that the service needs. The [`door`] listens and shows the certificate, the
 //! [`keeper`] gets the next one in time. Neither ends because of the other or because of an error,
 //! and an old certificate is shown until a new one is there.
+//!
+//! An application that listens in its own way, or under several names, takes the certificate alone:
+//! [`keep`], [`ByName`] and [`config`].
 
 mod acme;
 mod certificate;
@@ -13,6 +16,7 @@ mod door;
 mod file;
 pub mod http;
 mod keeper;
+mod kept;
 pub mod sealed;
 mod state;
 mod store;
@@ -21,6 +25,8 @@ mod testing;
 mod token;
 
 pub use certificate::Certificate;
+pub use door::config;
+pub use kept::{ByName, Kept, keep};
 pub use store::Store;
 pub use token::Token;
 
@@ -28,14 +34,11 @@ use crate::Https;
 use acme::Acme;
 use axum::Router;
 use axum_server::Handle;
-use keeper::Keeper;
 use rustls::crypto::CryptoProvider;
 use state::State;
 use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use tokio::sync::oneshot;
-use tracing::warn;
 
 /// What is served where, and by whom.
 #[derive(Debug, Clone)]
@@ -87,26 +90,8 @@ async fn serve_by(
     tell: impl Fn(Https) + Send + Sync + 'static,
 ) -> Infallible {
     let state = Arc::new(State::new(&site.name, tell));
-    let (shown, handle) = (Arc::default(), Handle::new());
-    let keeper = Keeper::new(
-        acme,
-        store,
-        site.name,
-        site.no_token,
-        Arc::clone(&shown),
-        Arc::clone(&state),
-    );
-    // Windows can take ten seconds to check whom it talks to, and the thread waits with it. In the
-    // runtime of the caller nobody would look at the network meanwhile, with other threads free or
-    // not: so the keeper has a thread and a runtime of its own. It ends when this is dropped.
-    let (_here, gone) = oneshot::channel();
-    let thread = std::thread::Builder::new().name("https".into());
-    if let Err(e) = thread.spawn(move || keeper.run(gone)) {
-        let why = format!("nobody can look after the certificate: {e}");
-        warn!("{why}");
-        state.certificate(Some(why));
-    }
-    door::open(site.address, &handle, &web, &shown, &state).await
+    let kept = kept::keep_by(acme, site.name, site.no_token, store, &state);
+    door::open(site.address, &Handle::new(), &web, &kept.shown, &state).await
 }
 
 /// The cryptography of every connection here. rustls advises against ring since 0.23.48, because it
