@@ -73,6 +73,8 @@ test('the volume and the limiter are in the way of the sound', async ({ page }) 
   await tap(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'LISTEN' }).click();
+  // Before that its end is not there yet.
+  await expect(page.getByRole('status')).toHaveText('Playing');
   const volume = page.getByLabel('Volume');
   // As it comes: half of the loudest.
   await expect.poll(() => heard(page)).toBeCloseTo(0.5, 1);
