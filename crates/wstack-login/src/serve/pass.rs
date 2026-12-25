@@ -72,6 +72,7 @@ mod tests {
         assert_eq!(name_in(&made, &KEY_1).as_deref(), Some("Ľubo; x=y"));
         let of = |end| name_in(&until(&KEY_1, "anna", end), &KEY_1);
         let now = seconds();
+        assert_eq!(LONGEST.as_secs(), 7_200);
         assert_eq!([of(now), of(now - 1)], [None, None]);
         // A second may pass in between.
         assert_eq!(of(now + LONGEST.as_secs()).as_deref(), Some("anna"));
