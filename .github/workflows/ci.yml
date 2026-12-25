@@ -101,8 +101,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with: { tool: "cargo-nextest,cargo-llvm-cov" }
+      # What runs in a browser alone cannot be counted here: Playwright checks it.
       - name: Lines covered, not under the floor
-        run: cargo llvm-cov nextest --locked --workspace --exclude listen-page --exclude login-page --exclude look-page --exclude serve-pages --all-features --fail-under-lines "$(cat .github/coverage-floor)"
+        run: cargo llvm-cov nextest --locked --workspace --exclude listen-page --exclude login-page --exclude look-page --exclude serve-pages --all-features --ignore-filename-regex 'wstack-(listen/src/play|login/src/page|look/src/page)(\.rs|/)' --fail-under-lines "$(cat .github/coverage-floor)"
 
   # The parts that a person sees or hears, each on its small page in a real browser.
   e2e:
