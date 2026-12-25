@@ -22,4 +22,4 @@ The stack and the other shared parts are in `~/.claude/rules/house-stack.md`.
 
 ## Tickets in other projects
 
-The GitHub token of this account writes only here and in airuleset. When a part is ready, tell airuleset: it files the ticket in every project that has a copy.
+This account can write tickets in every project it has a peer link with (`peers` lists them). When a part is ready, each project that has a copy gets a ticket: take the part, delete the copy. For a project without a link ask airuleset.
