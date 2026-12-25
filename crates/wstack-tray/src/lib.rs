@@ -99,11 +99,7 @@ pub struct Shown {
 /// Why it is over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ended {
-    /// Somebody ended it, in the menu or with [`end`].
-    #[cfg_attr(
-        not(windows),
-        doc = "\n\n[`end`]: https://github.com/zbynekdrlik/wstack"
-    )]
+    /// Somebody ended it: in its menu, or on Windows another program with `end`.
     ByHand,
     /// This session has the icon already.
     ThereIsOne,
