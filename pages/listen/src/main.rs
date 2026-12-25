@@ -1,5 +1,7 @@
 //! A key, a volume and what the rules say: as little as a page needs to listen.
 
+use std::time::Duration;
+
 use futures_util::StreamExt;
 use futures_util::future::{AbortHandle, Either, abortable, select};
 use gloo_net::websocket::{Message, futures::WebSocket};
@@ -7,11 +9,7 @@ use gloo_timers::future::TimeoutFuture;
 use leptos::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 use wstack_listen::play;
-use wstack_listen::rules::{AGAIN_MS, Act, Listen, VOLUME, gain};
-
-/// A connection that broke off is not always told to the browser. The server sends a packet every
-/// 20 ms, so after this long without any it is gone.
-const SILENT_MS: u32 = 3_000;
+use wstack_listen::rules::{AGAIN_MS, Act, Listen, SILENT_MS, VOLUME, gain};
 
 /// A page of `https` may connect only to `wss`.
 fn address() -> Option<String> {
@@ -71,15 +69,18 @@ impl Hearing {
         while let Either::Left((Some(Ok(message)), _)) =
             select(socket.next(), TimeoutFuture::new(SILENT_MS)).await
         {
-            self.rules.update(|rules| {
+            if let Message::Bytes(packet) = &message {
+                play::feed(packet);
+            }
+            // Fifty come in a second, and the page is drawn again only when something is new.
+            self.rules.maybe_update(|rules| {
+                let before = rules.clone();
                 rules.opened();
                 match message {
-                    Message::Bytes(packet) => {
-                        play::feed(&packet);
-                        rules.packet(play::player());
-                    }
+                    Message::Bytes(_) => rules.packet(play::player()),
                     Message::Text(why) => rules.told(why),
                 }
+                *rules != before
             });
         }
     }
@@ -92,6 +93,16 @@ fn Page() -> impl IntoView {
         connection: StoredValue::default(),
     };
     play::set_gain(gain(VOLUME));
+    let stats = RwSignal::new(None);
+    let look = move || stats.set(play::stats());
+    // It ends with the page's part that shows it, and so does the listening.
+    let looks = set_interval_with_handle(look, Duration::from_millis(500)).ok();
+    on_cleanup(move || {
+        if let Some(looks) = looks {
+            looks.clear();
+        }
+        hearing.act(vec![Act::Close, Act::Silence]);
+    });
     for event in ["visibilitychange", "pointerup"] {
         window_event_listener_untyped(event, |_| play::resume());
     }
@@ -115,6 +126,9 @@ fn Page() -> impl IntoView {
             prop:value=VOLUME
             on:input=turn
         />
+        <p aria-label="Stats">{move || stats.get().map(|now| {
+            format!("{} of {} played, {} dropouts", now.played, now.packets, now.dropouts)
+        })}</p>
         <p role="status">{move || hearing.rules.with(|rules| format!("{:?}", rules.phase()))}</p>
     }
 }

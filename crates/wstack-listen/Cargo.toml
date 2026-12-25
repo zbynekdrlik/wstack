@@ -11,11 +11,17 @@ repository.workspace = true
 [features]
 encode = ["dep:opus"]
 play = ["dep:js-sys", "dep:wasm-bindgen"]
+send = ["dep:tokio", "dep:tracing"]
 
 [dependencies]
 js-sys = { version = "0.3", optional = true }
 opus = { version = "0.4", optional = true }
+tokio = { version = "1", optional = true, features = ["macros", "sync", "time"] }
+tracing = { version = "0.1", optional = true }
 wasm-bindgen = { version = "0.2", optional = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "test-util"] }
 
 [lints]
 workspace = true

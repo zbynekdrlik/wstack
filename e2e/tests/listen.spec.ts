@@ -5,6 +5,8 @@ type Player = {
   limited: boolean;
   played: number;
   store: number;
+  ahead: number;
+  since: number | null;
   level: number;
   error: string | null;
 };
@@ -62,6 +64,10 @@ test('a tone is played, and the key ends it', async ({ page }) => {
   const level = (await player(page))?.level ?? 0;
   expect(level).toBeGreaterThan(-7);
   expect(level).toBeLessThan(-5);
+  // An application shows how it goes.
+  await expect(page.getByLabel('Stats')).toHaveText(/^[1-9]\d+ of [1-9]\d+ played, \d+ dropouts$/);
+  expect((await player(page))!.ahead).toBeGreaterThan(0);
+  expect((await player(page))!.since).toBeLessThan(1_000);
   // The file came with the part: this page does nothing for it.
   expect(limiters[0]).toMatch(/^\/snippets\/wstack-listen-[0-9a-f]+\/limiter\.js$/);
   await key.click();
@@ -87,6 +93,35 @@ test('the volume and the limiter are in the way of the sound', async ({ page }) 
 
 test('a player that the browser stopped goes on after a touch', async ({ page }) => {
   await tap(page);
+  // A browser that lets nothing sound before a finger was there.
+  await page.addInitScript(() => {
+    const resume = AudioContext.prototype.resume;
+    let touched = false;
+    addEventListener('pointerup', () => (touched = true), true);
+    AudioContext.prototype.resume = function () {
+      return touched ? resume.call(this) : Promise.reject(new Error('no finger'));
+    };
+    Object.assign(window, { __forget: () => (touched = false) });
+  });
+  await page.goto('/');
+  const status = page.getByRole('status');
+  await page.getByRole('button', { name: 'LISTEN' }).click();
+  await expect(status).toHaveText('Playing');
+  await page.evaluate(() => {
+    const { __out: out } = window as unknown as { __out: AnalyserNode };
+    (window as unknown as { __forget: () => void }).__forget();
+    return (out.context as AudioContext).suspend();
+  });
+  await expect(status).toHaveText('Stopped');
+  // It tries by itself, in vain.
+  await page.waitForTimeout(1_500);
+  await expect(status).toHaveText('Stopped');
+  await page.mouse.click(5, 300);
+  await expect(status).toHaveText('Playing');
+});
+
+test('a player that may sound again goes on without a touch', async ({ page }) => {
+  await tap(page);
   await page.goto('/');
   const status = page.getByRole('status');
   await page.getByRole('button', { name: 'LISTEN' }).click();
@@ -95,9 +130,8 @@ test('a player that the browser stopped goes on after a touch', async ({ page })
     const { __out: out } = window as unknown as { __out: AnalyserNode };
     return (out.context as AudioContext).suspend();
   });
-  await expect(status).toHaveText('Stopped');
-  await page.mouse.click(5, 300);
   await expect(status).toHaveText('Playing');
+  await expect.poll(async () => (await player(page))?.running).toBe(true);
 });
 
 test('a page without its limiter tells a fault', async ({ page }) => {

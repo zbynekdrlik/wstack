@@ -3,6 +3,9 @@
 
 /// Before a lost connection is made again.
 pub const AGAIN_MS: u32 = 1000;
+/// After so long without a packet and without a word the connection is dead: a browser is not always
+/// told. Only for a server that sends one or the other at least every second.
+pub const SILENT_MS: u32 = 3000;
 /// So many connections in a row that never opened, and the page stops trying.
 pub const FAILED_OPENS: u32 = 3;
 /// Where the volume stands at first.
@@ -47,6 +50,8 @@ pub enum Phase {
     Silent(String),
     /// The connection broke off and is made again.
     Lost,
+    /// The server ended it, and says why.
+    Ended(String),
     /// The browser is too old to play it.
     TooOld,
     /// The page was not opened with `https`.
@@ -90,7 +95,7 @@ impl Listen {
     pub fn is_on(&self) -> bool {
         !matches!(
             self.phase,
-            Phase::Off | Phase::TooOld | Phase::NotSecure | Phase::NoServer
+            Phase::Off | Phase::Ended(_) | Phase::TooOld | Phase::NotSecure | Phase::NoServer
         )
     }
 
@@ -134,6 +139,25 @@ impl Listen {
         if self.is_on() {
             self.phase = Phase::Silent(why);
         }
+    }
+
+    /// The server ended it for good, as when somebody else took the only place, or this page may not
+    /// listen any more: it is not opened again until the key is pressed.
+    pub fn ended(&mut self, why: String) -> Vec<Act> {
+        if self.is_on() {
+            return self.end(Phase::Ended(why));
+        }
+        Vec::new()
+    }
+
+    /// It listens to something else from now on: the connection is made anew, and the player, which
+    /// only a finger can start, goes on.
+    pub fn again(&mut self) -> Vec<Act> {
+        if !self.is_on() {
+            return Vec::new();
+        }
+        self.phase = Phase::Opening;
+        vec![Act::Close, Act::Open]
     }
 
     /// The connection ended, or never opened.
@@ -283,6 +307,34 @@ mod tests {
         assert!(!listen.is_due(turn));
         listen.closed();
         assert!(!listen.is_due(turn));
+    }
+
+    #[test]
+    fn what_the_server_ends_is_not_made_again() {
+        let mut listen = pressed();
+        listen.opened();
+        assert_eq!(listen.ended("somebody else listens".into()), END);
+        assert_eq!(
+            *listen.phase(),
+            Phase::Ended("somebody else listens".into())
+        );
+        assert!(!listen.is_on());
+        assert_eq!(listen.closed(), []);
+        assert_eq!(listen.ended("again".into()), []);
+        assert_eq!(listen.press(Can::Play), [Act::Play, Act::Open]);
+    }
+
+    #[test]
+    fn another_source_needs_no_finger() {
+        let mut listen = Listen::default();
+        assert_eq!(listen.again(), [], "nobody listens");
+        let mut listen = pressed();
+        let [Act::OpenAgain(turn)] = listen.closed()[..] else {
+            panic!("not opened again");
+        };
+        assert_eq!(listen.again(), [Act::Close, Act::Open]);
+        assert_eq!(*listen.phase(), Phase::Opening);
+        assert!(!listen.is_due(turn), "it would open a second one");
     }
 
     #[test]

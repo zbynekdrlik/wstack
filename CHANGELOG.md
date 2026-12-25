@@ -2,6 +2,12 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.5.0
+
+- `wstack-listen`, new feature `send` for the server, out of fohmixer's and iemmixer's sessions: `newest` skips what a slow page has missed, `within` ends the session of one that takes nothing, and `Line` pings, says every second why there is no sound, ends the session of a page that is gone, and stops sending while much is still on its way in a tunnel.
+- `wstack-listen`: `play::stats` tells how the playing goes, and `window.__listen()` has `ahead`, `since` and `gain` too. `rules::Listen::ended` is for an end that the server decides, `again` for another source without a press. `rules::SILENT_MS` is how long a page waits for a word of a server that uses `Line`. A sound that the browser stopped is tried again every second, not only after a touch.
+- Breaking, `wstack-listen`: `rules::Phase` has `Ended`, which a page has to put into words.
+
 ## 0.4.0
 
 - New: `wstack-look`, the look and the controls out of fohmixer's, iemmixer's and smixer's: a fader that several fingers move, a setting that is slid, stepped and typed, a careful key, and a level. With `page` they are drawn, for Leptos 0.8, and `look` brings the colours and the letters without a file to serve; without it there is the logic alone, for any Leptos: `finger`, `Scale`, `Setting`, `Held` and `Fall`.

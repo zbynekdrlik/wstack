@@ -1,6 +1,7 @@
 //! `serve-pages PORT`: the pages of the browser tests, on this computer alone.
 
 use axum::Router;
+use axum::body::Bytes;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::http::{HeaderValue, header};
 use axum::routing::get;
@@ -10,10 +11,12 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::TcpListener;
+use tokio::sync::broadcast::{Receiver, Sender, channel, error::RecvError};
 use tokio::time::interval;
 use tower_http::services::ServeDir;
 use tower_http::set_header::SetResponseHeaderLayer;
 use wstack_listen::encode::Encoder;
+use wstack_listen::send::{Beat, Line, newest, within};
 use wstack_listen::{FRAME, RATE};
 use wstack_login::{Door, Login};
 
@@ -39,14 +42,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
         Some("ben") => vec!["ben".into()],
         _ => Vec::new(),
     });
+    let (tell, _) = channel(16);
+    tokio::spawn(tone(tell.clone()));
     let web = Router::new()
         .route(
             "/ws/listen",
-            get(async |up: WebSocketUpgrade| {
-                up.on_upgrade(async |socket| {
-                    // It ends with an error when the page is gone.
-                    let _ = tone(socket).await;
-                })
+            get(async move |up: WebSocketUpgrade| {
+                let packets = tell.subscribe();
+                up.on_upgrade(|socket| session(socket, packets))
             }),
         )
         .merge(door.routes())
@@ -61,7 +64,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 }
 
 /// 1 kHz, half as loud as it can be, for ever.
-async fn tone(mut socket: WebSocket) -> Result<(), Box<dyn Error + Send + Sync>> {
+async fn tone(tell: Sender<Bytes>) -> Result<(), wstack_listen::encode::Error> {
     let mut encoder = Encoder::new()?;
     let mut beat = interval(Duration::from_millis(20));
     // A whole number of waves fits into a frame, so all frames are the same.
@@ -71,7 +74,40 @@ async fn tone(mut socket: WebSocket) -> Result<(), Box<dyn Error + Send + Sync>>
         .collect();
     loop {
         beat.tick().await;
-        let packet = encoder.encode(&frame)?;
-        socket.send(Message::Binary(packet.into())).await?;
+        // Nobody may be there to hear it.
+        let _ = tell.send(encoder.encode(&frame)?.into());
+    }
+}
+
+/// One page that listens.
+async fn session(mut socket: WebSocket, mut packets: Receiver<Bytes>) {
+    let mut line = Line::new();
+    loop {
+        let message = tokio::select! {
+            packet = newest(&mut packets) => match packet {
+                Ok(packet) if line.takes() => Message::Binary(packet),
+                Ok(_) | Err(RecvError::Lagged(_)) => continue,
+                Err(RecvError::Closed) => break,
+            },
+            beat = line.beat() => match beat {
+                Beat::Ping(number) => Message::Ping(number.into()),
+                Beat::Say(why) => Message::Text(why.into()),
+                Beat::Gone => break,
+            },
+            message = socket.recv() => match message {
+                Some(Ok(Message::Pong(number))) => {
+                    line.pong(&number);
+                    continue;
+                }
+                Some(Ok(_)) => {
+                    line.heard();
+                    continue;
+                }
+                _ => break,
+            },
+        };
+        if !within(socket.send(message)).await {
+            break;
+        }
     }
 }

@@ -12,6 +12,8 @@ const HOLE_MS = 60;
 const QUIET_MS = 10000;
 // While the browser lets nothing sound, only the newest packets wait.
 const WAITING = 5;
+// How often a sound that the browser stopped is tried again by itself.
+const RESUME_MS = 1000;
 
 // What the page is told of the player (play.rs).
 const STARTS = 0;
@@ -54,6 +56,7 @@ export function start(limiter) {
     arrived: 0,
     hole: 0,
     waiting: [],
+    resumed: 0,
     // What was given to the browser and is not played yet.
     given: new Set(),
     packets: 0,
@@ -117,6 +120,11 @@ export function feed(packet) {
     tryToDecode(it, packet);
   } else {
     it.waiting = [...it.waiting, packet].slice(-WAITING);
+    // After a call on the phone it may, and nobody touches the page.
+    if (time - it.resumed > RESUME_MS) {
+      it.resumed = time;
+      resume();
+    }
   }
 }
 
@@ -180,15 +188,23 @@ function play(it, sound) {
   it.played++;
 }
 
-// For the tests in a browser, and for whoever looks for a fault.
-window.__listen = () =>
-  now && {
-    running: now.context.state === "running",
-    limited: now.limited,
-    packets: now.packets,
-    played: now.played,
-    dropouts: now.dropouts,
-    store: now.store,
-    level: now.level,
-    error: now.error,
+export function stats() {
+  if (!now) return null;
+  const { context, packets, played, dropouts, store, level, limited, error, arrived, next } = now;
+  return {
+    running: context.state === "running",
+    limited,
+    packets,
+    played,
+    dropouts,
+    store,
+    ahead: Math.max(0, next - context.currentTime) * 1000,
+    since: arrived > 0 ? performance.now() - arrived : null,
+    level,
+    gain,
+    error,
   };
+}
+
+// For the tests in a browser, and for whoever looks for a fault. Applications' tests read it too.
+window.__listen = stats;
