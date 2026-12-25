@@ -40,7 +40,8 @@ use tracing::warn;
 /// What is served where, and by whom.
 #[derive(Debug, Clone)]
 pub struct Site {
-    /// The public name of the page.
+    /// The public name of the page. [`is_public`] says whether it can be one; it is not looked at
+    /// again here.
     pub name: String,
     pub address: SocketAddr,
     /// The application, in one word. Cloudflare is told who asks, and a proof that an attempt left
@@ -48,6 +49,23 @@ pub struct Site {
     pub app: String,
     /// What a person has to do when there is no token of Cloudflare; it is told as the error.
     pub no_token: String,
+}
+
+/// Whether somebody can own this name and get a certificate for it: at least two parts of letters,
+/// digits and inner hyphens, and no address. For the application that reads it from a
+/// configuration.
+pub fn is_public(name: &str) -> bool {
+    let good = |part: &str| {
+        let known = |c: char| c.is_ascii_alphanumeric() || c == '-';
+        (1..=63).contains(&part.len())
+            && part.chars().all(known)
+            && !part.starts_with('-')
+            && !part.ends_with('-')
+    };
+    let last = name.rsplit_once('.').map(|(_, last)| last);
+    name.len() <= 253
+        && name.split('.').all(good)
+        && last.is_some_and(|last| last.contains(|c: char| c.is_ascii_alphabetic()))
 }
 
 /// Serves `web` until it is dropped, and tells how that goes whenever it changes.
@@ -128,6 +146,33 @@ mod tests {
     use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpStream;
+
+    #[test]
+    fn only_a_name_that_somebody_can_own_is_public() {
+        let (part, long) = ("a".repeat(63), ["a"; 127].join("."));
+        for name in ["page.example.org", "x-1.Example.ORG", "1.2.3.a4", &long] {
+            assert!(is_public(name), "{name}");
+        }
+        assert_eq!(long.len(), 253);
+        assert!(is_public(&format!("{part}.org")));
+        for name in [
+            "",
+            "page",
+            ".org",
+            "page..org",
+            "page.org.",
+            "10.0.0.1",
+            "https://page.example.org",
+            "page.example.org:443",
+            "a page.example.org",
+            "-page.example.org",
+            "page-.example.org",
+            &format!("a{part}.org"),
+            &format!("{long}b"),
+        ] {
+            assert!(!is_public(name), "{name}");
+        }
+    }
 
     async fn ask(connection: &mut TcpStream) {
         let question = b"GET / HTTP/1.1\r\nHost: x\r\n\r\n";

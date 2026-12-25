@@ -1305,7 +1305,7 @@ checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "listen-page"
-version = "0.2.0"
+version = "0.1.0"
 dependencies = [
  "futures-util",
  "gloo-net",
@@ -2080,7 +2080,7 @@ dependencies = [
 
 [[package]]
 name = "serve-pages"
-version = "0.2.0"
+version = "0.1.0"
 dependencies = [
  "axum",
  "tokio",
@@ -3086,7 +3086,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "wstack-https"
-version = "0.2.0"
+version = "0.1.0"
 dependencies = [
  "axum",
  "axum-server",
@@ -3111,7 +3111,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-listen"
-version = "0.2.0"
+version = "0.1.0"
 dependencies = [
  "js-sys",
  "opus",

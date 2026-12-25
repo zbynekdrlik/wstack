@@ -32,7 +32,11 @@ pub fn read(file: &Path) -> Result<Option<Vec<u8>>> {
     }
 }
 
+/// Makes the folder of `file` too when it is not there.
 pub fn write(file: &Path, secret: &[u8]) -> Result<()> {
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
     replace_private(file, &seal::close(secret)?)
 }
 
@@ -44,7 +48,7 @@ mod tests {
     #[test]
     fn a_secret_comes_back_and_no_other_user_can_read_it() {
         let folder = Folder::new("sealed");
-        let file = folder.0.join("secret");
+        let file = folder.0.join("new").join("secret");
         assert_eq!(read(&file).unwrap(), None);
         for secret in [&b"first"[..], b"second"] {
             write(&file, secret).unwrap();

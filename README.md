@@ -6,9 +6,9 @@ An application takes a part by a tag, and of the part only the half that it need
 
 ```toml
 # the server
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.2.0", features = ["serve"] }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.1.0", features = ["serve"] }
 # the page, compiled to WebAssembly
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.2.0" }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.1.0" }
 ```
 
 | Part | Without a feature | Features |
@@ -32,4 +32,4 @@ wstack_https::serve(site, store, router, |https| status.set(https)).await;
 
 How a page listens is shown by [pages/listen](pages/listen/src/main.rs), and the server's side by [pages/serve](pages/serve/src/main.rs). A browser plays only on `https://` or on its own computer, and only after a key was pressed.
 
-What changed is in [CHANGELOG.md](CHANGELOG.md). MIT or Apache-2.0, as you like.
+What changed is in [CHANGELOG.md](CHANGELOG.md). [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), as you like.

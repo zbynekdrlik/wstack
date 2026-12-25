@@ -34,3 +34,41 @@ fn write(file: &Path, content: &[u8]) -> Result<()> {
     file.write_all(content)?;
     file.sync_all()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::serve::testing::Folder;
+
+    #[test]
+    fn it_is_only_for_its_user_from_the_beginning_and_nothing_is_left_behind() {
+        let root = Folder::new("file");
+        let file = root.0.join("private");
+        // Left behind by a program that was killed, and everybody can read it.
+        std::fs::write(root.0.join("private.new"), "left").unwrap();
+        for content in [&b"one"[..], &[0xff, 0]] {
+            replace_private(&file, content).unwrap();
+            assert_eq!(std::fs::read(&file).unwrap(), content);
+        }
+        assert_eq!(std::fs::read_dir(&root.0).unwrap().count(), 1);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let rights = std::fs::metadata(&file).unwrap().permissions().mode();
+            assert_eq!(rights & 0o777, 0o600);
+        }
+        std::fs::create_dir_all(root.0.join("private.new/inside")).unwrap();
+        assert!(replace_private(&file, b"three").is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), [0xff, 0]);
+    }
+
+    #[test]
+    fn a_failed_attempt_leaves_nothing_behind() {
+        let root = Folder::new("file-failed");
+        // Something that no file can take the place of.
+        let taken = root.0.join("taken");
+        std::fs::create_dir_all(taken.join("inside")).unwrap();
+        assert!(replace_private(&taken, b"x").is_err());
+        assert_eq!(std::fs::read_dir(&root.0).unwrap().count(), 1);
+    }
+}

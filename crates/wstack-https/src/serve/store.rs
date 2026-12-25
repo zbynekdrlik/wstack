@@ -92,9 +92,7 @@ impl Store {
     }
 
     fn write(&self, name: &str, text: &str) -> Result<(), String> {
-        std::fs::create_dir_all(&self.folder)
-            .and_then(|()| sealed::write(&self.folder.join(name), text.as_bytes()))
-            .map_err(|e| self.told(name, &e))
+        sealed::write(&self.folder.join(name), text.as_bytes()).map_err(|e| self.told(name, &e))
     }
 
     fn told(&self, name: &str, error: &dyn std::fmt::Display) -> String {
