@@ -56,7 +56,7 @@ pub fn alone(folder: &Path) -> Result<File> {
         match std::fs::create_dir(folder) {
             Ok(()) => give_folder(folder, above)?,
             // Another program was faster.
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            Err(_) if folder.is_dir() => {}
             Err(error) => return Err(error),
         }
     }
