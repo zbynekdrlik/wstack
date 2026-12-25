@@ -1,0 +1,265 @@
+use super::*;
+use crate::serve::acme::tests::Bench as Site;
+use crate::serve::testing::{DAY, NAME, NO_TOKEN, good_for, now, token};
+use std::sync::Mutex;
+
+const HALF_A_DAY: Duration = Duration::from_secs(43_200);
+const FIVE_MINUTES: Duration = Duration::from_secs(300);
+
+/// Whoever keeps the certificate, and what comes of it.
+struct Bench {
+    site: Site,
+    shown: Arc<Shown>,
+    told: Arc<Mutex<Https>>,
+}
+
+impl Bench {
+    async fn new(name: &str) -> Bench {
+        let site = Site::new(name).await;
+        site.store.keep_token(&token()).unwrap();
+        Bench {
+            site,
+            shown: Arc::default(),
+            told: Arc::default(),
+        }
+    }
+
+    fn state(&self) -> Arc<State<impl Fn(Https) + use<>>> {
+        let told = self.told.clone();
+        Arc::new(State::new(NAME, move |https| *told.lock().unwrap() = https))
+    }
+
+    fn keeper<T: Fn(Https)>(&self, state: &Arc<State<T>>) -> Keeper<T> {
+        let (acme, store) = (self.site.acme(), self.site.store.clone());
+        Keeper::new(
+            acme,
+            store,
+            NAME.into(),
+            NO_TOKEN.into(),
+            self.shown.clone(),
+            state.clone(),
+        )
+    }
+
+    fn error(&self) -> Option<String> {
+        self.told.lock().unwrap().error.clone()
+    }
+
+    /// For how many days the certificate is good that whoever connects gets. The status says the
+    /// same.
+    fn days(&self) -> Option<u64> {
+        let shown = self.shown.now();
+        let until = shown.map(|shown| {
+            let (_, read) = x509_parser::parse_x509_certificate(&shown.cert[0]).unwrap();
+            u64::try_from(read.validity().not_after.timestamp()).unwrap()
+        });
+        assert_eq!(self.told.lock().unwrap().until, until);
+        Some((until? - now()).div_ceil(DAY))
+    }
+
+    /// For how many days the certificate in the file is good.
+    fn kept(&self) -> Option<u64> {
+        let kept = self.site.store.certificate(NAME).unwrap()?;
+        Some((kept.until - now()).div_ceil(DAY))
+    }
+
+    fn orders(&self) -> usize {
+        self.site.authority.asked("new-order")
+    }
+}
+
+#[tokio::test]
+async fn the_first_certificate_is_asked_for_shown_and_kept() {
+    let bench = Bench::new("first").await;
+    let state = bench.state();
+    let mut keeper = bench.keeper(&state);
+    keeper.begin().await;
+    assert_eq!((bench.days(), bench.error()), (None, None));
+    assert_eq!(keeper.look().await, HALF_A_DAY);
+    assert_eq!((bench.days(), bench.kept()), (Some(90), Some(90)));
+    assert_eq!(bench.error(), None);
+    // It is good for long: nobody is asked again, not even after a restart.
+    assert_eq!(keeper.look().await, HALF_A_DAY);
+    let state = bench.state();
+    let mut keeper = bench.keeper(&state);
+    keeper.begin().await;
+    assert_eq!(bench.days(), Some(90));
+    assert_eq!(keeper.look().await, HALF_A_DAY);
+    assert_eq!(bench.orders(), 1);
+}
+
+#[tokio::test]
+async fn an_old_certificate_is_shown_until_a_new_one_is_there() {
+    let bench = Bench::new("old").await;
+    bench.site.store.keep_certificate(&good_for(10)).unwrap();
+    bench.site.authority.get().strict = true;
+    let state = bench.state();
+    let mut keeper = bench.keeper(&state);
+    keeper.begin().await;
+    for wait in [60, 120, 240] {
+        assert_eq!(keeper.look().await, Duration::from_secs(wait));
+        let error = bench.error().unwrap();
+        assert!(error.starts_with("Let's Encrypt, the proof: "), "{error}");
+        assert_eq!((bench.days(), bench.kept()), (Some(10), Some(10)));
+    }
+    bench.site.authority.get().strict = false;
+    assert_eq!(keeper.look().await, HALF_A_DAY);
+    assert_eq!((bench.days(), bench.kept()), (Some(90), Some(90)));
+    assert_eq!(bench.error(), None);
+    // The next failure is a first one again.
+    keeper.now = Some(good_for(10));
+    bench.site.zone.zone().broken = Some("Internal error");
+    assert_eq!(keeper.look().await, FIRST);
+}
+
+#[tokio::test]
+async fn without_a_token_nobody_is_asked_until_there_is_one() {
+    let bench = Bench::new("token").await;
+    let token_file = bench.site.root.0.join("tls/cloudflare-token.sealed");
+    std::fs::remove_file(&token_file).unwrap();
+    let state = bench.state();
+    let mut keeper = bench.keeper(&state);
+    for _ in 0..2 {
+        assert_eq!(keeper.look().await, FIVE_MINUTES);
+        assert_eq!(bench.error().as_deref(), Some(NO_TOKEN));
+    }
+    // One that cannot be read is no reason to wait longer.
+    std::fs::create_dir(&token_file).unwrap();
+    assert_eq!(keeper.look().await, FIVE_MINUTES);
+    let error = bench.error().unwrap();
+    assert!(error.contains("cloudflare-token.sealed: "), "{error}");
+    assert_eq!(bench.site.zone.asked(""), 0);
+    std::fs::remove_dir(&token_file).unwrap();
+    bench.site.store.keep_token(&token()).unwrap();
+    assert_eq!(keeper.look().await, HALF_A_DAY);
+    assert_eq!((bench.days(), bench.error()), (Some(90), None));
+}
+
+#[tokio::test]
+async fn nobody_is_asked_for_a_certificate_that_could_not_be_kept() {
+    let bench = Bench::new("no-place").await;
+    let file = bench.site.root.0.join("tls/certificate.sealed");
+    std::fs::create_dir(&file).unwrap();
+    let state = bench.state();
+    let mut keeper = bench.keeper(&state);
+    keeper.begin().await;
+    for wait in [60, 120] {
+        assert_eq!(keeper.look().await, Duration::from_secs(wait));
+        assert!(bench.error().unwrap().contains("certificate.sealed: "));
+    }
+    assert_eq!((bench.days(), bench.orders()), (None, 0));
+    std::fs::remove_dir(&file).unwrap();
+    assert_eq!(keeper.look().await, HALF_A_DAY);
+    assert_eq!((bench.kept(), bench.error()), (Some(90), None));
+}
+
+#[tokio::test]
+async fn a_certificate_that_is_not_written_yet_is_shown_and_not_asked_for_again() {
+    let bench = Bench::new("unwritten").await;
+    let file = bench.site.root.0.join("tls/certificate.sealed");
+    // It could still be written before Let's Encrypt was asked.
+    let taken = file.clone();
+    let happens = move || std::fs::create_dir(taken).unwrap();
+    bench.site.authority.get().meanwhile = Some(Box::new(happens));
+    let state = bench.state();
+    let mut keeper = bench.keeper(&state);
+    for wait in [60, 120] {
+        assert_eq!(keeper.look().await, Duration::from_secs(wait));
+        assert!(bench.error().unwrap().contains("certificate.sealed: "));
+        assert_eq!((bench.days(), bench.orders()), (Some(90), 1));
+    }
+    std::fs::remove_dir(&file).unwrap();
+    assert_eq!(keeper.look().await, HALF_A_DAY);
+    assert_eq!((bench.kept(), bench.error()), (Some(90), None));
+    assert_eq!(bench.orders(), 1);
+    // Unless it is too old by then.
+    keeper.show(good_for(10));
+    keeper.unwritten = true;
+    assert_eq!(keeper.look().await, HALF_A_DAY);
+    assert_eq!((bench.days(), bench.kept()), (Some(90), Some(90)));
+    assert_eq!(bench.orders(), 2);
+}
+
+#[tokio::test]
+async fn an_error_goes_when_the_certificate_is_good_after_all() {
+    let bench = Bench::new("clock").await;
+    bench.site.zone.zone().broken = Some("Internal error");
+    let state = bench.state();
+    let mut keeper = bench.keeper(&state);
+    keeper.show(good_for(10));
+    assert_eq!(keeper.look().await, FIRST);
+    assert!(bench.error().is_some());
+    // As if the clock had been two months ahead until now.
+    keeper.show(good_for(70));
+    assert_eq!(keeper.look().await, HALF_A_DAY);
+    assert_eq!(bench.error(), None);
+    keeper.show(good_for(10));
+    assert_eq!(keeper.look().await, FIRST, "it is a first failure again");
+}
+
+#[tokio::test]
+async fn it_ends_with_whoever_wanted_it() {
+    let bench = Bench::new("ends").await;
+    let keeper = bench.keeper(&bench.state());
+    let (here, gone) = oneshot::channel();
+    let thread = std::thread::spawn(move || keeper.run(gone));
+    // The file is empty for a moment while it is tried whether it can be written.
+    let is_kept = || {
+        let kept = bench.site.store.certificate(NAME);
+        kept.is_ok_and(|kept| kept.is_some())
+    };
+    while !is_kept() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(!thread.is_finished(), "it waits for the next one");
+    drop(here);
+    let ended = tokio::task::spawn_blocking(move || thread.join());
+    ended.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn an_authority_that_never_answers_is_not_waited_for_without_an_end() {
+    let mut bench = Bench::new("silent").await;
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    bench.site.directory = format!("http://{}", silent.local_addr().unwrap());
+    let state = bench.state();
+    let mut keeper = bench.keeper(&state);
+    // The clock runs only from the moment when Let's Encrypt is asked: nothing but that is slow.
+    let asked = async {
+        let connection = silent.accept().await.unwrap();
+        tokio::time::pause();
+        std::future::pending::<()>().await;
+        drop(connection);
+    };
+    let begun = tokio::time::Instant::now();
+    let rest = tokio::select! {
+        rest = keeper.look() => rest,
+        () = asked => unreachable!(),
+    };
+    assert_eq!(rest, FIRST);
+    assert_eq!(bench.error().as_deref(), Some("the attempt took too long"));
+    let minutes = begun.elapsed().as_secs() / 60;
+    assert_eq!(minutes, 30);
+}
+
+#[tokio::test]
+async fn one_that_is_good_for_long_is_left_alone() {
+    let bench = Bench::new("long").await;
+    let kept = good_for(40);
+    bench.site.store.keep_certificate(&kept).unwrap();
+    let state = bench.state();
+    let mut keeper = bench.keeper(&state);
+    keeper.begin().await;
+    assert_eq!(bench.told.lock().unwrap().until, Some(kept.until));
+    assert_eq!(keeper.look().await, HALF_A_DAY);
+    assert_eq!((bench.days(), bench.kept()), (Some(40), Some(40)));
+    assert_eq!(bench.orders(), 0);
+}
+
+#[test]
+fn after_every_failure_it_waits_twice_as_long_up_to_six_hours() {
+    let minutes = |failed| pause(failed).as_secs() / 60;
+    let waits: Vec<u64> = (1..=11).map(minutes).collect();
+    assert_eq!(waits, [1, 2, 4, 8, 16, 32, 64, 128, 256, 360, 360]);
+    assert_eq!(minutes(u32::MAX), 360);
+}

@@ -1,0 +1,12 @@
+/target
+/mutants.out*/
+__pycache__/
+.env
+*.env.local
+TARGETS.md
+credentials.json
+*.pem
+*.key
+
+# Work of other agents in this checkout
+/.claude/worktrees/

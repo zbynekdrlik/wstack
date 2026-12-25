@@ -1,0 +1,8 @@
+# Which changes the mutation gate tries. Used by CI on the diff of a pull request.
+profile = "mutants"
+test_tool = "nextest"
+all_features = true
+exclude_globs = [
+  # The seal of Windows: tested there, but this gate runs on Linux.
+  "crates/wstack-https/src/serve/sealed/dpapi.rs",
+]

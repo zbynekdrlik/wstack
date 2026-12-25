@@ -1,0 +1,138 @@
+name: CI
+
+on:
+  # Work on dev always has a pull request to main; its run covers every push to dev.
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # The version on the development machine, so that both see the same lints.
+  RUST: 1.101.0
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  fmt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with: { toolchain: "${{ env.RUST }}", components: rustfmt }
+      - run: cargo fmt --all --check
+
+  version:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - name: The version is higher than on main
+        run: python3 scripts/check_version.py origin/main
+
+  # Each half as an application takes it: with nothing of the other one. A line for each.
+  halves:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST }}
+          components: clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --locked -p wstack-https --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo clippy --locked -p wstack-https --features serve -- -D warnings
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with: { toolchain: "${{ env.RUST }}", components: clippy }
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with: { tool: cargo-nextest }
+      - run: cargo clippy --locked --workspace --all-features --all-targets -- -D warnings
+      - run: cargo nextest run --locked --workspace --all-features
+      - run: cargo doc --locked --workspace --all-features --no-deps
+        env: { RUSTDOCFLAGS: -D warnings }
+
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with: { toolchain: "${{ env.RUST }}", components: llvm-tools }
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with: { tool: "cargo-nextest,cargo-llvm-cov" }
+      - name: Lines covered, not under the floor
+        run: cargo llvm-cov nextest --locked --workspace --all-features --fail-under-lines "$(cat .github/coverage-floor)"
+
+  # Changes the code of the pull request in small ways; the tests have to notice each of them.
+  mutants:
+    if: github.event_name == 'pull_request'
+    needs: [test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: dtolnay/rust-toolchain@master
+        with: { toolchain: "${{ env.RUST }}" }
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with: { tool: "cargo-nextest,cargo-mutants" }
+      - name: Mutants of the diff
+        env: { NEXTEST_PROFILE: mutants }
+        run: |
+          git diff origin/main...HEAD -- '*.rs' > "$RUNNER_TEMP/pr.diff"
+          if [ ! -s "$RUNNER_TEMP/pr.diff" ]; then echo "no Rust in this change"; exit 0; fi
+          cargo mutants --in-diff "$RUNNER_TEMP/pr.diff" --shard ${{ matrix.shard }}/4 \
+            --sharding round-robin --baseline=skip --timeout 300 --jobs 2 -o "$RUNNER_TEMP" -- --all-targets
+
+  all-pass:
+    if: always()
+    needs: [fmt, version, halves, test, coverage, mutants]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          # Two jobs compare with main and have nothing to compare on main itself.
+          MAY_SKIP: ${{ github.event_name == 'push' && 'version mutants' || '' }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          may_skip = os.environ["MAY_SKIP"].split()
+          bad = {name: job["result"] for name, job in json.loads(os.environ["NEEDS"]).items()
+                 if job["result"] != "success" and not (name in may_skip and job["result"] == "skipped")}
+          print("not passed:", bad)
+          sys.exit(1 if bad else 0)
+          PY

@@ -1,0 +1,23 @@
+//! A page over HTTPS under its public name, beside plain HTTP on the port of its service.
+//!
+//! Without a feature there is only [`Https`], what a page shows of it. With `serve` there is the
+//! server's half: `serve` listens, gets the certificate and renews it.
+
+#[cfg(feature = "serve")]
+mod serve;
+
+#[cfg(feature = "serve")]
+pub use serve::{Certificate, Site, Store, Token, http, sealed, serve};
+
+use serde::{Deserialize, Serialize};
+
+/// How it stands with the page under its public name.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Https {
+    pub name: String,
+    /// Until when the certificate is good, in seconds since 1970. While there is none, nobody gets
+    /// in.
+    pub until: Option<u64>,
+    /// Why nobody gets in, or why there is no newer certificate.
+    pub error: Option<String>,
+}
