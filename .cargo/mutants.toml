@@ -17,4 +17,6 @@ exclude_globs = [
 exclude_re = [
   # Only root can give a file to somebody else, and the tests are not root.
   "wstack-login/src/serve/file.rs.*replace give",
+  # It is there on Windows only.
+  "wstack-tray/src/bar.rs.*replace Bar::icon ",
 ]

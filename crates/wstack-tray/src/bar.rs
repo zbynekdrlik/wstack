@@ -30,6 +30,11 @@ pub struct Bar {
     is_refused: bool,
 }
 
+/// Whether a click so long after the last one belongs to it.
+fn is_second(since: Option<Duration>) -> bool {
+    since.is_some_and(|since| since < DOUBLE)
+}
+
 /// One `&` would underline the letter after it.
 fn plain(text: &str) -> String {
     text.replace('&', "&&")
@@ -140,8 +145,8 @@ impl Bar {
             else {
                 continue;
             };
-            let is_second = self.clicked.is_some_and(|last| last.elapsed() < DOUBLE);
-            if let (Some(does), false) = (&mut self.click, is_second) {
+            let since = self.clicked.map(|last| last.elapsed());
+            if let (Some(does), false) = (&mut self.click, is_second(since)) {
                 self.clicked = Some(Instant::now());
                 does();
             }
@@ -153,9 +158,6 @@ impl Bar {
         if self.shown == shown && !self.is_refused {
             return;
         }
-        if self.shown.line != shown.line {
-            tracing::info!(line = shown.line, "the icon says");
-        }
         self.line.set_text(plain(&shown.line));
         let change = |shown: &Shown| {
             let icon = icon_of(&shown.picture)?;
@@ -166,8 +168,10 @@ impl Bar {
         };
         // There is no bar while the desktop starts again. The next answer tries it again.
         let changed = change(&shown);
-        if let (Err(error), false) = (&changed, self.is_refused) {
-            tracing::warn!(%error, "the icon stays as it was for now");
+        match (&changed, self.is_refused) {
+            (Ok(()), _) => tracing::info!(line = shown.line, "the icon says"),
+            (Err(error), false) => tracing::warn!(%error, "the icon stays as it was for now"),
+            (Err(_), true) => {}
         }
         self.is_refused = changed.is_err();
         self.shown = shown;
@@ -189,6 +193,12 @@ mod tests {
         let faces = short(&"😀".repeat(64));
         assert_eq!((units(&faces), faces.ends_with("😀…")), (127, true));
         assert_eq!(units(&short(&format!("a{}", "😀".repeat(64)))), 126);
+    }
+
+    #[test]
+    fn two_quick_clicks_are_one() {
+        assert!(!is_second(None) && !is_second(Some(DOUBLE)));
+        assert!(is_second(Some(DOUBLE - Duration::from_millis(1))));
     }
 
     #[test]
