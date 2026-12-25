@@ -49,13 +49,15 @@ use tokio::time::{Instant, Interval, MissedTickBehavior, interval, timeout};
 const BEHIND: usize = 4;
 /// The longest that a page may take for one message. That of a locked iPad never ends.
 const WITHIN: Duration = Duration::from_secs(5);
-/// How often there is a [`Beat`]. A page takes a silence of [`SILENT_MS`](crate::rules::SILENT_MS)
-/// for a dead connection.
+/// How often there is a ping, and a word that a page can see: its program is not told of a ping, and
+/// takes a silence of [`SILENT_MS`](crate::rules::SILENT_MS) for a dead connection.
 const BEAT: Duration = Duration::from_secs(1);
 /// A page that has said nothing for so long, not even that a ping came, is gone.
 const GONE: Duration = Duration::from_secs(30);
-/// A ping that is on its way for longer has much before it that is not played yet.
+/// A ping that needs so much longer than the way itself has much before it that is not played yet.
 const LATE: Duration = Duration::from_secs(1);
+/// How far a page is taken to be until it has answered the first ping.
+const FAR: Duration = Duration::from_secs(4);
 
 /// The next packet. Whoever is too slow goes on with the newest ones.
 ///
@@ -87,7 +89,7 @@ pub async fn within<E>(send: impl Future<Output = Result<(), E>>) -> bool {
 pub enum Beat {
     /// Send a ping with this.
     Ping(Vec<u8>),
-    /// Send this text: why there is no sound.
+    /// Send this text: why there is no sound. An empty one says only that somebody is there.
     Say(String),
     /// Nobody is there any more: end the session.
     Gone,
@@ -102,8 +104,22 @@ pub struct Line {
     why: Option<String>,
     heard: Instant,
     /// The pings that are not answered, oldest first.
-    pings: VecDeque<(u64, Instant)>,
+    pings: VecDeque<Ping>,
     number: u64,
+    /// When the page got the last packet.
+    fed: Option<Instant>,
+    /// How long a ping needs there and back when nothing is before it.
+    way: Duration,
+    /// How long the last one that was answered needed.
+    took: Option<Duration>,
+}
+
+#[derive(Debug)]
+struct Ping {
+    number: u64,
+    sent: Instant,
+    /// No packet went out since the ping before.
+    is_alone: bool,
 }
 
 impl Default for Line {
@@ -126,33 +142,36 @@ impl Line {
             heard: Instant::now(),
             pings: VecDeque::new(),
             number: 0,
+            fed: None,
+            way: FAR,
+            took: None,
         }
     }
 
-    /// There is no sound, and why; nothing when there is one again. It is said every second, so
-    /// that the page knows that somebody is there. Say it at once yourself.
+    /// There is no sound, and why; nothing when there is one again. It is said every second. Say it
+    /// at once yourself.
     pub fn silent(&mut self, why: Option<String>) {
         self.why = why;
     }
 
     /// Waits for what is to be done next. It loses nothing when it is dropped in between.
     pub async fn beat(&mut self) -> Beat {
-        loop {
-            self.clock.tick().await;
-            if self.heard.elapsed() >= GONE {
-                tracing::info!("a page that listened does not answer any more");
-                return Beat::Gone;
-            }
-            self.is_to_say = !self.is_to_say;
-            if self.is_to_say {
-                self.number += 1;
-                self.pings.push_back((self.number, Instant::now()));
-                return Beat::Ping(self.number.to_be_bytes().into());
-            }
-            if let Some(why) = &self.why {
-                return Beat::Say(why.clone());
-            }
+        self.clock.tick().await;
+        if self.heard.elapsed() >= GONE {
+            tracing::info!("a page that listened does not answer any more");
+            return Beat::Gone;
         }
+        self.is_to_say = !self.is_to_say;
+        if self.is_to_say {
+            self.number += 1;
+            self.pings.push_back(Ping {
+                number: self.number,
+                sent: Instant::now(),
+                is_alone: self.fed.is_none_or(|fed| fed.elapsed() >= BEAT),
+            });
+            return Beat::Ping(self.number.to_be_bytes().into());
+        }
+        Beat::Say(self.why.clone().unwrap_or_default())
     }
 
     /// The page has said something.
@@ -166,18 +185,33 @@ impl Line {
         let Ok(number) = number.try_into().map(u64::from_be_bytes) else {
             return;
         };
-        while self.pings.front().is_some_and(|(ping, _)| *ping <= number) {
-            self.pings.pop_front();
+        while let Some(ping) = self.pings.pop_front_if(|ping| ping.number <= number) {
+            if ping.number == number {
+                let took = ping.sent.elapsed();
+                // A page can go from a near network to a far one while it listens. What waits before
+                // a ping gets less by a second in each second without packets; the way does not.
+                let is_same = |last: Duration| last.abs_diff(took) < BEAT / 2;
+                if took < self.way || ping.is_alone && self.took.is_none_or(is_same) {
+                    self.way = took;
+                }
+                self.took = Some(took);
+            }
         }
     }
 
-    /// Whether the page is to get a packet now. Not while much of what was sent is still on its
-    /// way, in a slow tunnel for example: it would hear everything later and later, and nobody
-    /// would tell it. What is left out is a hole, and then it hears what is now.
+    /// Whether the page is to get a packet now; send it then. Not while much of what was sent is
+    /// still on its way, in a slow tunnel for example: it would hear everything later and later, and
+    /// nobody would tell it. What is left out is a hole, and then it hears what is now. A tunnel
+    /// that answers pings itself hides this, and that a page is gone.
     #[must_use]
-    pub fn takes(&self) -> bool {
+    pub fn takes(&mut self) -> bool {
+        let most = self.way + LATE;
         let oldest = self.pings.front();
-        oldest.is_none_or(|(_, sent)| sent.elapsed() <= LATE)
+        let takes = oldest.is_none_or(|ping| ping.sent.elapsed() <= most);
+        if takes {
+            self.fed = Some(Instant::now());
+        }
+        takes
     }
 }
 
@@ -187,13 +221,15 @@ mod tests {
     use tokio::sync::broadcast::channel;
     use tokio::time::{advance, sleep};
 
-    #[tokio::test]
+    // With the clock paused a wait for what never comes ends at once.
+    #[tokio::test(start_paused = true)]
     async fn who_is_slow_goes_on_with_the_newest() {
         let (tell, mut packets) = channel(8);
         for packet in 0..=BEHIND {
             tell.send(packet).unwrap();
         }
-        assert_eq!(newest(&mut packets).await, Ok(0), "so many may wait");
+        let first = timeout(WITHIN, newest(&mut packets)).await;
+        assert_eq!(first, Ok(Ok(0)), "so many may wait");
         for packet in 5..8 {
             tell.send(packet).unwrap();
         }
@@ -236,24 +272,17 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn every_second_a_ping_and_why_there_is_no_sound() {
+    async fn every_second_a_ping_and_a_word() {
         let mut line = Line::new();
-        let all = beats(&mut line, 2).await;
-        assert_eq!(all, [(0, ping(1)), (1_000, ping(2)), (2_000, ping(3))]);
+        let say = |why: &str| Beat::Say(why.into());
+        let all = beats(&mut line, 1).await;
+        assert_eq!(all, [(0, ping(1)), (500, say("")), (1_000, ping(2))]);
         line.silent(Some("it is off".into()));
-        let say = || Beat::Say("it is off".into());
-        let all = beats(&mut line, 2).await;
-        assert_eq!(
-            all,
-            [
-                (500, say()),
-                (1_000, ping(4)),
-                (1_500, say()),
-                (2_000, ping(5))
-            ]
-        );
+        let all = beats(&mut line, 1).await;
+        assert_eq!(all, [(500, say("it is off")), (1_000, ping(3))]);
         line.silent(None);
-        assert_eq!(beats(&mut line, 1).await, [(1_000, ping(6))]);
+        let all = beats(&mut line, 1).await;
+        assert_eq!(all, [(500, say("")), (1_000, ping(4))]);
     }
 
     #[tokio::test(start_paused = true)]
@@ -272,23 +301,114 @@ mod tests {
         assert_eq!(line.beat().await, Beat::Gone);
     }
 
+    /// A way to a page and back, through which so many packets go in a second.
+    struct Way {
+        line: Line,
+        /// What is on its way: when it is there, and the ping that comes back then.
+        sent: VecDeque<(Instant, Option<Vec<u8>>)>,
+        free: Instant,
+        back: Duration,
+        each: Duration,
+    }
+
+    impl Way {
+        fn new(back: u64, packets: u32) -> Self {
+            Self {
+                line: Line::new(),
+                sent: VecDeque::new(),
+                free: Instant::now(),
+                back: Duration::from_millis(back),
+                each: Duration::from_secs(1) / packets,
+            }
+        }
+
+        fn put(&mut self, needs: Duration, ping: Option<Vec<u8>>) {
+            self.free = self.free.max(Instant::now()) + needs;
+            self.sent.push_back((self.free + self.back, ping));
+        }
+
+        /// Fifty packets a second. How many of a hundred went out, and the longest that one waited
+        /// before it was on its way.
+        async fn sends(&mut self, seconds: u32) -> (u32, Duration) {
+            let (mut out, mut longest) = (0, Duration::ZERO);
+            for _ in 0..seconds * 50 {
+                let next = Instant::now() + Duration::from_millis(20);
+                while let Ok(beat) = tokio::time::timeout_at(next, self.line.beat()).await {
+                    if let Beat::Ping(number) = beat {
+                        self.put(Duration::ZERO, Some(number));
+                    }
+                }
+                while let Some((_, ping)) = self.sent.pop_front_if(|(at, _)| *at <= next) {
+                    if let Some(number) = ping {
+                        self.line.pong(&number);
+                    }
+                }
+                if self.line.takes() {
+                    longest = longest.max(self.free.saturating_duration_since(next));
+                    self.put(self.each, None);
+                    out += 1;
+                }
+            }
+            (out * 2 / seconds, longest)
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_page_far_away_hears_everything() {
+        for back in [50, 900, 1_500, 2_500, 6_000] {
+            let mut way = Way::new(back, 1_000);
+            way.sends(20).await;
+            assert_eq!(way.sends(60).await.0, 100, "{back} ms there and back");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_page_behind_a_slow_line_is_never_late_for_long() {
+        for (packets, most) in [(40, 1_600), (25, 3_200), (10, 9_500)] {
+            let mut way = Way::new(50, packets);
+            way.sends(20).await;
+            let (out, longest) = way.sends(600).await;
+            let part = packets * 2;
+            assert!((part * 8 / 10..=part).contains(&out), "{packets}: {out}");
+            assert!(longest < Duration::from_millis(most), "{longest:?}");
+            assert!(way.line.way < LATE, "it is slow, and not far");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_page_that_goes_far_away_hears_it_again() {
+        let mut way = Way::new(50, 1_000);
+        assert_eq!(way.sends(20).await.0, 100);
+        way.back = Duration::from_millis(2_500);
+        let (out, _) = way.sends(20).await;
+        assert!((60..100).contains(&out), "a hole of some seconds: {out}");
+        assert_eq!(way.sends(60).await.0, 100);
+        // And near again it is as before: late is what is late here.
+        way.back = Duration::from_millis(50);
+        way.sends(5).await;
+        assert_eq!(way.line.way, way.back.max(way.line.way));
+        assert!(way.line.way < Duration::from_millis(100));
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_page_that_is_behind_gets_nothing_until_it_is_not() {
         let mut line = Line::new();
-        assert!(line.takes());
+        assert!(line.takes(), "nothing is on its way");
         assert_eq!(line.beat().await, ping(1));
-        advance(LATE).await;
+        advance(FAR + LATE).await;
         assert!(line.takes());
-        assert_eq!(line.beat().await, ping(2));
         advance(Duration::from_millis(1)).await;
         assert!(!line.takes());
+        line.beat().await;
+        assert_eq!(line.beat().await, ping(2));
         // One that answers the second has got the first.
         line.pong(&2u64.to_be_bytes());
         assert!(line.takes());
-        advance(LATE * 5).await;
-        assert!(line.takes(), "nothing is on its way");
+        line.beat().await;
         assert_eq!(line.beat().await, ping(3));
-        advance(LATE * 2).await;
+        advance(LATE).await;
+        assert!(line.takes(), "the last answer came at once");
+        advance(Duration::from_millis(1)).await;
         line.pong(&2u64.to_be_bytes());
         assert!(!line.takes(), "that was the one before");
     }

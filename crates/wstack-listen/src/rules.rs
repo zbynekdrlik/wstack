@@ -4,8 +4,11 @@
 /// Before a lost connection is made again.
 pub const AGAIN_MS: u32 = 1000;
 /// After so long without a packet and without a word the connection is dead: a browser is not always
-/// told. Only for a server that sends one or the other at least every second.
+/// told. Only for a server that sends one or the other at least every second. It counts from the first
+/// of them.
 pub const SILENT_MS: u32 = 3000;
+/// How long a connection may take until the first of them is there.
+pub const OPENING_MS: u32 = 10_000;
 /// So many connections in a row that never opened, and the page stops trying.
 pub const FAILED_OPENS: u32 = 3;
 /// Where the volume stands at first.
@@ -134,9 +137,9 @@ impl Listen {
         }
     }
 
-    /// The server said why there is nothing to hear.
+    /// The server said why there is nothing to hear. An empty word says only that it is there.
     pub fn told(&mut self, why: String) {
-        if self.is_on() {
+        if self.is_on() && !why.is_empty() {
             self.phase = Phase::Silent(why);
         }
     }
@@ -157,6 +160,7 @@ impl Listen {
             return Vec::new();
         }
         self.phase = Phase::Opening;
+        self.failed = 0;
         vec![Act::Close, Act::Open]
     }
 
@@ -236,6 +240,8 @@ mod tests {
         assert!(listen.is_on());
         listen.packet(Player::Sounds);
         assert_eq!(*listen.phase(), Phase::Playing);
+        listen.told(String::new());
+        assert_eq!(*listen.phase(), Phase::Playing, "it is only there");
     }
 
     #[test]
@@ -335,6 +341,10 @@ mod tests {
         assert_eq!(listen.again(), [Act::Close, Act::Open]);
         assert_eq!(*listen.phase(), Phase::Opening);
         assert!(!listen.is_due(turn), "it would open a second one");
+        for _ in 1..FAILED_OPENS {
+            assert!(matches!(listen.closed()[..], [Act::OpenAgain(_)]));
+        }
+        assert_eq!(listen.closed(), END, "it is tried as often as the first");
     }
 
     #[test]

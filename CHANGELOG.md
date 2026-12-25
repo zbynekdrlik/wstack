@@ -4,9 +4,9 @@ What an application has to do is said with each breaking change.
 
 ## 0.5.0
 
-- `wstack-listen`, new feature `send` for the server, out of fohmixer's and iemmixer's sessions: `newest` skips what a slow page has missed, `within` ends the session of one that takes nothing, and `Line` pings, says every second why there is no sound, ends the session of a page that is gone, and stops sending while much is still on its way in a tunnel.
-- `wstack-listen`: `play::stats` tells how the playing goes, and `window.__listen()` has `ahead`, `since` and `gain` too. `rules::Listen::ended` is for an end that the server decides, `again` for another source without a press. `rules::SILENT_MS` is how long a page waits for a word of a server that uses `Line`. A sound that the browser stopped is tried again every second, not only after a touch.
-- Breaking, `wstack-listen`: `rules::Phase` has `Ended`, which a page has to put into words.
+- `wstack-listen`, new feature `send` for the server, out of fohmixer's and iemmixer's sessions: `newest` skips what a slow page has missed, `within` ends the session of one that takes nothing, and `Line` pings, says every second why there is no sound, or with an empty text only that it is there, ends the session of a page that is gone, and stops sending while much is still on its way in a tunnel.
+- `wstack-listen`: `play::stats` tells how the playing goes, and `window.__listen()` has `ahead`, `since` and `gain` too. `rules::Listen::ended` is for an end that the server decides, `again` for another source without a press. `rules::SILENT_MS` is how long a page waits for a packet or a word of a server that uses `Line`, and `OPENING_MS` for the first one. A sound that the browser stopped is tried again every second, not only after a touch.
+- Breaking, `wstack-listen`: `rules::Phase` has `Ended`, which a page has to put into words. The page of an application that takes `Line` has to be of this version too: `told` leaves an empty text alone.
 
 ## 0.4.0
 

@@ -9,7 +9,7 @@ use gloo_timers::future::TimeoutFuture;
 use leptos::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 use wstack_listen::play;
-use wstack_listen::rules::{AGAIN_MS, Act, Listen, SILENT_MS, VOLUME, gain};
+use wstack_listen::rules::{AGAIN_MS, Act, Listen, OPENING_MS, SILENT_MS, VOLUME, gain};
 
 /// A page of `https` may connect only to `wss`.
 fn address() -> Option<String> {
@@ -37,7 +37,9 @@ impl Hearing {
                 Act::Open => self.open(),
                 Act::OpenAgain(turn) => spawn_local(async move {
                     TimeoutFuture::new(AGAIN_MS).await;
-                    if self.rules.with_untracked(|rules| rules.is_due(turn)) {
+                    // The page may show something else by now.
+                    let due = self.rules.try_with_untracked(|rules| rules.is_due(turn));
+                    if due.unwrap_or_default() {
                         self.open();
                     }
                 }),
@@ -66,9 +68,11 @@ impl Hearing {
         let Some(Ok(mut socket)) = address().map(|address| WebSocket::open(&address)) else {
             return;
         };
+        let mut most = OPENING_MS;
         while let Either::Left((Some(Ok(message)), _)) =
-            select(socket.next(), TimeoutFuture::new(SILENT_MS)).await
+            select(socket.next(), TimeoutFuture::new(most)).await
         {
+            most = SILENT_MS;
             if let Message::Bytes(packet) = &message {
                 play::feed(packet);
             }
@@ -95,17 +99,19 @@ fn Page() -> impl IntoView {
     play::set_gain(gain(VOLUME));
     let stats = RwSignal::new(None);
     let look = move || stats.set(play::stats());
-    // It ends with the page's part that shows it, and so does the listening.
     let looks = set_interval_with_handle(look, Duration::from_millis(500)).ok();
+    let touches = ["visibilitychange", "pointerup"]
+        .map(|event| window_event_listener_untyped(event, |_| play::resume()));
+    // All this ends with the page's part that shows it, and so does the listening.
     on_cleanup(move || {
         if let Some(looks) = looks {
             looks.clear();
         }
+        for touch in touches {
+            touch.remove();
+        }
         hearing.act(vec![Act::Close, Act::Silence]);
     });
-    for event in ["visibilitychange", "pointerup"] {
-        window_event_listener_untyped(event, |_| play::resume());
-    }
     let press = move |_| {
         let acts = hearing.rules.try_update(|rules| rules.press(play::can()));
         hearing.act(acts.unwrap_or_default());

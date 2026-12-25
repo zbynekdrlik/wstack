@@ -180,6 +180,29 @@ test('a connection that died without a word is made again', async ({ page }) => 
   expect(connections).toBe(2);
 });
 
+test('a server that has no sound for a while keeps its connection', async ({ page }) => {
+  let connections = 0;
+  let quiet = false;
+  await page.routeWebSocket('**/ws/listen', (socket) => {
+    connections++;
+    const server = socket.connectToServer();
+    server.onMessage((message) => {
+      if (typeof message === 'string' || !quiet) socket.send(message);
+    });
+  });
+  await page.goto('/');
+  const status = page.getByRole('status');
+  await page.getByRole('button', { name: 'LISTEN' }).click();
+  await expect(status).toHaveText('Playing');
+  quiet = true;
+  await page.waitForTimeout(5_000);
+  await expect(status).toHaveText('Playing');
+  quiet = false;
+  const before = await played(page);
+  await expect.poll(() => played(page)).toBeGreaterThan(before + 50);
+  expect(connections).toBe(1);
+});
+
 test('it goes on by itself after a lost connection', async ({ page }) => {
   const connections: WebSocketRoute[] = [];
   await page.routeWebSocket('**/ws/listen', (socket) => {
