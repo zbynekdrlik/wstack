@@ -42,7 +42,7 @@ pub struct Logins {
 }
 
 /// Since 1970.
-fn seconds() -> u64 {
+pub fn seconds() -> u64 {
     let since = SystemTime::now().duration_since(UNIX_EPOCH);
     since.unwrap_or_default().as_secs()
 }
