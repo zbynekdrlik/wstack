@@ -1,0 +1,16 @@
+[package]
+name = "login-page"
+description = "The small page that the browser tests of wstack-login open"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+leptos = { version = "0.8.23", features = ["csr"] }
+wasm-bindgen-futures = "0.4"
+wstack-login = { path = "../../crates/wstack-login", features = ["page"] }
+
+[lints]
+workspace = true

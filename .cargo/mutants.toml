@@ -7,6 +7,11 @@ exclude_globs = [
   "crates/wstack-https/src/serve/sealed/dpapi.rs",
   # The browser: Playwright checks it (e2e/).
   "crates/wstack-listen/src/play.rs",
+  "crates/wstack-login/src/page.rs",
   # Only for those tests.
   "pages/**",
+]
+exclude_re = [
+  # Only root can give a file to somebody else, and the tests are not root.
+  "wstack-login/src/serve/file.rs.*replace give",
 ]

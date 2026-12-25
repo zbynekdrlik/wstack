@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "pages/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
@@ -16,3 +16,9 @@ unsafe_code = "deny"
 [profile.mutants]
 inherits = "test"
 debug = "none"
+
+# A PIN takes some milliseconds to look at, and without this a second in the tests.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3

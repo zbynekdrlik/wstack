@@ -7,7 +7,8 @@ use crate::serve::file::replace_private;
 use crate::serve::sealed;
 use crate::serve::token::Token;
 use instant_acme::AccountCredentials;
-use std::io::ErrorKind;
+use std::fs::File;
+use std::io::{BufReader, ErrorKind};
 use std::path::{Path, PathBuf};
 
 const CERTIFICATE: &str = "certificate.sealed";
@@ -17,17 +18,54 @@ const TOKEN: &str = "cloudflare-token.sealed";
 #[derive(Debug, Clone)]
 pub struct Store {
     folder: PathBuf,
+    /// Where the token is, when somebody else keeps it.
+    token: Option<PathBuf>,
+    /// The store that has the token, when this one is for a further name.
+    first: Option<Box<Store>>,
 }
 
 impl Store {
     /// `folder` is made when there is something to keep. On Windows only the user of the service
     /// should be able to open it.
     pub fn new(folder: &Path) -> Store {
-        let folder = folder.into();
-        Store { folder }
+        Store {
+            folder: folder.into(),
+            token: None,
+            first: None,
+        }
+    }
+
+    /// With a token that somebody else keeps, as the first line of `file`: a credential of systemd,
+    /// say. It is read at each attempt and never copied, and who can read it is up to them.
+    #[must_use]
+    pub fn token_in(mut self, file: &Path) -> Store {
+        self.token = Some(file.into());
+        self
+    }
+
+    /// For a further name of the same application: with the token of this one, and all else in a
+    /// folder of its own inside it.
+    #[must_use]
+    pub fn also(&self, name: &str) -> Store {
+        Store {
+            folder: self.folder.join(name.to_ascii_lowercase()),
+            token: None,
+            first: Some(Box::new(self.clone())),
+        }
     }
 
     pub fn token(&self) -> Result<Option<Token>, String> {
+        if let Some(first) = &self.first {
+            return first.token();
+        }
+        if let Some(file) = &self.token {
+            let read = match File::open(file) {
+                Ok(open) => Token::read(BufReader::new(open)).map(Some),
+                Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+                Err(e) => Err(e.to_string()),
+            };
+            return read.map_err(|e| format!("{}: {e}", file.display()));
+        }
         let Some(text) = self.text(TOKEN)? else {
             return Ok(None);
         };
@@ -35,8 +73,27 @@ impl Store {
         Ok(Some(token))
     }
 
+    /// Only for a store that has the token itself: with [`Store::token_in`] it is an error.
     pub fn keep_token(&self, token: &Token) -> Result<(), String> {
+        if let Some(first) = &self.first {
+            return first.keep_token(token);
+        }
+        if let Some(file) = &self.token {
+            return Err(format!("the token is kept in {}", file.display()));
+        }
         self.write(TOKEN, token.secret())
+    }
+
+    /// Takes the token away, if there is one; the certificate stays as long as it is good. A token
+    /// that somebody else keeps stays theirs.
+    pub fn forget_token(&self) -> Result<(), String> {
+        if let Some(first) = &self.first {
+            return first.forget_token();
+        }
+        match std::fs::remove_file(self.folder.join(TOKEN)) {
+            Err(e) if e.kind() != ErrorKind::NotFound => Err(self.told(TOKEN, &e)),
+            _ => Ok(()),
+        }
     }
 
     /// The certificate for `name`; an error when there is one that cannot be shown for it.
@@ -133,6 +190,58 @@ mod tests {
         // The configuration has another name now.
         let error = store.certificate("other.example.org").unwrap_err();
         assert!(error.contains("certificate.sealed: the certificate is not for other"));
+    }
+
+    #[test]
+    fn a_token_that_somebody_else_keeps_is_read_each_time_and_never_copied() {
+        let root = Folder::new("store-elsewhere");
+        let file = root.0.join("credential");
+        let store = Store::new(&root.0.join("tls")).token_in(&file);
+        let further = store.also("other.example.org");
+        assert_eq!(store.token(), Ok(None));
+        std::fs::write(&file, format!("{}\n", token().secret())).unwrap();
+        for store in [&store, &further] {
+            assert_eq!(store.token(), Ok(Some(token())));
+            let error = store.keep_token(&token()).unwrap_err();
+            assert!(error.ends_with("credential"), "{error}");
+        }
+        assert!(!root.0.join("tls").exists());
+        std::fs::write(&file, "some thing").unwrap();
+        let error = store.token().unwrap_err();
+        assert!(error.contains("credential: a token is"), "{error}");
+        assert!(!error.contains("some thing"), "{error}");
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert!(store.token().is_err());
+        // Something there that cannot even be opened: a link that leads to itself.
+        #[cfg(unix)]
+        {
+            std::fs::remove_dir(&file).unwrap();
+            std::os::unix::fs::symlink(&file, &file).unwrap();
+            assert!(store.token().is_err());
+        }
+    }
+
+    #[test]
+    fn a_further_name_has_the_same_token_and_its_own_certificate() {
+        let root = Folder::new("store-further");
+        let store = Store::new(&root.0);
+        let further = store.also("Other.example.org");
+        further.keep_token(&token()).unwrap();
+        for store in [&store, &further] {
+            assert_eq!(store.token(), Ok(Some(token())));
+        }
+        further.forget_token().unwrap();
+        assert_eq!(store.token(), Ok(None));
+        store.forget_token().unwrap();
+        std::fs::create_dir(root.0.join(TOKEN)).unwrap();
+        assert!(store.forget_token().is_err());
+        let name = "other.example.org";
+        let other = Certificate::read(certificate(&[name], now() + DAY), name).unwrap();
+        further.keep_certificate(&other).unwrap();
+        assert!(store.certificate(NAME).unwrap().is_none());
+        let kept = store.also(name).certificate(name).unwrap().unwrap();
+        assert_eq!(kept.pem, other.pem);
     }
 
     #[test]

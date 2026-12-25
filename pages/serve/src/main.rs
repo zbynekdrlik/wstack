@@ -6,6 +6,8 @@ use axum::http::{HeaderValue, header};
 use axum::routing::get;
 use std::error::Error;
 use std::f32::consts::TAU;
+use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio::time::interval;
@@ -13,6 +15,7 @@ use tower_http::services::ServeDir;
 use tower_http::set_header::SetResponseHeaderLayer;
 use wstack_listen::encode::Encoder;
 use wstack_listen::{FRAME, RATE};
+use wstack_login::{Door, Login};
 
 /// As strict as an application's: no program from elsewhere, and none from a blob.
 const POLICY: &str =
@@ -25,7 +28,17 @@ async fn main() -> Result<(), Box<dyn Error>> {
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(POLICY),
     );
-    let pages = concat!(env!("CARGO_MANIFEST_DIR"), "/../listen/dist");
+    let page = |name| ServeDir::new(format!("{}/../{name}/dist", env!("CARGO_MANIFEST_DIR")));
+    let folder = tempfile::tempdir()?;
+    let login = Arc::new(Login::open(folder.path(), None)?);
+    login.pins().set("anna", "1234")?;
+    login.pins().set("engineer", "9876")?;
+    // The engineer's PIN opens everybody's page, and Ben has none of his own yet.
+    let door = Door::new(login, "pages", |who| match who {
+        Some("anna") => vec!["anna".into(), "engineer".into()],
+        Some("ben") => vec!["ben".into()],
+        _ => Vec::new(),
+    });
     let web = Router::new()
         .route(
             "/ws/listen",
@@ -36,9 +49,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 })
             }),
         )
-        .fallback_service(ServeDir::new(pages))
+        .merge(door.routes())
+        .nest_service("/login", page("login"))
+        .fallback_service(page("listen"))
         .layer(policy);
     let listener = TcpListener::bind(("127.0.0.1", port)).await?;
+    let web = web.into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, web).await?;
     Ok(())
 }

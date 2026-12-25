@@ -2,6 +2,11 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.2.0
+
+- `wstack-login`: logging in with a PIN, out of fohmixer's, iemmixer's and smixer's. The application gives the names a PIN can belong to. Hashes made with the pepper of fohmixer or iemmixer, or without one as smixer's, stay valid; put them into `pins.json`, a name and its hash each. Signed tokens (JWT) are replaced by a cookie whose login is kept on the server and can be ended, so everybody logs in once more after the change. What is different from the copies: a login ends when it was not used for 90 days (7 days after it was made in fohmixer and iemmixer), and also on the device that changed its own PIN, which has to log in anew; a handler asks `Door::who`, which refuses requests from the page of somebody else, as a cookie needs it; whoever takes a person off a list removes their PIN too. An application that writes down who logged in calls `Login::enter` itself and answers with `Door::answer`.
+- `wstack-https`: an application that listens in its own way, or under several names, takes the certificate alone, with `keep`, `ByName` and `config`. `Store::token_in` reads a token that somebody else keeps, such as a credential of systemd, and `Store::also` is the store of a further name; `Store::forget_token` takes a token away. A certificate that an application has already can be carried over with `Certificate::read` and `Store::keep_certificate`; until there is one, `Kept` ends the connection. `serve` and what it needs are as before.
+
 ## 0.1.0
 
 - `wstack-listen`: listening to a sound of a program in a browser, from smixer's `web-listen`. New against that: no feature is on by default; `play::start()` takes no address, because `limiter.js` comes with the player and the page copies nothing (its address changes with each version, so an open page must load itself anew after an update); `frames` stays with whoever makes the sound, since converting a sample rate is `dstack-resample`'s.
