@@ -245,7 +245,7 @@ fn first_step(travel: f64, start: f64, px: f64) -> f64 {
 }
 
 #[test]
-fn a_first_step_bypasses_the_shaping_at_touchoscs_finger_distance_on_a_short_fader() {
+fn a_first_step_bypasses_the_shaping_at_the_same_finger_distance_on_a_short_fader() {
     // The emergency is over 10.65 px (3 % of 355 px). On 207 px, 10.6 px is
     // 5.1 % of the travel and still shaped (0.9); 10.7 px passes raw.
     assert_close(first_step(IPAD, 0.5, 10.6), 0.5 + 0.9 * 10.6 / IPAD);
@@ -253,7 +253,7 @@ fn a_first_step_bypasses_the_shaping_at_touchoscs_finger_distance_on_a_short_fad
 }
 
 #[test]
-fn on_touchoscs_travel_the_thresholds_are_todays() {
+fn on_a_way_of_the_usual_length_the_thresholds_are_the_usual_ones() {
     // 3 % of the travel, as before: 10.6 px shaped, 10.7 px raw.
     assert_close(first_step(TOUCHOSC, 0.5, 10.6), 0.5 + 0.9 * 10.6 / TOUCHOSC);
     assert_close(first_step(TOUCHOSC, 0.5, 10.7), 0.5 + 10.7 / TOUCHOSC);
@@ -273,7 +273,7 @@ fn after_an_emergency(travel: f64, px: f64) -> f64 {
 }
 
 #[test]
-fn an_emergency_ends_at_touchoscs_calm_finger_distance() {
+fn an_emergency_ends_at_a_calm_finger_distance() {
     // Calm is under 5.325 px (1.5 % of 355 px): the scaled moves start
     // (0.9); 5.4 px stays an emergency (raw).
     assert_close(after_an_emergency(IPAD, 5.3), 0.9 * 5.3 / IPAD);
@@ -284,7 +284,7 @@ fn an_emergency_ends_at_touchoscs_calm_finger_distance() {
 }
 
 #[test]
-fn a_move_is_measured_as_the_finger_distance_on_touchoscs_strip() {
+fn a_move_is_measured_as_the_finger_distance_on_the_usual_way() {
     // the reference's own travel leaves the size as it is (3 % stays 0.03).
     assert_eq!(finger_size(0.03, TOUCHOSC), 0.03);
     // 5 % of 207 px is 10.35 px: 2.9 % of 355 px. Direction does not count.
@@ -294,7 +294,7 @@ fn a_move_is_measured_as_the_finger_distance_on_touchoscs_strip() {
 }
 
 #[test]
-fn a_fader_that_keeps_touchoscs_first_move_takes_it_whole() {
+fn a_fader_that_keeps_the_first_move_takes_it_whole() {
     // The imported parameter faders (shaping off): their first move moves.
     let mut f = Finger::new(LAW, false, None).anchoring(false);
     assert!(f.down(1, true, 500.0, IPAD, 0.0, 0.5));

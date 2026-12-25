@@ -20,6 +20,8 @@ pub use level::{Level, LevelProps};
 pub use sheet::look;
 pub use turn::{Turn, TurnProps};
 
+use std::cell::{Cell, RefCell};
+
 use leptos::prelude::*;
 
 /// The time in milliseconds, of a clock that only goes forward.
@@ -27,13 +29,32 @@ fn now() -> f64 {
     window().performance().map_or(0.0, |clock| clock.now())
 }
 
+type Picture = Box<dyn FnMut() -> bool>;
+
+thread_local! {
+    /// What moves now. A page may have a hundred levels, and the browser calls once for all.
+    static TURNS: RefCell<Vec<Picture>> = const { RefCell::new(Vec::new()) };
+    static IS_CALLED: Cell<bool> = const { Cell::new(false) };
+}
+
 /// Calls `turn` before every picture until it says `false`.
-fn each_picture(mut turn: Box<dyn FnMut() -> bool>) {
-    request_animation_frame(move || {
-        if turn() {
-            each_picture(turn);
-        }
-    });
+fn each_picture(turn: Picture) {
+    TURNS.with_borrow_mut(|turns| turns.push(turn));
+    if !IS_CALLED.replace(true) {
+        request_animation_frame(picture);
+    }
+}
+
+fn picture() {
+    // One of them may start another.
+    let mut turns = TURNS.take();
+    turns.retain_mut(|turn| turn());
+    TURNS.with_borrow_mut(|all| all.append(&mut turns));
+    let is_more = TURNS.with_borrow(|all| !all.is_empty());
+    IS_CALLED.set(is_more);
+    if is_more {
+        request_animation_frame(picture);
+    }
 }
 
 /// Which way an arrow key goes.

@@ -26,14 +26,15 @@ impl<T: Clone + PartialEq> Held<T> {
         self.asked.replace(value).is_none()
     }
 
-    /// The server has answered to `sent`, and it was `done` or refused: what to send next.
+    /// The server has done what was `sent`, or refused it: what to send next.
     ///
     /// Without a next one the page shows again what the server tells, which has to be new by now:
     /// a server tells the new value before it answers.
     #[must_use]
-    pub fn answered(&mut self, sent: &T, done: bool) -> Option<T> {
+    pub fn answered(&mut self, sent: &T) -> Option<T> {
         match &self.asked {
-            Some(newer) if done && newer != sent => self.asked.clone(),
+            // Also after a refusal: this one may be allowed.
+            Some(newer) if newer != sent => self.asked.clone(),
             _ => {
                 self.asked = None;
                 None
@@ -53,9 +54,9 @@ mod tests {
         assert!(held.ask(1));
         assert!(!held.ask(2) && !held.ask(3));
         assert_eq!(held.shown(), Some(&3));
-        assert_eq!(held.answered(&1, true), Some(3));
+        assert_eq!(held.answered(&1), Some(3));
         assert_eq!(held.shown(), Some(&3), "until that one is answered");
-        assert_eq!(held.answered(&3, true), None);
+        assert_eq!(held.answered(&3), None);
         assert_eq!(held.shown(), None);
         assert!(held.ask(4), "and it starts anew");
     }
@@ -64,14 +65,6 @@ mod tests {
     fn who_came_back_to_what_was_sent_sends_no_more() {
         let mut held = Held::default();
         assert!(held.ask(1) && !held.ask(2) && !held.ask(1));
-        assert_eq!(held.answered(&1, true), None);
-    }
-
-    #[test]
-    fn a_refusal_shows_again_what_is() {
-        let mut held = Held::default();
-        assert!(held.ask(1) && !held.ask(2));
-        assert_eq!(held.answered(&1, false), None);
-        assert_eq!(held.shown(), None);
+        assert_eq!(held.answered(&1), None);
     }
 }

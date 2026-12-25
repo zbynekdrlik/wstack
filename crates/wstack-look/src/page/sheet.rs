@@ -43,7 +43,8 @@ thread_local! {
 /// the shapes of the controls. Called again it does nothing.
 ///
 /// Nothing has to be served or copied for it, and it works under a strict content security policy.
-/// The variables and what the page itself looks like give way to the application's own rules. The
+/// The variables and what the page itself looks like give way to the application's own rules; one
+/// that has layers of its own names ours before them: `@layer ws, app;`. The
 /// `ws-` classes do not, unless its rule says more, as `.mixer .ws-fader` does.
 pub fn look() {
     if IS_THERE.replace(true) {

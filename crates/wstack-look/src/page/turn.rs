@@ -1,3 +1,4 @@
+use leptos::html::Input;
 use leptos::prelude::*;
 
 use super::arrow;
@@ -56,15 +57,32 @@ pub(super) fn Typed(
     set: impl Fn(f64) + Copy + 'static,
 ) -> impl IntoView {
     let words = move || setting.words(value.get());
+    let field = NodeRef::<Input>::new();
+    // A value that comes meanwhile does not go in between the letters.
+    let is_typing = StoredValue::new(false);
+    let shown = move || match field.get_untracked() {
+        Some(field) if is_typing.get_value() => {
+            value.track();
+            field.value()
+        }
+        _ => words(),
+    };
     view! {
         <input
+            node_ref=field
             type="text"
             class="ws-typed"
             autocomplete="off"
             aria-label=label
-            prop:value=words
+            prop:value=shown
             on:focus:target=|event| event.target().select()
+            on:input=move |_| is_typing.set_value(true)
+            on:blur:target=move |event| {
+                is_typing.set_value(false);
+                event.target().set_value(&untrack(words));
+            }
             on:change:target=move |event| {
+                is_typing.set_value(false);
                 if let Some(value) = setting.read(&event.target().value()) {
                     set(value);
                 }

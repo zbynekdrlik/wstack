@@ -200,3 +200,73 @@ test('the letters are ours, and the page may choose its own colours', async ({ p
   });
   expect(colours).toEqual(['#ff9f5a', '#eaeaf0']);
 });
+
+test('what goes away while it moves is no fault', async ({ page }) => {
+  await page.getByRole('button', { name: 'LOUD' }).click();
+  await page.getByRole('button', { name: 'SILENT' }).click();
+  await page.getByRole('button', { name: 'AWAY' }).click();
+  await expect(page.locator('.ws-lying')).toHaveCount(0);
+  // The others go on.
+  const other = page.locator('.ws-beside .ws-level').first();
+  await expect
+    .poll(() => other.evaluate((it) => parseFloat((it as HTMLElement).style.getPropertyValue('--ws-top'))))
+    .toBe(0);
+});
+
+test('after a refusal the place where the finger ended counts', async ({ page }) => {
+  const music = fader(page, 'Music');
+  const at = await middle(cap(music));
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x, at.y - 1);
+  await page.mouse.move(at.x, at.y - 110);
+  await expect.poll(async () => parseFloat((await music.getAttribute('aria-valuetext'))!)).toBeGreaterThan(0);
+  await page.mouse.move(at.x, at.y - 60);
+  await page.mouse.up();
+  await expect.poll(() => db(told(page, 'Music now'))).toBeLessThan(0);
+  await expect.poll(() => db(told(page, 'Music now'))).toBeGreaterThan(-12);
+  await expect(music).toHaveAttribute('aria-valuetext', (await told(page, 'Music now').textContent())!);
+});
+
+test('an arrow key ends the way home of a double tap', async ({ page }) => {
+  const voice = fader(page, 'Voice');
+  const at = await middle(voice);
+  const touch = await fingers(page);
+  const start = Date.now() / 1000;
+  for (const tap of [start, start + 0.12]) {
+    await touch('touchStart', [{ ...at, id: 1 }], tap);
+    await touch('touchEnd', [], tap + 0.04);
+  }
+  await expect.poll(() => db(told(page, 'Voice now'))).toBeGreaterThan(-20);
+  await voice.press('ArrowDown');
+  const now = await db(told(page, 'Voice now'));
+  expect(now).toBeLessThan(0);
+  await page.waitForTimeout(500);
+  expect(await db(told(page, 'Voice now'))).toBe(now);
+});
+
+test('a mouse whose release was lost does not move it any more', async ({ page }) => {
+  const voice = fader(page, 'Voice');
+  const at = await middle(cap(voice));
+  await voice.dispatchEvent('pointerdown', {
+    pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, buttons: 1, clientY: at.y,
+  });
+  await page.mouse.move(at.x, at.y - 30);
+  await page.mouse.move(at.x, at.y - 60);
+  await expect(voice).not.toHaveClass(/ws-held/);
+  await expect(told(page, 'Voice now')).toHaveText('-20.0 dB');
+});
+
+test('a value that comes does not go in between typed letters', async ({ page }) => {
+  const typed = page.getByRole('textbox', { name: 'Tone' });
+  await typed.focus();
+  await page.keyboard.type('12');
+  await page.getByRole('button', { name: '1 kHz' }).evaluate((key) => (key as HTMLElement).click());
+  await page.keyboard.type('5');
+  await expect(typed).toHaveValue('125');
+  await page.keyboard.press('Enter');
+  await expect(typed).toHaveValue('125 Hz');
+  // And it is told again what comes.
+  await page.getByRole('button', { name: '1 kHz' }).evaluate((key) => (key as HTMLElement).click());
+  await expect(typed).toHaveValue('1.00 kHz');
+});

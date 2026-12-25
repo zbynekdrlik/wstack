@@ -1,5 +1,5 @@
 /* The look of our pages. What an application may want otherwise is in the layer, which gives way
-   to every rule of its own. */
+   to every rule of its own; one with layers names `ws` first. */
 @layer ws {
   :root {
     color-scheme: dark;

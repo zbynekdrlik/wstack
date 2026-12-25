@@ -32,7 +32,10 @@ pub fn Level(
         let Some(value) = value.try_get_untracked() else {
             return false;
         };
-        let since = now() - last.get_value();
+        let Some(before) = last.try_get_value() else {
+            return false;
+        };
+        let since = now() - before;
         last.set_value(now());
         let turned = fall.try_update_value(|fall| (fall.step(value, since), fall.rests(value)));
         let Some((new, rests)) = turned else {

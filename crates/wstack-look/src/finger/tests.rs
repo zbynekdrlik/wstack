@@ -70,7 +70,7 @@ pub(super) fn assert_close(a: f64, b: f64) {
 }
 
 #[test]
-fn the_shaping_thresholds_are_strict_where_the_lua_is() {
+fn the_shaping_thresholds_are_strict() {
     assert!(!is_fast(0.03) && is_fast(0.030000000000000002));
     assert!(!is_calm(0.015) && is_calm(0.014999999999999998));
     assert!(!short_of_step(0.1) && !short_of_step(-0.1));
@@ -288,7 +288,7 @@ fn the_value_is_clamped_before_the_move_is_measured() {
 }
 
 #[test]
-fn a_reshape_under_1e_4_leaves_touchoscs_value_raw() {
+fn a_reshape_under_1e_4_leaves_the_value_raw() {
     assert_trace(
         0.2,
         &[0.02, 0.0002, 0.0002, 0.0002, 0.0002],
@@ -479,7 +479,7 @@ fn a_fader_moves_with_its_finger_and_sends_once_per_frame() {
 }
 
 #[test]
-fn a_touched_fader_shows_the_finger_then_live_after_the_hold() {
+fn a_touched_fader_shows_the_finger_then_the_told_value_after_the_hold() {
     // while touched, what the server tells is not shown.
     let mut f = Finger::new(LAW, true, zero_db());
     assert!(f.down(1, true, 500.0, TRAVEL, 0.0, 0.25));
@@ -630,7 +630,7 @@ fn stuck() -> Finger {
 }
 
 #[test]
-fn a_long_lost_touch_hands_the_next_finger_lives_value() {
+fn a_long_lost_touch_hands_the_next_finger_the_told_value() {
     // while pointer 1 was held the cap stayed where it left it
     // (0.6), and the told value moved elsewhere (0.3: another page). Its write was acked long ago and nothing
     // was left to send, so nothing holds the cap: the next finger starts
@@ -786,7 +786,18 @@ fn a_double_tap_glides_to_0_db_sending_each_frame() {
 }
 
 #[test]
-fn a_glide_stops_where_it_is_when_lives_value_goes() {
+fn a_double_tap_glides_down_to_a_home_that_is_lower() {
+    let mut f = Finger::new(LAW, false, Some(0.2));
+    for at in [0.0, 60.0] {
+        assert!(f.down(1, true, 500.0, TRAVEL, at, 0.8));
+        assert_eq!(f.up(1, at + 20.0), None);
+    }
+    assert_close(f.frame(1080.0, Some(0.8)).send.unwrap(), 0.5);
+    assert_eq!(f.frame(2081.0, Some(0.8)).send, Some(0.2));
+}
+
+#[test]
+fn a_glide_stops_where_it_is_when_the_told_value_goes() {
     let mut f = Finger::new(LAW, false, zero_db());
     let live = 0.25;
     assert!(f.down(1, true, 500.0, TRAVEL, 0.0, live));
@@ -858,7 +869,7 @@ fn a_touch_during_the_hold_starts_from_the_shown_position() {
 }
 
 #[test]
-fn without_a_value_from_live_nothing_is_shown() {
+fn without_a_told_value_nothing_is_shown() {
     let mut f = Finger::new(LAW, true, zero_db());
     assert_eq!(
         f.frame(0.0, None),
@@ -880,7 +891,7 @@ fn a_zero_travel_counts_as_one_pixel() {
 }
 
 #[test]
-fn while_its_write_is_open_the_fader_shows_its_own_position_not_lives() {
+fn while_its_write_is_open_the_fader_shows_its_own_position_not_the_told_one() {
     // released inside a stall, its write not yet acked.
     let mut f = touched(0.25);
     f.intent(true, 5.0);
@@ -1175,7 +1186,7 @@ fn a_double_tap_glide_stretched_carries_the_cap_and_says_how_far_it_has_come() {
     assert!(f.down(1, true, 500.0, TRAVEL, 60.0, 0.55));
     assert_eq!(f.up(1, 80.0), None);
     assert_eq!(f.glide_progress(80.0), Some(0.0));
-    // Stretched over 0.6 (its furthest track's way): 2 s, not 1 s.
+    // Stretched over 0.6 (its longest way): 2 s, not 1 s.
     f.stretch_glide(0.55, 0.6);
     assert_eq!(f.glide_progress(1080.0), Some(0.5));
     let half = f.frame(1080.0, Some(0.55));

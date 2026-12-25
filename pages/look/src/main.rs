@@ -20,6 +20,7 @@ fn Page() -> impl IntoView {
     let delay = RwSignal::new(12.0);
     let level = RwSignal::new(-60.0);
     let pressed = RwSignal::new(0);
+    let is_there = RwSignal::new(true);
     // A server that takes its time, refuses what is over 0 dB, and counts how much it was asked for
     // at once.
     let told = RwSignal::new(-20.0);
@@ -30,11 +31,10 @@ fn Page() -> impl IntoView {
         most.update(|most| *most = waiting.get_value().max(*most));
         let answered = move || {
             waiting.update_value(|waiting| *waiting -= 1);
-            let done = value <= 0.0;
-            if done {
+            if value <= 0.0 {
                 told.set(value);
             }
-            answer(done);
+            drop(answer);
         };
         set_timeout(answered, SERVER);
     });
@@ -58,11 +58,15 @@ fn Page() -> impl IntoView {
                     ", at most " <b aria-label="At once">{most}</b> " at once"</p>
                 <Turn label="Tone" setting=TONE value=tone set=move |new| tone.set(new) />
                 <Stepper label="Delay" setting=DELAY value=delay set=move |new| delay.set(new) by=0.5 />
-                <Level scale=DB value=level lying=true top=true />
+                {move || is_there.get().then(|| view! { <Level scale=DB value=level lying=true top=true /> })}
                 <p>
                     <button class="ws-key" on:click=move |_| level.set(-6.0)>"LOUD"</button>
                     " "
                     <button class="ws-key ws-on" on:click=move |_| level.set(-60.0)>"SILENT"</button>
+                    " "
+                    <button class="ws-key" on:click=move |_| is_there.set(false)>"AWAY"</button>
+                    " "
+                    <button class="ws-key" on:click=move |_| tone.set(1_000.0)>"1 kHz"</button>
                     " "
                     <button class="ws-key" disabled=true>"NOT NOW"</button>
                     " "

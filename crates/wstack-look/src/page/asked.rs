@@ -4,12 +4,30 @@ use leptos::prelude::*;
 
 use crate::Held;
 
-/// Says whether the server did what it was asked for.
-pub type Answer = Box<dyn FnOnce(bool)>;
+/// To be dropped when the server has told the new value, or has refused, or is gone. Whoever loses
+/// it, as with a connection that closes, has answered too.
+pub struct Answer(Option<Box<dyn FnOnce()>>);
+
+impl std::fmt::Debug for Answer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Answer")
+    }
+}
+
+impl Drop for Answer {
+    fn drop(&mut self) {
+        if let Some(answered) = self.0.take() {
+            answered();
+        }
+    }
+}
 
 type Sender<T> = Rc<dyn Fn(T, Answer)>;
 
 /// A value that a server keeps, while it is being set: see [`Held`].
+///
+/// Make it where it stays when the page shows something else: what still waits to be sent is lost
+/// with it.
 pub struct Asked<T: Send + Sync + 'static> {
     told: Signal<T>,
     held: RwSignal<Held<T>>,
@@ -25,8 +43,8 @@ impl<T: Send + Sync> Clone for Asked<T> {
 impl<T: Send + Sync> Copy for Asked<T> {}
 
 impl<T: Clone + PartialEq + Send + Sync> Asked<T> {
-    /// `told` is the value as the server tells it. `send` asks for another; it gives its answer
-    /// when the server has told the new value, or has refused, or is gone.
+    /// `told` is the value as the server tells it. `send` asks for another, and keeps the
+    /// [`Answer`] until the server has answered.
     pub fn new(told: impl Into<Signal<T>>, send: impl Fn(T, Answer) + 'static) -> Self {
         Self {
             told: told.into(),
@@ -54,13 +72,13 @@ impl<T: Clone + PartialEq + Send + Sync> Asked<T> {
             return;
         };
         let sent = value.clone();
-        let answer = move |done| {
+        let answered = move || {
             // The page may show something else by now.
-            let next = self.held.try_update(|held| held.answered(&sent, done));
+            let next = self.held.try_update(|held| held.answered(&sent));
             if let Some(newer) = next.flatten() {
                 self.send(newer);
             }
         };
-        send(value, Box::new(answer));
+        send(value, Answer(Some(Box::new(answered))));
     }
 }

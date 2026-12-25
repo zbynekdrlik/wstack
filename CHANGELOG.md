@@ -2,6 +2,10 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.4.0
+
+- New: `wstack-look`, the look and the controls out of fohmixer's, iemmixer's and smixer's: a fader that several fingers move, a setting that is slid, stepped and typed, a careful key, and a level. With `page` they are drawn, for Leptos 0.8, and `look` brings the colours and the letters without a file to serve; without it there is the logic alone, for any Leptos: `finger`, `Scale`, `Setting`, `Held` and `Fall`.
+
 ## 0.3.0
 
 - New: `wstack-tray`, the icon beside the clock, on Windows and on Linux, from the ones of fohmixer, smixer, wall-songs, vswitcher and intercom. The application gives the picture, the line and what the menu does; the part keeps one icon in a session, has Windows show it after an update as the user chose, and ends the one of the version before (`end`). Also by themselves: `open`, `copy`, `ask`, `own_address`. On Linux it is GTK 0.19, so a window with `wry` in the same program needs 0.58.

@@ -67,6 +67,15 @@ impl Setting {
         } else {
             value.clamp(self.limits.0, self.limits.1)
         };
+        if self.limits.0 == f64::NEG_INFINITY {
+            // Nobody steps to where there is no end.
+            let lowest = self.at(0.01);
+            match up {
+                true if value < lowest => return lowest,
+                false if value <= lowest => return self.limits.0,
+                _ => {}
+            }
+        }
         let grid = self.grid(value);
         let by = match self.unit {
             Unit::Db => grid,
@@ -75,12 +84,16 @@ impl Setting {
         self.fit(if up { value + by } else { value - by })
     }
 
-    /// What somebody typed, with or without its unit. "inf" is a wall.
+    /// What somebody typed, with or without its unit. "inf" is a wall, and "-inf" is
+    /// where a way without an end begins.
     #[must_use]
     pub fn read(&self, text: &str) -> Option<f64> {
         let text = text.trim().to_lowercase().replace(',', ".");
         if self.unit == Unit::Ratio && text.starts_with("inf") {
             return Some(self.fit(f64::INFINITY));
+        }
+        if self.limits.0 == f64::NEG_INFINITY && text.starts_with("-inf") {
+            return Some(self.limits.0);
         }
         let of_a_number = |c: char| c.is_ascii_digit() || "+-.".contains(c);
         let end = text.find(|c| !of_a_number(c)).unwrap_or(text.len());
@@ -123,8 +136,8 @@ impl Setting {
             Unit::Hz if value >= 1_000.0 => format!("{:.2} kHz", value / 1_000.0),
             Unit::Hz => format!("{value:.0} Hz"),
             Unit::Bare => format!("{value:.2}"),
-            Unit::Ms if value < 10.0 => format!("{value:.2} ms"),
-            Unit::Ms if value < 100.0 => format!("{value:.1} ms"),
+            Unit::Ms if value.abs() < 10.0 => format!("{value:.2} ms"),
+            Unit::Ms if value.abs() < 100.0 => format!("{value:.1} ms"),
             Unit::Ms => format!("{value:.0} ms"),
         }
     }
@@ -229,6 +242,8 @@ mod tests {
             (TIME, 0.5, "0.50 ms"),
             (TIME, 10.0, "10.0 ms"),
             (TIME, 100.0, "100 ms"),
+            (TIME, -100.0, "-100 ms"),
+            (TIME, -0.5, "-0.50 ms"),
             (RATIO, 4.0, "4.0 : 1"),
             (RATIO, f64::INFINITY, "inf : 1"),
             (TONE, 999.0, "999 Hz"),
@@ -239,6 +254,28 @@ mod tests {
             assert_eq!(setting.words(value), words);
         }
         assert_eq!(TIME.limits(), (0.01, 1_000.0));
+    }
+
+    #[test]
+    fn a_way_may_begin_at_nothing() {
+        const LAW: Scale = Scale::own(
+            (f64::NEG_INFINITY, 6.0),
+            |value| 10.0_f64.powf((value - 6.0) / 20.0),
+            |part| 6.0 + 20.0 * part.log10(),
+        );
+        let volume = Setting::new(LAW, Unit::Db);
+        let none = f64::NEG_INFINITY;
+        assert_eq!((volume.at(0.0), volume.read("-inf dB")), (none, Some(none)));
+        assert_eq!(volume.words(none), "-inf dB");
+        assert_eq!(
+            [volume.step(none, true), volume.step(-34.0, false)],
+            [-34.0, none]
+        );
+        assert_eq!(
+            [volume.step(-34.0, true), volume.step(-33.9, false)],
+            [-33.9, -34.0]
+        );
+        assert_eq!(volume.step(none, false), none);
     }
 
     #[test]

@@ -34,9 +34,16 @@ pub fn Fader(
     let moves = StoredValue::new(false);
     let way = NodeRef::<Span>::new();
     let told = move || value.try_get_untracked().map(|value| scale.part(value));
+    // What was given in this touch. The value itself may lag behind it.
+    let given = StoredValue::new(None::<f64>);
     let send = move |position: f64| {
         let new = setting.at(position);
-        if value.try_get_untracked().is_some_and(|old| old != new) {
+        let old = given.try_get_value().flatten();
+        if old
+            .or(value.try_get_untracked())
+            .is_some_and(|old| old != new)
+        {
+            given.set_value(Some(new));
             set(new);
         }
     };
@@ -87,21 +94,13 @@ pub fn Fader(
         if let Some(crate::finger::End::Send(last)) = taken.lost.map(|lost| lost.end) {
             send(last);
         }
+        given.set_value(None);
         // It fails when the finger is gone already, and then its end is told anyway.
         let _ = way.set_pointer_capture(down.id);
         if !moves.get_value() {
             moves.set_value(true);
             each_picture(Box::new(turn));
         }
-    };
-    let moved = move |event: PointerEvent| {
-        finger.try_update_value(|finger| {
-            finger.moved(
-                event.pointer_id(),
-                event.client_y().into(),
-                event.time_stamp(),
-            )
-        });
     };
     let ended = move |last: Option<Option<f64>>| {
         if let Some(last) = last.flatten() {
@@ -116,6 +115,19 @@ pub fn Fader(
             finger.try_update_value(|finger| finger.cancel(event.pointer_id(), event.time_stamp())),
         );
     };
+    let moved = move |event: PointerEvent| {
+        // Its end was never told, such as when a menu of the browser came between.
+        if event.buttons() == 0 {
+            return cancel(event);
+        }
+        finger.try_update_value(|finger| {
+            finger.moved(
+                event.pointer_id(),
+                event.client_y().into(),
+                event.time_stamp(),
+            )
+        });
+    };
     let hidden = window_event_listener_untyped("visibilitychange", move |_| {
         if document().hidden() {
             let lost = finger.try_update_value(|finger| finger.hidden(now()));
@@ -127,13 +139,21 @@ pub fn Fader(
     on_cleanup(move || hidden.remove());
     let key = move |event: KeyboardEvent| {
         if let Some(up) = arrow(&event) {
-            finger.update_value(Finger::let_go);
+            finger.update_value(|finger| {
+                finger.let_go();
+                finger.drop_glide();
+            });
             set(setting.step(value.get_untracked(), up));
         }
     };
 
     let position = move || own.get().unwrap_or_else(|| scale.part(value.get()));
     let (least, most) = scale.ends();
+    // A reader of the page wants a number here, and reads the words.
+    let number = |value: f64| match value.is_infinite() {
+        true => 200.0_f64.copysign(value),
+        false => value,
+    };
     let marks = marks.iter().map(|mark| {
         let place = format!("{:.2}%", scale.part(*mark) * 100.0);
         view! { <i style:bottom=place>{mark.to_string()}</i> }
@@ -146,9 +166,9 @@ pub fn Fader(
             tabindex="0"
             aria-orientation="vertical"
             aria-label=label
-            aria-valuemin=least
-            aria-valuemax=most
-            aria-valuenow=move || value.get()
+            aria-valuemin=number(least)
+            aria-valuemax=number(most)
+            aria-valuenow=move || number(value.get())
             aria-valuetext=move || setting.words(value.get())
             style=("--ws-p", move || format!("{:.4}", position()))
             on:pointerdown=down
@@ -157,6 +177,7 @@ pub fn Fader(
             on:pointercancel=cancel
             on:lostpointercapture=cancel
             on:keydown=key
+            on:contextmenu=|event| event.prevent_default()
         >
             {children.map(|children| view! { <span class="ws-beside">{children()}</span> })}
             <span class="ws-way" node_ref=way>
