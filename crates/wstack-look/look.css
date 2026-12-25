@@ -1,0 +1,53 @@
+/* The look of our pages. What an application may want otherwise is in the layer, which gives way
+   to every rule of its own; one with layers names `ws` first. */
+@layer ws {
+  :root {
+    color-scheme: dark;
+    --bg: #07070c; --page: #0b0b12; --bar: #11111b; --section: #151522; --panel: #1a1a28; --hi: #20203a;
+    --track: #0a0a14; --line: #2a2a44; --text: #eaeaf0; --soft: #c3c3d6; --muted: #9a9ab4; --faint: #7d7d9c;
+    --accent: #4ecdc4; --mute: #e63946; --green: #36d67a; --yellow: #f5d547; --red: #ff6b78;
+    --display: "Barlow Condensed", "Arial Narrow", sans-serif;
+    --ui: Barlow, system-ui, sans-serif;
+    --mono: "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  *, ::before, ::after { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 600 16px/1.45 var(--ui); }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:disabled { cursor: default; opacity: .45; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+}
+
+.ws-key { min-height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); font: 700 15px/1 var(--display); letter-spacing: .4px; white-space: nowrap; touch-action: manipulation; }
+.ws-key:hover:enabled { background: var(--hi); }
+.ws-key.ws-on { background: var(--hi); box-shadow: inset 0 -2px 0 var(--accent); }
+.ws-careful.ws-on, .ws-careful.ws-on:hover { background: var(--mute); border-color: var(--mute); box-shadow: none; color: #fff; }
+
+.ws-typed { width: 100%; min-width: 0; height: 34px; padding: 0 6px; border: 1px solid var(--line); border-radius: 7px; background: var(--track); color: var(--text); text-align: right; font: 600 14px var(--mono); }
+.ws-stepper { display: grid; grid-template-columns: 44px 92px 44px; gap: 6px; }
+.ws-stepper .ws-typed { height: 38px; text-align: center; }
+.ws-stepper .ws-key { padding: 0; font-size: 20px; }
+
+.ws-turn { display: grid; grid-template-columns: 104px minmax(0, 1fr) 84px; gap: 10px; align-items: center; font-size: 15px; line-height: 1.15; color: var(--muted); }
+.ws-slider { appearance: none; width: 100%; height: 38px; margin: 0; background: none; pointer-events: none; }
+.ws-slider::-webkit-slider-runnable-track { height: 6px; background: var(--track); border-radius: 3px; }
+.ws-slider::-moz-range-track { height: 6px; background: var(--track); border-radius: 3px; }
+.ws-slider::-webkit-slider-thumb { appearance: none; pointer-events: auto; width: 18px; height: 30px; margin-top: -12px; border: 0; border-radius: 5px; background: var(--c, var(--accent)); cursor: grab; touch-action: none; }
+.ws-slider::-moz-range-thumb { pointer-events: auto; width: 18px; height: 30px; border: 0; border-radius: 5px; background: var(--c, var(--accent)); cursor: grab; touch-action: none; }
+
+/* The middle of the cap goes over the whole way; half of the cap is left free at each end. */
+.ws-fader { display: flex; justify-content: center; gap: 6px; height: 100%; min-height: 120px; padding: 14px 0; border-radius: 6px; cursor: ns-resize; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.ws-beside { display: flex; justify-content: flex-end; gap: 2px; width: 30px; }
+.ws-way { position: relative; width: 56px; }
+.ws-way::before { content: ""; position: absolute; inset: 0 calc(50% - 3px); border-radius: 3px; background: var(--track); }
+.ws-cap { position: absolute; left: 0; bottom: calc(var(--ws-p) * 100%); width: 100%; height: 28px; transform: translateY(50%); border: 1px solid #6a6a88; border-radius: 5px; background: linear-gradient(0deg, #3a3a52 45%, #fff 45% 55%, #3a3a52 55%); }
+.ws-held .ws-cap { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.ws-marks { position: relative; width: 30px; font: 600 13px/1 var(--mono); color: var(--muted); }
+.ws-marks i { position: absolute; font-style: normal; transform: translateY(50%); }
+
+.ws-level { position: relative; display: block; width: 10px; height: 100%; border-radius: 3px; background: var(--track); overflow: hidden; }
+.ws-level > span { display: block; width: 100%; height: 100%; background: linear-gradient(0deg, var(--green) var(--ws-warm), var(--yellow) var(--ws-warm) var(--ws-hot), var(--red) var(--ws-hot)); clip-path: inset(calc(100% - var(--ws-l)) 0 0 0); }
+.ws-level > i { position: absolute; left: 0; right: 0; bottom: var(--ws-top); height: 2px; transform: translateY(50%); background: var(--text); }
+.ws-level.ws-lying { width: 100%; height: 8px; }
+.ws-lying > span { background: linear-gradient(90deg, var(--green) var(--ws-warm), var(--yellow) var(--ws-warm) var(--ws-hot), var(--red) var(--ws-hot)); clip-path: inset(0 calc(100% - var(--ws-l)) 0 0); }
+.ws-lying > i { left: var(--ws-top); right: auto; top: 0; bottom: 0; width: 2px; height: auto; transform: translateX(-50%); }

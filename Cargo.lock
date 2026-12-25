@@ -766,7 +766,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -1453,6 +1453,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
+name = "hmac"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c49c37c09c17a53d937dfbb742eb3a961d65a994e6bcdcf37e7399d0cc8ab5e"
+dependencies = [
+ "digest",
+]
+
+[[package]]
 name = "html-escape"
 version = "0.2.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2023,7 +2032,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "listen-page"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "futures-util",
  "gloo-net",
@@ -2054,7 +2063,7 @@ checksum = "6ad15f50a17d7e86af5786f050dac3c624d55d4a0ce932af5252d5c74fc87248"
 dependencies = [
  "libc",
  "neli",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -2074,11 +2083,19 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "login-page"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "leptos",
  "wasm-bindgen-futures",
  "wstack-login",
+]
+
+[[package]]
+name = "look-page"
+version = "0.4.0"
+dependencies = [
+ "leptos",
+ "wstack-look",
 ]
 
 [[package]]
@@ -2915,7 +2932,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -3170,7 +3187,7 @@ dependencies = [
 
 [[package]]
 name = "serve-pages"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "axum",
  "tempfile",
@@ -4399,7 +4416,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "wstack-https"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "axum",
  "axum-server",
@@ -4424,7 +4441,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-listen"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "js-sys",
  "opus",
@@ -4433,11 +4450,12 @@ dependencies = [
 
 [[package]]
 name = "wstack-login"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "argon2",
  "axum",
  "gloo-net",
+ "hmac",
  "local-ip-address",
  "serde",
  "serde_json",
@@ -4450,8 +4468,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "wstack-look"
+version = "0.4.0"
+dependencies = [
+ "js-sys",
+ "leptos",
+ "wasm-bindgen",
+ "web-sys",
+]
+
+[[package]]
 name = "wstack-tray"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "arboard",
  "glib 0.19.9",

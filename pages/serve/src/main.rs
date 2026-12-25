@@ -51,6 +51,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         )
         .merge(door.routes())
         .nest_service("/login", page("login"))
+        .nest_service("/look", page("look"))
         .fallback_service(page("listen"))
         .layer(policy);
     let listener = TcpListener::bind(("127.0.0.1", port)).await?;

@@ -8,6 +8,8 @@ exclude_globs = [
   # The browser: Playwright checks it (e2e/).
   "crates/wstack-listen/src/play.rs",
   "crates/wstack-login/src/page.rs",
+  "crates/wstack-look/src/page.rs",
+  "crates/wstack-look/src/page/**",
   # Windows: its test runs there.
   "crates/wstack-tray/src/windows.rs",
   # Only for those tests.
@@ -15,6 +17,8 @@ exclude_globs = [
   "pages/**",
 ]
 exclude_re = [
+  # At exactly 10 and 100 both grids give the same.
+  "wstack-look/src/setting.rs.*replace < with <= in Setting::grid",
   # Only root can give a file to somebody else, and the tests are not root.
   "wstack-login/src/serve/file.rs.*replace give",
   # It is there on Windows only.

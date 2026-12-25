@@ -1,0 +1,28 @@
+[package]
+name = "wstack-look"
+description = "How a page of ours looks, and its faders, settings, keys and levels"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+# Without a feature there is only how a control behaves, with no browser and no Leptos.
+[features]
+page = ["dep:js-sys", "dep:leptos", "dep:wasm-bindgen", "dep:web-sys"]
+
+[dependencies]
+js-sys = { version = "0.3", optional = true }
+leptos = { version = "0.8.23", optional = true }
+wasm-bindgen = { version = "0.2", optional = true }
+
+[dependencies.web-sys]
+version = "0.3"
+optional = true
+features = [
+  "CssStyleSheet", "Document", "DomRect", "Element", "EventTarget", "FontFace", "FontFaceDescriptors",
+  "FontFaceSet", "HtmlInputElement", "KeyboardEvent", "Performance", "PointerEvent", "Window",
+]
+
+[lints]
+workspace = true
