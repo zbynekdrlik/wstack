@@ -7,7 +7,9 @@
 mod serve;
 
 #[cfg(feature = "serve")]
-pub use serve::{Certificate, Site, Store, Token, http, is_public, sealed, serve};
+pub use serve::{
+    ByName, Certificate, Kept, Site, Store, Token, config, http, is_public, keep, sealed, serve,
+};
 
 use serde::{Deserialize, Serialize};
 

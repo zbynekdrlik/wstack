@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
 
 use argon2::password_hash::rand_core::OsRng;
 use argon2::password_hash::{self, PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
@@ -16,7 +17,13 @@ use super::{file, lock};
 pub const PEPPER: usize = 32;
 
 /// By the name.
-type Hashes = BTreeMap<String, String>;
+pub type Hashes = BTreeMap<String, String>;
+
+/// When the file was written, and how long it is.
+type Mark = (SystemTime, u64);
+
+/// Two changes sooner after each other than this can have the same time.
+const SETTLED: Duration = Duration::from_secs(1);
 
 /// Why a PIN cannot be set.
 #[derive(Debug, thiserror::Error)]
@@ -29,13 +36,16 @@ pub enum PinError {
     File(#[from] io::Error),
 }
 
-/// The PINs of a folder. The file is read anew at every login, so that a PIN that another program
-/// set, such as the application's command line, counts at once.
+/// The PINs of a folder. A PIN that another program set, such as the application's command line,
+/// counts at once.
+///
+/// To set, remove or look at one takes some milliseconds of work and of the disk: in a server call
+/// it inside `spawn_blocking`.
 pub struct Pins {
     file: PathBuf,
     pepper: Option<[u8; PEPPER]>,
-    /// Two changes at the same time would lose one.
-    changing: Mutex<()>,
+    /// What was read last, as every request asks for it; without a mark it is read again.
+    read: Mutex<Option<(Option<Mark>, Arc<Hashes>)>>,
 }
 
 /// Never the pepper.
@@ -54,11 +64,13 @@ impl Pins {
         Self {
             file: folder.join("pins.json"),
             pepper,
-            changing: Mutex::default(),
+            read: Mutex::default(),
         }
     }
 
-    /// Makes `pin` the one of `name` and ends the logins made with the one before.
+    /// Makes `pin` the one of `name` and ends the logins made with the one before, also when it is
+    /// the same one again: so not at every start of a program. Whoever changes their own PIN is out
+    /// as well, and is let in anew with [`Login::enter`](super::Login::enter).
     ///
     /// # Errors
     ///
@@ -90,23 +102,69 @@ impl Pins {
     ///
     /// Fails when the file is there and cannot be read.
     pub fn names(&self) -> io::Result<Vec<String>> {
-        Ok(self.hashes()?.into_keys().collect())
+        Ok(self.hashes()?.keys().cloned().collect())
+    }
+
+    /// Whether `pin` is that of `name`: for an application that asks for the old one before it sets
+    /// a new one, or wants no two that are the same. Nothing slows whoever guesses with it.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the file is there and cannot be read.
+    pub fn is_of(&self, name: &str, pin: &str) -> io::Result<bool> {
+        Ok(self.is_right(pin, self.hashes()?.get(name)))
     }
 
     fn change<T>(&self, change: impl FnOnce(&mut Hashes) -> T) -> io::Result<T> {
-        let _one = lock(&self.changing);
-        let mut hashes = self.hashes()?;
+        let folder = self.file.parent().unwrap_or(Path::new("."));
+        // Two changes at the same time would lose one, and the other can be another program's.
+        let _alone = file::alone(folder)?;
+        let mut hashes = self.look()?;
         let changed = change(&mut hashes);
-        if let Some(folder) = self.file.parent() {
-            std::fs::create_dir_all(folder)?;
-        }
         let text = serde_json::to_vec_pretty(&hashes)?;
         file::replace(&self.file, &text)?;
         Ok(changed)
     }
 
-    /// The hashes. Anything else in the file, such as a PIN somebody wrote there, is an error.
-    pub(super) fn hashes(&self) -> io::Result<Hashes> {
+    /// The hashes; those of before when the file cannot be opened for a moment, or everybody would
+    /// be out because of it.
+    pub(super) fn hashes(&self) -> io::Result<Arc<Hashes>> {
+        let mark = match std::fs::metadata(&self.file).and_then(|m| Ok((m.modified()?, m.len()))) {
+            Ok(mark) => mark,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                *lock(&self.read) = None;
+                return Ok(Arc::default());
+            }
+            Err(error) => return self.before(error),
+        };
+        if let Some((before, hashes)) = &*lock(&self.read)
+            && *before == Some(mark)
+        {
+            return Ok(Arc::clone(hashes));
+        }
+        match self.look() {
+            Ok(hashes) => {
+                let hashes = Arc::new(hashes);
+                let is_settled = mark.0.elapsed().is_ok_and(|age| age >= SETTLED);
+                *lock(&self.read) = Some((is_settled.then_some(mark), Arc::clone(&hashes)));
+                Ok(hashes)
+            }
+            Err(error) if error.kind() == io::ErrorKind::InvalidData => Err(error),
+            Err(error) => self.before(error),
+        }
+    }
+
+    fn before(&self, error: io::Error) -> io::Result<Arc<Hashes>> {
+        let read = lock(&self.read);
+        let Some((_, hashes)) = &*read else {
+            return Err(error);
+        };
+        tracing::warn!(%error, "the PINs cannot be read now, those of before count");
+        Ok(Arc::clone(hashes))
+    }
+
+    /// Reads the file. Anything but hashes in it, such as a PIN somebody wrote there, is an error.
+    fn look(&self) -> io::Result<Hashes> {
         let hashes: Hashes = file::read(&self.file)?;
         for (name, hash) in &hashes {
             if !hash.starts_with("$argon2id$") {
@@ -184,6 +242,69 @@ mod tests {
     }
 
     #[test]
+    fn two_programs_that_change_them_at_once_lose_none() {
+        let folder = tempfile::tempdir().unwrap();
+        std::thread::scope(|all| {
+            for n in 0..8 {
+                let pins = Pins::new(folder.path(), None);
+                all.spawn(move || pins.set(&n.to_string(), "1234").unwrap());
+            }
+        });
+        let pins = Pins::new(folder.path(), None);
+        assert_eq!(pins.names().unwrap().len(), 8);
+        assert!(pins.is_of("3", "1234").unwrap() && !pins.is_of("3", "1235").unwrap());
+        assert!(!pins.is_of("nobody", "1234").unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_opened_for_a_moment_takes_nobodys_pin() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("pins");
+        let pins = Pins::new(&folder, None);
+        pins.set("a", "1234").unwrap();
+        assert_eq!(pins.names().unwrap(), ["a"]);
+        // Neither there nor not there: a link that leads to itself.
+        let file = folder.join("pins.json");
+        std::fs::remove_file(&file).unwrap();
+        std::os::unix::fs::symlink(&file, &file).unwrap();
+        assert_eq!(pins.names().unwrap(), ["a"]);
+        assert!(Pins::new(&folder, None).names().is_err());
+        // A file that is there and is none.
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert_eq!(pins.names().unwrap(), ["a"]);
+        assert!(Pins::new(&folder, None).names().is_err());
+        // Gone is not the same, and is remembered.
+        std::fs::remove_dir(&file).unwrap();
+        assert!(pins.names().unwrap().is_empty());
+        std::fs::create_dir(&file).unwrap();
+        assert!(pins.names().is_err());
+    }
+
+    #[test]
+    fn the_file_is_read_again_only_when_it_may_have_changed() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("pins.json");
+        let pins = Pins::new(folder.path(), None);
+        let write = |name: &str, time| {
+            std::fs::write(&file, format!(r#"{{"{name}":"$argon2id$"}}"#)).unwrap();
+            let open = std::fs::File::options().write(true).open(&file).unwrap();
+            open.set_modified(time).unwrap();
+            pins.names().unwrap()
+        };
+        // Just now: the same time and length say nothing.
+        let now = SystemTime::now();
+        assert_eq!(write("a", now), ["a"]);
+        assert_eq!(write("b", now), ["b"]);
+        let before = now - Duration::from_secs(60);
+        assert_eq!(write("c", before), ["c"]);
+        assert_eq!(write("d", before), ["c"], "it was not read");
+        assert_eq!(write("ee", before), ["ee"]);
+        assert_eq!(write("ff", before - SETTLED), ["ff"]);
+    }
+
+    #[test]
     fn a_hash_is_worth_nothing_without_its_pepper() {
         let folder = tempfile::tempdir().unwrap();
         let mine = Pins::new(folder.path(), Some([7; PEPPER]));
@@ -194,7 +315,7 @@ mod tests {
         assert!(!is_right(&other, "a", "2468"));
         let shown = format!("{mine:?}");
         assert!(
-            shown.contains("pins.json") && !shown.contains('7'),
+            shown.contains("pins.json") && !shown.contains("7, 7"),
             "{shown}"
         );
     }

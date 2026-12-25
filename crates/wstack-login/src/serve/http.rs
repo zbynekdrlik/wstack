@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 
-use super::{Host, Login, Refusal};
+use super::{Entered, Host, Login, Refusal};
 use crate::{LOGIN, LOGOUT, SESSION, Try};
 
 /// How often [`Door::over`] looks.
@@ -58,29 +58,48 @@ impl Door {
             .with_state(self.clone())
     }
 
-    /// Who sent a request with `headers`, if they are logged in.
-    #[must_use]
-    pub fn who(&self, headers: &HeaderMap) -> Option<String> {
-        self.login.who(self.value(headers)?)
-    }
-
-    /// Whose WebSocket this will be.
+    /// Whose request this is, or whose WebSocket it will be. Every handler that is not for
+    /// everybody asks it.
     ///
     /// # Errors
     ///
-    /// Fails with what to answer when it is nobody's, or not asked for by a page of this server: a
-    /// browser sends the cookie for the page of somebody else as well.
-    pub fn socket(&self, headers: &HeaderMap) -> Result<String, StatusCode> {
+    /// Fails with what to answer when it is nobody's, or asked for by the page of somebody else: a
+    /// browser sends the cookie for that one too, if it is on another port of this computer or under
+    /// a neighbouring name. It does not say so of a `GET`, so a `GET` must not change anything.
+    pub fn who(&self, headers: &HeaderMap) -> Result<String, StatusCode> {
         if !is_from_our_page(headers) {
             return Err(StatusCode::FORBIDDEN);
         }
-        self.who(headers).ok_or(StatusCode::UNAUTHORIZED)
+        let name = self.value(headers).and_then(|value| self.login.who(value));
+        name.ok_or(StatusCode::UNAUTHORIZED)
     }
 
-    /// Waits until the login in `headers` is over: a WebSocket stays open longer than that.
+    /// Waits until the login in `headers` is over. A WebSocket stays open longer than that, so
+    /// whoever serves one waits for this as well and closes it then.
     pub async fn over(&self, headers: &HeaderMap) {
-        while self.who(headers).is_some() {
+        while self.who(headers).is_ok() {
             tokio::time::sleep(LOOK).await;
+        }
+    }
+
+    /// What a browser is answered that tried to log in, with the cookie when it is in: for an
+    /// application that calls [`Login::enter`] itself, because it wants to write down who came from
+    /// where, or has more to say than the PIN.
+    pub fn answer(&self, tried: Result<Entered, Refusal>) -> Response {
+        match tried {
+            // A year; the server ends it earlier when nobody uses it.
+            Ok(entered) => {
+                (self.set(&entered.value, 365 * 86_400), Json(entered.name)).into_response()
+            }
+            Err(Refusal::Wrong) => StatusCode::UNAUTHORIZED.into_response(),
+            Err(Refusal::NoPin) => StatusCode::CONFLICT.into_response(),
+            Err(Refusal::Wait(rest)) => {
+                // Rounded up, so that the next try is not too early.
+                let seconds = rest.as_millis().div_ceil(1000);
+                let after = [(header::RETRY_AFTER, seconds.to_string())];
+                (StatusCode::TOO_MANY_REQUESTS, after).into_response()
+            }
+            Err(Refusal::Fault) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         }
     }
 
@@ -101,12 +120,19 @@ impl Door {
     }
 }
 
+/// No page can set it.
+const FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
+
 fn is_from_our_page(headers: &HeaderMap) -> bool {
     let text = |name| headers.get(name).and_then(|value| value.to_str().ok());
     // Only a browser tells it, and only a browser has cookies that somebody else can use.
     let Some(origin) = text(header::ORIGIN) else {
         return !headers.contains_key(header::ORIGIN);
     };
+    // A browser of today says it itself, and over HTTP/2 there is no `Host`.
+    if text(FETCH_SITE) == Some("same-origin") {
+        return true;
+    }
     let host = origin.split_once("://").map(|(_, host)| host);
     host.is_some() && host == text(header::HOST)
 }
@@ -122,24 +148,21 @@ async fn enter(
         return StatusCode::NOT_FOUND.into_response();
     }
     let from = door.host.client(from.ip(), &headers);
-    match door.login.enter(from, &names, &tried.pin).await {
-        // A year; the server ends it earlier when nobody uses it.
-        Ok(entered) => (door.set(&entered.value, 365 * 86_400), Json(entered.name)).into_response(),
-        Err(Refusal::Wrong) => StatusCode::UNAUTHORIZED.into_response(),
-        Err(Refusal::NoPin) => StatusCode::CONFLICT.into_response(),
-        Err(Refusal::Wait(rest)) => {
-            // Rounded up, so that the next try is not too early.
-            let seconds = rest.as_millis().div_ceil(1000);
-            let after = [(header::RETRY_AFTER, seconds.to_string())];
-            (StatusCode::TOO_MANY_REQUESTS, after).into_response()
-        }
-        Err(Refusal::Fault) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    }
+    door.answer(door.login.enter(from, &names, &tried.pin).await)
 }
 
 async fn leave(State(door): State<Door>, headers: HeaderMap) -> Response {
+    if !is_from_our_page(&headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     if let Some(value) = door.value(&headers) {
-        door.login.leave(value);
+        let (login, value) = (Arc::clone(&door.login), value.to_owned());
+        let left = tokio::task::spawn_blocking(move || login.leave(&value)).await;
+        if let Err(error) = left.unwrap_or_else(|error| Err(error.into())) {
+            tracing::error!(%error, "a login that was ended would be back after a restart");
+            // It keeps its cookie, and can try again with it.
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
     }
     (StatusCode::NO_CONTENT, door.set("", 0)).into_response()
 }
@@ -147,5 +170,5 @@ async fn leave(State(door): State<Door>, headers: HeaderMap) -> Response {
 /// Not being in is no fault, which a browser would make of a refusal.
 async fn session(State(door): State<Door>, headers: HeaderMap) -> Response {
     let fresh = [(header::CACHE_CONTROL, "no-store")];
-    (fresh, Json(door.who(&headers))).into_response()
+    (fresh, Json(door.who(&headers).ok())).into_response()
 }

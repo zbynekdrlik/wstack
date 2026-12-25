@@ -1,5 +1,10 @@
-//! Makes guessing slow. Whoever mistypes a few times notices nothing, and nobody is locked out:
-//! the longest wait is a minute. Only mistakes count.
+//! Makes guessing slow. Whoever mistypes a few times notices nothing, and no wait is longer than a
+//! minute. Only mistakes count.
+//!
+//! Many who guess at once slow everybody down, or many addresses would be a way around the waits.
+//! Those who logged in from the same address before are counted by themselves, so that guessing from
+//! outside does not slow them; somebody new may have to try for as long as it goes on. Who is in
+//! stays in.
 
 use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
@@ -32,7 +37,7 @@ const EACH: Limit = Limit {
     wait: minutes(1),
 };
 /// Of everybody who comes the same way, however many addresses they have. It slows the others too,
-/// so it is short.
+/// so it is short. Those who are known have one of their own.
 const ALL: Limit = Limit {
     within: minutes(60),
     most: 30,
@@ -89,8 +94,10 @@ fn wait(count: u32) -> Duration {
 pub struct Guard {
     rows: HashMap<(Client, String), Row>,
     each: HashMap<Client, Mistakes>,
-    direct: Mistakes,
-    tunnel: Mistakes,
+    /// Who logged in from here, and when last.
+    known: HashMap<Client, Instant>,
+    /// By the way they come, and whether they are known.
+    all: HashMap<(Origin, bool), Mistakes>,
 }
 
 impl Guard {
@@ -100,11 +107,14 @@ impl Guard {
         let row = row.map_or(Duration::ZERO, |row| row.rest(now));
         let each = self.each.get(&from);
         let each = each.map_or(Duration::ZERO, |mistakes| mistakes.rest(&EACH, now));
-        let all = match from.origin {
-            Origin::Direct => &self.direct,
-            Origin::Tunnel => &self.tunnel,
-        };
-        row.max(each).max(all.rest(&ALL, now))
+        let all = self.all.get(&self.crowd(from));
+        let all = all.map_or(Duration::ZERO, |mistakes| mistakes.rest(&ALL, now));
+        row.max(each).max(all)
+    }
+
+    /// Whose mistakes count together with those of `from`.
+    fn crowd(&self, from: Client) -> (Origin, bool) {
+        (from.origin, self.known.contains_key(&from))
     }
 
     pub fn mistake(&mut self, from: Client, name: &str, now: Instant) {
@@ -122,15 +132,14 @@ impl Guard {
 
         make_room(&mut self.each, &from, |mistakes| mistakes.0.back().copied());
         self.each.entry(from).or_default().add(&EACH, now);
-        let all = match from.origin {
-            Origin::Direct => &mut self.direct,
-            Origin::Tunnel => &mut self.tunnel,
-        };
-        all.add(&ALL, now);
+        let crowd = self.crowd(from);
+        self.all.entry(crowd).or_default().add(&ALL, now);
     }
 
-    pub fn right(&mut self, from: Client, name: &str) {
+    pub fn right(&mut self, from: Client, name: &str, now: Instant) {
         self.rows.remove(&(from, name.to_owned()));
+        make_room(&mut self.known, &from, |last| Some(*last));
+        self.known.insert(from, now);
     }
 }
 

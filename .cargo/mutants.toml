@@ -11,3 +11,7 @@ exclude_globs = [
   # Only for those tests.
   "pages/**",
 ]
+exclude_re = [
+  # Only root can give a file to somebody else, and the tests are not root.
+  "wstack-login/src/serve/file.rs.*replace give",
+]

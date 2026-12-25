@@ -7,6 +7,7 @@ mod http;
 mod logins;
 mod pins;
 
+use std::collections::HashMap;
 use std::io;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -22,8 +23,10 @@ pub use pins::{PEPPER, PinError, Pins};
 use guard::Guard;
 use logins::Logins;
 
-/// Tries at the same time; more are told to come later.
+/// Tries of everybody at the same time; more are told to come later.
 const AT_ONCE: usize = 32;
+/// Tries of one client among them, so that nobody fills all the places.
+const OF_ONE: usize = 4;
 
 /// Why somebody is not let in.
 #[derive(Debug, PartialEq, Eq)]
@@ -50,12 +53,28 @@ pub struct Entered {
 /// Who may use the page.
 pub struct Login {
     pins: Pins,
-    logins: Mutex<Logins>,
+    logins: Arc<Logins>,
     guard: Mutex<Guard>,
     /// One PIN is looked at a time: each takes 19 MiB and some milliseconds, and the mistake before
     /// has to be counted.
     turn: Arc<Semaphore>,
-    places: Arc<Semaphore>,
+    /// Who has tries that are not answered yet.
+    trying: Mutex<HashMap<Client, usize>>,
+}
+
+/// One try that is not answered yet.
+struct Place(Arc<Login>, Client);
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let mut trying = lock(&self.0.trying);
+        if let Some(count) = trying.get_mut(&self.1) {
+            *count -= 1;
+            if *count == 0 {
+                trying.remove(&self.1);
+            }
+        }
+    }
 }
 
 fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -78,10 +97,10 @@ impl Login {
         pins.names()?;
         Ok(Self {
             pins,
-            logins: Mutex::new(Logins::open(folder)?),
+            logins: Arc::new(Logins::open(folder)?),
             guard: Mutex::default(),
             turn: Arc::new(Semaphore::new(1)),
-            places: Arc::new(Semaphore::new(AT_ONCE)),
+            trying: Mutex::default(),
         })
     }
 
@@ -106,10 +125,10 @@ impl Login {
         let first = names.first().ok_or(Refusal::NoPin)?;
         // Whoever has to wait takes no place from the others.
         self.may_try(from, first)?;
-        let Ok(place) = Arc::clone(&self.places).try_acquire_owned() else {
-            tracing::warn!("too many log in at once");
-            return Err(Refusal::Wait(Duration::from_secs(1)));
-        };
+        let place = self.place(from).ok_or_else(|| {
+            tracing::warn!(?from, "too many log in at once");
+            Refusal::Wait(Duration::from_secs(1))
+        })?;
         let turn = Arc::clone(&self.turn).acquire_owned().await;
         let turn = turn.map_err(|_| Refusal::Fault)?;
         let (login, names, pin) = (Arc::clone(self), names.to_vec(), pin.to_owned());
@@ -124,11 +143,23 @@ impl Login {
         })
     }
 
+    fn place(self: &Arc<Self>, from: Client) -> Option<Place> {
+        let mut trying = lock(&self.trying);
+        let all: usize = trying.values().sum();
+        let mine = trying.get(&from).copied().unwrap_or_default();
+        if all >= AT_ONCE || mine >= OF_ONE {
+            return None;
+        }
+        trying.insert(from, mine + 1);
+        Some(Place(Arc::clone(self), from))
+    }
+
     fn may_try(&self, from: Client, name: &str) -> Result<(), Refusal> {
         let rest = lock(&self.guard).rest(from, name, Instant::now());
         if rest.is_zero() {
             Ok(())
         } else {
+            tracing::info!(?from, name, ?rest, "has to wait before the next PIN");
             Err(Refusal::Wait(rest))
         }
     }
@@ -150,11 +181,11 @@ impl Login {
             tracing::warn!(?from, name = first, "a wrong PIN");
             return Err(Refusal::Wrong);
         };
-        lock(&self.guard).right(from, first);
+        lock(&self.guard).right(from, first, Instant::now());
         let mut value = [0; 32];
         OsRng.fill_bytes(&mut value);
         let value = logins::hex(&value);
-        lock(&self.logins).add(&value, name, hash);
+        self.logins.add(&value, name, hash);
         tracing::info!(?from, name, "logged in");
         Ok(Entered {
             name: name.clone(),
@@ -163,21 +194,34 @@ impl Login {
     }
 
     /// Whose login this value is. Nobody's any more when they logged out, when their PIN was
-    /// changed or removed, and when it was not used for 90 days.
+    /// set or removed, and when it was not used for 90 days. An application that takes a person off
+    /// its list has to remove their PIN too.
     #[must_use]
     pub fn who(&self, value: &str) -> Option<String> {
-        match self.pins.hashes() {
-            Ok(hashes) => lock(&self.logins).who(value, &hashes, logins::today()),
-            Err(error) => {
-                tracing::error!(%error, "the PINs cannot be read, so nobody is in");
-                None
+        let hashes = self.pins.hashes().map_err(|error| {
+            tracing::error!(%error, "the PINs cannot be read, so nobody is in");
+        });
+        let hashes = hashes.ok()?;
+        let (name, is_to_save) = self.logins.who(value, &hashes, logins::today())?;
+        if is_to_save {
+            let logins = Arc::clone(&self.logins);
+            match tokio::runtime::Handle::try_current() {
+                // Not on the thread of the page.
+                Ok(runtime) => drop(runtime.spawn_blocking(move || logins.save_or_say())),
+                Err(_) => logins.save_or_say(),
             }
         }
+        Some(name)
     }
 
-    /// Ends the login of this value.
-    pub fn leave(&self, value: &str) {
-        lock(&self.logins).remove(value);
+    /// Ends the login of this value. It writes to the disk, so call it inside `spawn_blocking`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when it cannot be written: the login is over, but only until the next start. Whoever
+    /// calls again tries to write it again.
+    pub fn leave(&self, value: &str) -> io::Result<()> {
+        self.logins.remove(value)
     }
 }
 
@@ -190,25 +234,41 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn too_many_at_once_come_later() {
+    async fn too_many_at_once_come_later_and_nobody_has_all_the_places() {
         let folder = tempfile::tempdir().unwrap();
         let login = Arc::new(Login::open(folder.path(), None).unwrap());
         login.pins().set("a", "1234").unwrap();
         let names = ["a".to_owned()];
-        let all = Arc::clone(&login.places);
-        let taken = all.try_acquire_many_owned(31).unwrap();
+        let later = Err(Refusal::Wait(Duration::from_secs(1)));
+        let mut held: Vec<_> = (0..3).map(|_| login.place(from([10, 0, 0, 1]))).collect();
         login
             .enter(from([10, 0, 0, 1]), &names, "1234")
             .await
             .unwrap();
-        let _last = Arc::clone(&login.places).try_acquire_owned().unwrap();
-        let refused = login.enter(from([10, 0, 0, 1]), &names, "1234").await;
-        assert_eq!(refused, Err(Refusal::Wait(Duration::from_secs(1))));
-        drop(taken);
+        held.push(login.place(from([10, 0, 0, 1])));
+        assert!(held.iter().all(Option::is_some));
+        assert_eq!(
+            login.enter(from([10, 0, 0, 1]), &names, "1234").await,
+            later
+        );
         login
-            .enter(from([10, 0, 0, 1]), &names, "1234")
+            .enter(from([10, 0, 0, 2]), &names, "1234")
             .await
             .unwrap();
+
+        held.extend((10..38).map(|n| login.place(from([10, 0, 0, n]))));
+        assert!(held.iter().all(Option::is_some));
+        assert_eq!(
+            login.enter(from([10, 0, 0, 2]), &names, "1234").await,
+            later
+        );
+        held.pop();
+        login
+            .enter(from([10, 0, 0, 2]), &names, "1234")
+            .await
+            .unwrap();
+        held.clear();
+        assert!(lock(&login.trying).is_empty());
     }
 
     #[tokio::test(flavor = "multi_thread")]

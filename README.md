@@ -6,9 +6,9 @@ An application takes a part by a tag, and of the part only the half that it need
 
 ```toml
 # the server
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.1.0", features = ["serve"] }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.2.0", features = ["serve"] }
 # the page, compiled to WebAssembly
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.1.0" }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.2.0" }
 ```
 
 | Part | Without a feature | Features |
@@ -33,14 +33,35 @@ wstack_https::serve(site, store, router, |https| status.set(https)).await;
 
 A page that listens must load itself anew when the application was updated: the address of the player's limiter changes with each version. How a page listens is shown by [pages/listen](pages/listen/src/main.rs), and the server's side by [pages/serve](pages/serve/src/main.rs). A browser plays only on `https://` or on its own computer, and only after a key was pressed.
 
+With a listener of its own, or several names on one, an application takes only the certificates:
+
+```rust
+let store = wstack_https::Store::new(&data.join("tls")).token_in(&credential);
+let of = |name: &str, store| {
+    wstack_https::keep(name.into(), "example", no_token.clone(), store, tell.clone())
+};
+let names = vec![of("page.example.org", store.clone()), of("old.example.org", store.also("old.example.org"))];
+// rustls's own configuration, for any listener.
+let config = wstack_https::config(Arc::new(wstack_https::ByName(names)))?;
+```
+
 The login is a router beside the application's own, and a `Door` that says whose request it is:
 
 ```rust
 let login = Arc::new(wstack_login::Login::open(&data.join("login"), None)?);
-login.pins().set("everybody", "1234")?;
 let door = wstack_login::Door::new(login, "example", |_| vec!["everybody".into()]);
 let router = router.merge(door.routes());
-// In a handler: door.who(&headers), and door.socket(&headers) for a WebSocket.
+// In each handler that is not for everybody, WebSockets too. A socket stays open after a logout:
+// close it when `door.over(&headers)` returns.
+let name = door.who(&headers)?;
+// It has to know where a try comes from.
+axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()).await?;
+```
+
+A PIN is set by a command of the application, such as `example pin 1234`, and counts at once. Do not set one at every start: that ends all logins.
+
+```rust
+wstack_login::Pins::new(&data.join("login"), None).set("everybody", &pin)?;
 ```
 
 The form is the application's: [pages/login](pages/login/src/main.rs).

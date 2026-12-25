@@ -59,9 +59,10 @@ fn a_wait_goes_by_and_the_next_one_is_longer() {
     assert_eq!(test.rest(direct(2), "a", 1), 0);
     assert_eq!(test.rest(tunnel(1), "a", 1), 0);
     assert_eq!(test.rest(direct(1), "b", 1), 0);
-    test.0.right(direct(1), "b");
+    let now = test.1;
+    test.0.right(direct(1), "b", now);
     assert_eq!(test.rest(direct(1), "a", 1), 2);
-    test.0.right(direct(1), "a");
+    test.0.right(direct(1), "a", now);
     assert_eq!(test.rest(direct(1), "a", 1), 0);
 }
 
@@ -114,6 +115,27 @@ fn many_addresses_do_not_help_and_a_tunnel_does_not_slow_the_others() {
 }
 
 #[test]
+fn who_logged_in_before_is_slowed_only_by_others_who_did() {
+    let mut test = Test::new();
+    let now = test.1;
+    for n in 100..132 {
+        test.0.right(direct(n), "a", now);
+    }
+    for n in 0..31 {
+        test.mistake(direct(n), "a", START);
+    }
+    assert_eq!(test.rest(direct(99), "a", START), 5);
+    assert_eq!(test.rest(direct(131), "a", START), 0);
+    // Whoever has a PIN of their own does not get more tries at another one by that.
+    for n in 100..131 {
+        assert_eq!(test.rest(direct(131), "a", START), 0);
+        test.mistake(direct(n), "b", START);
+    }
+    assert_eq!(test.rest(direct(131), "a", START), 5);
+    assert_eq!(test.rest(tunnel(131), "a", START), 0);
+}
+
+#[test]
 fn no_more_is_remembered_than_there_is_room_for() {
     let mut test = Test::new();
     let most = u32::try_from(REMEMBERED).unwrap();
@@ -127,9 +149,15 @@ fn no_more_is_remembered_than_there_is_room_for() {
     for all in [test.0.rows.len(), test.0.each.len()] {
         assert_eq!(all, REMEMBERED);
     }
+    for n in 0..=most {
+        let now = test.1 + secs(u64::from(n));
+        test.0.right(direct(n), "b", now);
+    }
+    assert_eq!(test.0.known.len(), REMEMBERED);
+    assert!(!test.0.known.contains_key(&direct(0)));
     let there = |n| test.0.each.contains_key(&direct(n));
     assert!(there(0) && !there(1) && there(2) && there(most));
-    assert_eq!(test.0.direct.0.len(), 31);
+    assert_eq!(test.0.all[&(Origin::Direct, false)].0.len(), 31);
     for n in 0..50 {
         test.mistake(direct(0), &n.to_string(), START);
     }

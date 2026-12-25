@@ -22,8 +22,9 @@ pub struct Client {
 }
 
 /// The addresses of this computer. A connection from one of them comes from a program on it: the
-/// end of the tunnel, which says in a header whom it speaks for. Anybody else can write such a
-/// header too, and is not believed.
+/// end of the tunnel, which says in the header `CF-Connecting-IP` whom it speaks for. Anybody else
+/// can write such a header too, and is not believed. Another proxy on this computer must take the
+/// header away from what it hands on, or everybody can say they are somebody else.
 #[derive(Clone, Debug, Default)]
 pub struct Host(HashSet<IpAddr>);
 

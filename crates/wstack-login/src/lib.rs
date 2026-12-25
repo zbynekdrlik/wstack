@@ -4,7 +4,7 @@
 //! What a name may do is the application's.
 //!
 //! - `serve` (server): the PINs, kept as argon2id hashes; the logins, which outlive a new version
-//!   of the server; and a guard that makes guessing slow and locks nobody out.
+//!   of the server; and a guard that makes guessing slow.
 //! - `page` (browser): logs in and out, and asks who is in. The application draws the form.
 //!
 //! Without a feature there is what the two say to each other.
