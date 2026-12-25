@@ -117,7 +117,6 @@ impl Pins {
 
     fn change<T>(&self, change: impl FnOnce(&mut Hashes) -> T) -> io::Result<T> {
         let folder = self.file.parent().unwrap_or(Path::new("."));
-        std::fs::create_dir_all(folder)?;
         // Two changes at the same time would lose one, and the other can be another program's.
         let _alone = file::alone(folder)?;
         let mut hashes = self.look()?;

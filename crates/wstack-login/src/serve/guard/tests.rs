@@ -115,20 +115,24 @@ fn many_addresses_do_not_help_and_a_tunnel_does_not_slow_the_others() {
 }
 
 #[test]
-fn who_logged_in_before_is_not_slowed_by_the_others_but_by_their_own_mistakes() {
+fn who_logged_in_before_is_slowed_only_by_others_who_did() {
     let mut test = Test::new();
     let now = test.1;
-    test.0.right(direct(99), "a", now);
+    for n in 100..132 {
+        test.0.right(direct(n), "a", now);
+    }
     for n in 0..31 {
         test.mistake(direct(n), "a", START);
     }
-    assert_eq!(test.rest(direct(98), "a", START), 5);
-    assert_eq!(test.rest(direct(99), "a", START), 0);
-    assert_eq!(test.rest(tunnel(99), "a", START), 0);
-    for _ in 0..3 {
-        test.mistake(direct(99), "a", START);
+    assert_eq!(test.rest(direct(99), "a", START), 5);
+    assert_eq!(test.rest(direct(131), "a", START), 0);
+    // Whoever has a PIN of their own does not get more tries at another one by that.
+    for n in 100..131 {
+        assert_eq!(test.rest(direct(131), "a", START), 0);
+        test.mistake(direct(n), "b", START);
     }
-    assert_eq!(test.rest(direct(99), "a", START), 1);
+    assert_eq!(test.rest(direct(131), "a", START), 5);
+    assert_eq!(test.rest(tunnel(131), "a", START), 0);
 }
 
 #[test]
@@ -153,7 +157,7 @@ fn no_more_is_remembered_than_there_is_room_for() {
     assert!(!test.0.known.contains_key(&direct(0)));
     let there = |n| test.0.each.contains_key(&direct(n));
     assert!(there(0) && !there(1) && there(2) && there(most));
-    assert_eq!(test.0.direct.0.len(), 31);
+    assert_eq!(test.0.all[&(Origin::Direct, false)].0.len(), 31);
     for n in 0..50 {
         test.mistake(direct(0), &n.to_string(), START);
     }

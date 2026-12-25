@@ -120,12 +120,19 @@ impl Door {
     }
 }
 
+/// No page can set it.
+const FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
+
 fn is_from_our_page(headers: &HeaderMap) -> bool {
     let text = |name| headers.get(name).and_then(|value| value.to_str().ok());
     // Only a browser tells it, and only a browser has cookies that somebody else can use.
     let Some(origin) = text(header::ORIGIN) else {
         return !headers.contains_key(header::ORIGIN);
     };
+    // A browser of today says it itself, and over HTTP/2 there is no `Host`.
+    if text(FETCH_SITE) == Some("same-origin") {
+        return true;
+    }
     let host = origin.split_once("://").map(|(_, host)| host);
     host.is_some() && host == text(header::HOST)
 }

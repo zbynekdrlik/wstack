@@ -84,6 +84,18 @@ impl Store {
         self.write(TOKEN, token.secret())
     }
 
+    /// Takes the token away, if there is one; the certificate stays as long as it is good. A token
+    /// that somebody else keeps stays theirs.
+    pub fn forget_token(&self) -> Result<(), String> {
+        if let Some(first) = &self.first {
+            return first.forget_token();
+        }
+        match std::fs::remove_file(self.folder.join(TOKEN)) {
+            Err(e) if e.kind() != ErrorKind::NotFound => Err(self.told(TOKEN, &e)),
+            _ => Ok(()),
+        }
+    }
+
     /// The certificate for `name`; an error when there is one that cannot be shown for it.
     pub fn certificate(&self, name: &str) -> Result<Option<Certificate>, String> {
         let Some(pem) = self.text(CERTIFICATE)? else {
@@ -219,6 +231,11 @@ mod tests {
         for store in [&store, &further] {
             assert_eq!(store.token(), Ok(Some(token())));
         }
+        further.forget_token().unwrap();
+        assert_eq!(store.token(), Ok(None));
+        store.forget_token().unwrap();
+        std::fs::create_dir(root.0.join(TOKEN)).unwrap();
+        assert!(store.forget_token().is_err());
         let name = "other.example.org";
         let other = Certificate::read(certificate(&[name], now() + DAY), name).unwrap();
         further.keep_certificate(&other).unwrap();

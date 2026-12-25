@@ -192,6 +192,14 @@ async fn a_socket_is_for_our_page_and_only_as_long_as_the_login() {
     ] {
         assert_eq!(asked(foreign), Err(StatusCode::FORBIDDEN), "{foreign}");
     }
+    // Over HTTP/2 there is no host, but the browser tells it.
+    let site = |site| {
+        let site = (header::HeaderName::from_static("sec-fetch-site"), site);
+        let origin = (header::ORIGIN, "https://page.example.org");
+        door.who(&headers(&[site, origin, (header::COOKIE, &cookie)]))
+    };
+    assert_eq!(site("same-origin").as_deref(), Ok("engineer"));
+    assert_eq!(site("same-site"), Err(StatusCode::FORBIDDEN));
     let program = headers(&[host.clone(), (header::COOKIE, &cookie)]);
     assert_eq!(door.who(&program).as_deref(), Ok("engineer"));
     assert_eq!(door.who(&headers(&[host])), Err(StatusCode::UNAUTHORIZED));
