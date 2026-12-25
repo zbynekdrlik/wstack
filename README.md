@@ -6,9 +6,9 @@ An application takes a part by a tag, and of the part only the half that it need
 
 ```toml
 # the server
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.3.0", features = ["serve"] }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.4.0", features = ["serve"] }
 # the page, compiled to WebAssembly
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.3.0" }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.4.0" }
 ```
 
 | Part | Without a feature | Features |
@@ -17,6 +17,7 @@ wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.3.0" }
 | `wstack-listen` | the rules of when a page plays, connects and gives up | `encode` (server): an Opus packet of 20 ms of sound; `play` (page): the player with its volume and limiter |
 | `wstack-login` | what the two halves say to each other | `serve`: the PINs, the logins, and a guard that makes guessing slow; `page`: logs in and out, and asks who is in |
 | `wstack-tray` | the icon beside the clock with its menu, on Windows and on Linux | |
+| `wstack-look` | how a control's way is shared among its values, how a finger moves a fader, how a level falls, what is asked for and not answered yet | `page`: our colours, letters and controls, for Leptos 0.8 |
 
 The server serves the page that it has on its own port under the public name too:
 
@@ -65,8 +66,41 @@ A PIN is set by a command of the application, such as `example pin 1234`, and co
 wstack_login::Pins::new(&data.join("login"), None).set("everybody", &pin)?;
 ```
 
+Whoever writes down who came gives the door a function, and whoever checks the live server without a PIN gives the login a key of 32 random bytes that only the server can read:
+
+```rust
+let login = Login::open(&data.join("login"), None)?.passes(key);
+let door = door.telling(|event| match event.what {
+    What::In { name, .. } => record(name, event.address, event.headers.get("user-agent")),
+    // What was typed as a name may be somebody's PIN, so it is better not written down.
+    _ => {}
+});
+// In the program that checks: the cookie `example` with this value is in for ten minutes.
+let value = wstack_login::pass(&key, "check", Duration::from_secs(600));
+```
+
 The form is the application's: [pages/login](pages/login/src/main.rs).
 
 The icon beside the clock is a program of its own in the user's session, with the words and the picture of the application: [its example](crates/wstack-tray/examples/tray.rs).
+
+The controls draw the numbers they are given, and give back what somebody sets:
+
+```rust
+use wstack_look::page::{Asked, Fader, Level, look};
+
+look(); // once, before anything is drawn
+const GAIN: Setting = Setting::new(Scale::even(-60.0, 12.0), Unit::Db);
+// The server keeps the value. `Asked` sends the newest alone, one at a time, and shows it meanwhile.
+let gain = Asked::new(told, move |value, answer| server.set_gain(value, move || drop(answer)));
+view! {
+    <Fader label="Voice" setting=GAIN value=Signal::derive(move || gain.shown()) set=move |new| gain.set(new) home=0.0>
+        <Level scale=GAIN.scale value=level top=true />
+    </Fader>
+}
+```
+
+All of them are on [pages/look](pages/look/src/main.rs). Without `page` nothing needs Leptos, so an application with another version of it, or with faders of its own, takes `finger` and the rest alone.
+
+The letters are Barlow and JetBrains Mono, under the [SIL Open Font License](crates/wstack-look/fonts).
 
 What changed is in [CHANGELOG.md](CHANGELOG.md). [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), as you like.

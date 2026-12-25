@@ -11,7 +11,7 @@ use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, HeaderValue, Request, StatusCode, header};
 use axum::response::Response;
 use tower::ServiceExt;
-use wstack_login::{Door, LOGIN, LOGOUT, Login, Pins, SESSION};
+use wstack_login::{Door, KEY, LOGIN, LOGOUT, Login, Pins, Refusal, SESSION, What, pass};
 
 /// A person's PIN and the engineer's open that person's page; `anna` and `ben` are the persons.
 fn door(folder: &Path) -> Door {
@@ -114,10 +114,14 @@ async fn who_knows_a_pin_is_in_until_they_leave() {
     let left = Request::post(LOGOUT).header(header::COOKIE, &anna);
     let left = ask(&web, left, String::new()).await;
     assert_eq!(left.status(), StatusCode::NO_CONTENT);
-    let set = left.headers()[header::SET_COOKIE].to_str().unwrap();
-    assert!(
-        set.starts_with("example=;") && set.ends_with("Max-Age=0"),
-        "{set}"
+    let set = left.headers().get_all(header::SET_COOKIE).iter();
+    let set: Vec<_> = set.map(|set| set.to_str().unwrap()).collect();
+    assert_eq!(
+        set,
+        [
+            "example=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0",
+            "__Host-example=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure"
+        ]
     );
     assert_eq!(who(&web, &anna).await, "null");
 
@@ -215,6 +219,78 @@ async fn a_socket_is_for_our_page_and_only_as_long_as_the_login() {
 }
 
 #[tokio::test]
+async fn a_logout_ends_all_that_a_browser_has_and_tells_each() {
+    let folder = tempfile::tempdir().unwrap();
+    let pins = Pins::new(folder.path(), None);
+    let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let hears = Arc::clone(&heard);
+    let login = Login::open(folder.path(), None).unwrap().passes([7; KEY]);
+    let door = Door::new(Arc::new(login), "example", |who| vec![who.unwrap().into()]);
+    let door = door.telling(move |event| hears.lock().unwrap().push(format!("{event:?}")));
+    let web = door.routes();
+    let mut cookies = Vec::new();
+    for who in ["anna", "ben"] {
+        pins.set(who, "1234").unwrap();
+        cookies.push(cookie(&enter(&web, who, "1234").await));
+    }
+    heard.lock().unwrap().clear();
+    // There is a folder where the logins are kept, so nothing can be written.
+    let file = folder.path().join("logins.json");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    let left = Request::post(LOGOUT).header(header::COOKIE, cookies.join("; "));
+    let left = ask(&web, left, String::new()).await;
+    assert_eq!(left.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    for cookie in &cookies {
+        assert_eq!(who(&web, cookie).await, "null", "each is over all the same");
+    }
+    let told = |name| format!(r#"Event {{ out: "{name}", address: 10.0.0.7, .. }}"#);
+    assert_eq!(*heard.lock().unwrap(), [told("anna"), told("ben")]);
+
+    // A pass is no login, and goes on.
+    heard.lock().unwrap().clear();
+    let pass = format!(
+        "example={}",
+        pass(&[7; KEY], "anna", Duration::from_secs(60))
+    );
+    let left = Request::post(LOGOUT).header(header::COOKIE, &pass);
+    ask(&web, left, String::new()).await;
+    assert_eq!(who(&web, &pass).await, r#""anna""#);
+    assert!(heard.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn nothing_secret_is_in_an_event_that_is_written_down() {
+    let folder = tempfile::tempdir().unwrap();
+    Pins::new(folder.path(), None).set("anna", "1234").unwrap();
+    let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let hears = Arc::clone(&heard);
+    let web = door(folder.path())
+        .telling(move |event| hears.lock().unwrap().push(format!("{event:?}")))
+        .routes();
+    let body = r#"{"who":"anna","pin":"1234"}"#;
+    let request = Request::post(LOGIN)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::COOKIE, "example=secret");
+    ask(&web, request, body.into()).await;
+    // The longest name there can be.
+    enter(&web, &"x".repeat(256), "1").await;
+    enter(&web, "anna", "secret").await;
+    let long = enter(&web, &"x".repeat(257), "1").await;
+    assert_eq!(long.status(), StatusCode::NOT_FOUND);
+    let wanted = [
+        r#"Event { in: "anna", address: 10.0.0.7, .. }"#,
+        r#"Event { refused: "nobody has this name", address: 10.0.0.7, .. }"#,
+        "Event { refused: Wrong, address: 10.0.0.7, .. }",
+    ];
+    assert_eq!(
+        *heard.lock().unwrap(),
+        wanted,
+        "and a name that long is nobody's"
+    );
+}
+
+#[tokio::test]
 async fn a_logout_that_cannot_be_written_is_told() {
     let folder = tempfile::tempdir().unwrap();
     let web = door(folder.path()).routes();
@@ -250,4 +326,165 @@ async fn a_broken_file_is_a_fault_and_opens_nothing() {
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(who(&web, &cookie).await, "null");
     assert!(Login::open(folder.path(), None).is_err());
+}
+
+#[tokio::test]
+async fn a_cookie_of_https_is_never_sent_without_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let door = door(folder.path());
+    let web = door.routes();
+    Pins::new(folder.path(), None).set("anna", "1234").unwrap();
+    let request = |origin| {
+        let request = Request::post(LOGIN).header(header::CONTENT_TYPE, "application/json");
+        request.header(header::ORIGIN, origin)
+    };
+    let body = r#"{"who":"anna","pin":"1234"}"#;
+    let secure = ask(&web, request("https://page.example.org"), body.into()).await;
+    let set = secure.headers()[header::SET_COOKIE].to_str().unwrap();
+    assert!(
+        set.starts_with("__Host-example=") && set.ends_with("; Secure"),
+        "{set}"
+    );
+    let plain = ask(&web, request("http://page.example.org"), body.into()).await;
+    let set = plain.headers()[header::SET_COOKIE].to_str().unwrap();
+    assert!(
+        set.starts_with("example=") && !set.contains("Secure"),
+        "{set}"
+    );
+    // Of two people the one who logged in over HTTPS counts, wherever the browser writes it.
+    Pins::new(folder.path(), None).set("ben", "5678").unwrap();
+    let ben = r#"{"who":"ben","pin":"5678"}"#;
+    let ben = ask(&web, request("https://page.example.org"), ben.into()).await;
+    let both = format!("{}; {}", cookie(&plain), cookie(&ben));
+    assert_eq!(who(&web, &both).await, r#""ben""#);
+    // A browser that used both sends both; one of them is enough, and a logout ends both.
+    let (secure, plain) = (cookie(&secure), cookie(&plain));
+    assert_eq!(who(&web, &secure).await, r#""anna""#);
+    assert_eq!(
+        who(&web, &format!("__Host-example=old; {plain}")).await,
+        r#""anna""#
+    );
+    let left = Request::post(LOGOUT).header(header::COOKIE, format!("{secure}; {plain}"));
+    ask(&web, left, String::new()).await;
+    assert_eq!(
+        [who(&web, &secure).await, who(&web, &plain).await],
+        ["null", "null"]
+    );
+}
+
+#[tokio::test]
+async fn a_pass_lets_a_check_in_without_a_pin_and_ends() {
+    let folder = tempfile::tempdir().unwrap();
+    let key = [7; KEY];
+    let made = |lasts| format!("example={}", pass(&key, "anna", Duration::from_secs(lasts)));
+    let without = door(folder.path()).routes();
+    assert_eq!(
+        who(&without, &made(60)).await,
+        "null",
+        "nobody asked for passes"
+    );
+
+    let login = Login::open(folder.path(), None).unwrap().passes(key);
+    let door = Door::new(Arc::new(login), "example", |_| Vec::new());
+    let web = door.routes();
+    assert_eq!(who(&web, &made(60)).await, r#""anna""#);
+    assert_eq!(who(&web, &made(0)).await, "null");
+    // It is none of her logins.
+    assert!(!folder.path().join("logins.json").exists());
+    let mut headers = HeaderMap::new();
+    headers.insert(header::COOKIE, HeaderValue::from_str(&made(2)).unwrap());
+    let over = tokio::time::timeout(Duration::from_secs(10), door.over(&headers));
+    over.await.expect("its socket ends with it");
+}
+
+#[tokio::test]
+async fn the_application_hears_who_came_and_went() {
+    let folder = tempfile::tempdir().unwrap();
+    Pins::new(folder.path(), None).set("anna", "1234").unwrap();
+    let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let hears = Arc::clone(&heard);
+    let web = door(folder.path())
+        .telling(move |event| {
+            let what = match event.what {
+                What::In { name, who } => format!("in {name} for {who:?}"),
+                What::Out(name) => format!("out {name}"),
+                What::Unknown { who } => format!("unknown {who:?}"),
+                What::Refused { who, why } => format!("{why:?} {who:?}"),
+            };
+            let agent = event.headers.get(header::USER_AGENT);
+            let agent = agent.map(|agent| agent.to_str().unwrap().to_owned());
+            hears
+                .lock()
+                .unwrap()
+                .push((what, event.address.to_string(), agent));
+        })
+        .routes();
+    let browser = |to| {
+        Request::post(to)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::USER_AGENT, "iPad")
+    };
+    let entered = ask(
+        &web,
+        browser(LOGIN),
+        r#"{"who":"anna","pin":"1234"}"#.into(),
+    )
+    .await;
+    enter(&web, "eve", "1234").await;
+    enter(&web, "", "1").await;
+    enter(&web, "anna", "1").await;
+    let leaves = || browser(LOGOUT).header(header::COOKIE, cookie(&entered));
+    ask(&web, leaves(), String::new()).await;
+    // Nobody is in any more, so nobody goes.
+    ask(&web, leaves(), String::new()).await;
+    let ipad = Some("iPad".to_owned());
+    let of = |what: &str, agent: &Option<String>| {
+        (what.to_owned(), "10.0.0.7".to_owned(), agent.clone())
+    };
+    let wanted = [
+        of("in anna for Some(\"anna\")", &ipad),
+        of("unknown Some(\"eve\")", &None),
+        of("NoPin None", &None),
+        of("Wrong Some(\"anna\")", &None),
+        of("out anna", &ipad),
+    ];
+    assert_eq!(*heard.lock().unwrap(), wanted);
+}
+
+#[tokio::test]
+async fn a_login_is_told_also_when_the_browser_went_away() {
+    let folder = tempfile::tempdir().unwrap();
+    Pins::new(folder.path(), None).set("anna", "1234").unwrap();
+    let (tell, told) = std::sync::mpsc::channel();
+    let tell = std::sync::Mutex::new(tell);
+    let web = door(folder.path())
+        .telling(move |event| {
+            if let What::In { name, .. } = event.what {
+                tell.lock().unwrap().send(name.to_owned()).unwrap();
+            }
+        })
+        .routes();
+    // It goes as soon as it has asked.
+    let gone = tokio::time::timeout(Duration::from_millis(1), enter(&web, "anna", "1234"));
+    let _ = gone.await;
+    let told = tokio::task::spawn_blocking(move || told.recv_timeout(Duration::from_secs(20)));
+    assert_eq!(told.await.unwrap().unwrap(), "anna");
+}
+
+#[tokio::test]
+async fn whoever_wants_another_pin_is_slowed_when_wrong() {
+    let folder = tempfile::tempdir().unwrap();
+    let login = Arc::new(Login::open(folder.path(), None).unwrap());
+    login.pins().set("anna", "1234").unwrap();
+    let from = wstack_login::Host::default().client([10, 0, 0, 7].into(), &HeaderMap::new());
+    assert_eq!(login.check(from, "anna", "1234").await, Ok(()));
+    assert!(
+        !folder.path().join("logins.json").exists(),
+        "it is no login"
+    );
+    let mut last = Ok(());
+    for _ in 0..4 {
+        last = login.check(from, "anna", "1").await;
+    }
+    assert!(matches!(last, Err(Refusal::Wait(_))), "{last:?}");
 }

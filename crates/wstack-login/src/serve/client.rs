@@ -50,24 +50,28 @@ impl Host {
     /// Who sent a request that came from `peer` with `headers`.
     #[must_use]
     pub fn client(&self, peer: IpAddr, headers: &HeaderMap) -> Client {
+        let (origin, address) = self.address(peer, headers);
+        let address = home(address);
+        Client { origin, address }
+    }
+
+    /// The same with the whole address, to write down.
+    #[must_use]
+    pub fn address(&self, peer: IpAddr, headers: &HeaderMap) -> (Origin, IpAddr) {
         let peer = peer.to_canonical();
         let told = headers.get("cf-connecting-ip");
-        let told = told.and_then(|told| told.to_str().ok()?.trim().parse().ok());
+        let told = told.and_then(|told| told.to_str().ok()?.trim().parse::<IpAddr>().ok());
         match told {
-            Some(address) if peer.is_loopback() || self.0.contains(&peer) => Client {
-                origin: Origin::Tunnel,
-                address: home(address),
-            },
-            _ => Client {
-                origin: Origin::Direct,
-                address: home(peer),
-            },
+            Some(address) if peer.is_loopback() || self.0.contains(&peer) => {
+                (Origin::Tunnel, address.to_canonical())
+            }
+            _ => (Origin::Direct, peer),
         }
     }
 }
 
 fn home(address: IpAddr) -> IpAddr {
-    match address.to_canonical() {
+    match address {
         IpAddr::V6(all) => {
             let [a, b, c, d, ..] = all.segments();
             Ipv6Addr::new(a, b, c, d, 0, 0, 0, 0).into()

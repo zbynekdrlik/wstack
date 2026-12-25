@@ -1,0 +1,8 @@
+/* What is this page's own. */
+main { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 24px; max-width: 900px; padding: 16px; }
+.faders { display: flex; gap: 12px; height: 340px; padding: 8px; border-radius: 12px; background: var(--bar); }
+section { display: grid; gap: 12px; align-content: start; }
+p { margin: 0; }
+/* An application's own colour counts. */
+:root { --accent: #ff9f5a; }
+@media (max-width: 700px) { main { grid-template-columns: minmax(0, 1fr); } }

@@ -63,6 +63,8 @@ jobs:
       - run: cargo clippy --locked -p wstack-login --target wasm32-unknown-unknown -- -D warnings
       - run: cargo clippy --locked -p wstack-login --target wasm32-unknown-unknown --features page -- -D warnings
       - run: cargo clippy --locked -p wstack-login --features serve -- -D warnings
+      - run: cargo clippy --locked -p wstack-look --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo clippy --locked -p wstack-look --target wasm32-unknown-unknown --features page -- -D warnings
 
   test:
     strategy:
@@ -99,8 +101,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with: { tool: "cargo-nextest,cargo-llvm-cov" }
+      # What runs in a browser alone cannot be counted here: Playwright checks it.
       - name: Lines covered, not under the floor
-        run: cargo llvm-cov nextest --locked --workspace --exclude listen-page --exclude login-page --exclude serve-pages --all-features --fail-under-lines "$(cat .github/coverage-floor)"
+        run: cargo llvm-cov nextest --locked --workspace --exclude listen-page --exclude login-page --exclude look-page --exclude serve-pages --all-features --ignore-filename-regex 'wstack-(listen/src/play|login/src/page|look/src/page)(\.rs|/)' --fail-under-lines "$(cat .github/coverage-floor)"
 
   # The parts that a person sees or hears, each on its small page in a real browser.
   e2e:
@@ -117,7 +120,7 @@ jobs:
         with: { tool: "trunk@0.22.2" }
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
-      - run: for page in listen login; do (cd pages/$page && trunk build --release --locked); done
+      - run: for page in listen login look; do (cd pages/$page && trunk build --release --locked); done
       - run: cargo build --locked -p serve-pages
       - name: Playwright
         working-directory: e2e

@@ -1,0 +1,15 @@
+[package]
+name = "look-page"
+description = "The small page that the browser tests of wstack-look open"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+leptos = { version = "0.8.23", features = ["csr"] }
+wstack-look = { path = "../../crates/wstack-look", features = ["page"] }
+
+[lints]
+workspace = true
