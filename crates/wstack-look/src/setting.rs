@@ -187,7 +187,10 @@ mod tests {
             [GAIN.step(12.0, true), GAIN.step(-90.0, false)],
             [12.0, -24.0]
         );
-        assert_eq!([GAIN.step(-20.0, true), RATIO.step(4.0, true)], [-19.9, 4.13]);
+        assert_eq!(
+            [GAIN.step(-20.0, true), RATIO.step(4.0, true)],
+            [-19.9, 4.13]
+        );
         // A thirtieth, or what can be told apart.
         assert_eq!(
             [TIME.step(300.0, true), TIME.step(0.05, false)],

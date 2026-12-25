@@ -66,6 +66,19 @@ A PIN is set by a command of the application, such as `example pin 1234`, and co
 wstack_login::Pins::new(&data.join("login"), None).set("everybody", &pin)?;
 ```
 
+Whoever writes down who came gives the door a function, and whoever checks the live server without a PIN gives the login a key of 32 random bytes that only the server can read:
+
+```rust
+let login = Login::open(&data.join("login"), None)?.passes(key);
+let door = door.telling(|event| match event.what {
+    What::In(name) => record(name, event.address, event.headers.get("user-agent")),
+    // What was typed as a name may be somebody's PIN, so it is better not written down.
+    _ => {}
+});
+// In the program that checks: the cookie `example` with this value is in for ten minutes.
+let value = wstack_login::pass(&key, "check", Duration::from_secs(600));
+```
+
 The form is the application's: [pages/login](pages/login/src/main.rs).
 
 The icon beside the clock is a program of its own in the user's session, with the words and the picture of the application: [its example](crates/wstack-tray/examples/tray.rs).
