@@ -20,7 +20,7 @@ const WHAT: &[u8] = b"wstack-login pass 1\n";
 ///
 /// It needs no PIN and is none of the person's logins. Whoever can read `key` can make one for any
 /// name, so the key belongs to the server alone, as 32 random bytes that are used for nothing else.
-/// A pass cannot be ended earlier but by another key: see
+/// A pass cannot be ended earlier but by another key; a logout only takes it out of the browser. See
 /// [`Login::passes`](super::Login::passes).
 #[must_use]
 pub fn pass(key: &[u8; KEY], name: &str, lasts: Duration) -> String {

@@ -71,7 +71,7 @@ Whoever writes down who came gives the door a function, and whoever checks the l
 ```rust
 let login = Login::open(&data.join("login"), None)?.passes(key);
 let door = door.telling(|event| match event.what {
-    What::In(name) => record(name, event.address, event.headers.get("user-agent")),
+    What::In { name, .. } => record(name, event.address, event.headers.get("user-agent")),
     // What was typed as a name may be somebody's PIN, so it is better not written down.
     _ => {}
 });
