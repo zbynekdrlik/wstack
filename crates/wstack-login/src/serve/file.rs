@@ -1,18 +1,55 @@
 //! A private file, replaced in one step.
 
+use std::fs::File;
 use std::io::{ErrorKind, Result, Write};
 use std::path::Path;
 
 use serde::de::DeserializeOwned;
 
-/// Whoever reads it sees the old one or the new one, never a half of it, not even after the
-/// computer was switched off. No other user can read it; on Windows the folder says who can.
+/// Whoever reads it sees the old one or the new one, never a half of it, and after the computer was
+/// switched off it is still the new one. No other user can read it; on Windows the folder says who
+/// can.
 pub fn replace(file: &Path, content: &[u8]) -> Result<()> {
     let folder = file.parent().unwrap_or(Path::new("."));
     let mut new = tempfile::NamedTempFile::new_in(folder)?;
     new.write_all(content)?;
+    give(new.path(), folder)?;
     new.as_file().sync_all()?;
     new.persist(file)?;
+    // The new name is in the folder, which is kept by itself.
+    #[cfg(unix)]
+    File::open(folder)?.sync_all()?;
+    Ok(())
+}
+
+/// Lets one program at a time change what is in `folder`, until what this gives is dropped.
+pub fn alone(folder: &Path) -> Result<File> {
+    let name = folder.join("lock");
+    let mut options = File::options();
+    let file = options
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&name)?;
+    give(&name, folder)?;
+    file.lock()?;
+    Ok(file)
+}
+
+/// A command line that is run as root makes files that the server could not read. So they belong to
+/// whom the folder belongs to.
+#[cfg(unix)]
+fn give(file: &Path, folder: &Path) -> Result<()> {
+    use std::os::unix::fs::{MetadataExt, chown};
+    let to = std::fs::metadata(folder)?;
+    // Only root can do it, and for everybody else the file is their own.
+    let _ = chown(file, Some(to.uid()), Some(to.gid()));
+    Ok(())
+}
+
+#[cfg(not(unix))]
+#[allow(clippy::unnecessary_wraps)]
+fn give(_: &Path, _: &Path) -> Result<()> {
     Ok(())
 }
 

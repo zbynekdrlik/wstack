@@ -54,13 +54,15 @@ test('each refusal is told, and guessing is followed by a wait', async ({ page }
   await expect(status).toHaveText('Nobody has this name.');
   await enter(page, 'ben', '1234');
   await expect(status).toHaveText('No PIN was set yet.');
-  for (let n = 0; n < 3; n++) {
+  for (let n = 0; n < 4; n++) {
+    // The fourth has to wait already, and after it the wait is long enough to be seen.
+    if (n === 3) await page.waitForTimeout(1000);
     await enter(page, 'anna', '0000');
     await expect(status).toHaveText('That is not the PIN.');
   }
   await enter(page, 'anna', '1234');
-  await expect(status).toHaveText('Too many tries. Wait 1 s.');
-  await page.waitForTimeout(1000);
+  await expect(status).toHaveText('Too many tries. Wait 2 s.');
+  await page.waitForTimeout(2000);
   await enter(page, 'anna', '1234');
   await expect(inside(page)).toHaveText('anna');
 });

@@ -121,6 +121,14 @@ async fn who_knows_a_pin_is_in_until_they_leave() {
     );
     assert_eq!(who(&web, &anna).await, "null");
 
+    // The page of somebody else cannot log anybody out.
+    let foreign = Request::post(LOGOUT)
+        .header(header::COOKIE, &engineer)
+        .header(header::HOST, "page.example.org")
+        .header(header::ORIGIN, "https://page.example.org:8443");
+    let refused = ask(&web, foreign, String::new()).await;
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+
     // Another PIN ends the logins of its name at once.
     assert_eq!(who(&web, &engineer).await, r#""engineer""#);
     pins.set("engineer", "9876").unwrap();
@@ -173,7 +181,7 @@ async fn a_socket_is_for_our_page_and_only_as_long_as_the_login() {
     let host = (header::HOST, "page.example.org");
     let asked = |origin| {
         let mine = (header::COOKIE, cookie.as_str());
-        door.socket(&headers(&[host.clone(), mine, (header::ORIGIN, origin)]))
+        door.who(&headers(&[host.clone(), mine, (header::ORIGIN, origin)]))
     };
     assert_eq!(asked("https://page.example.org").as_deref(), Ok("engineer"));
     for foreign in [
@@ -185,11 +193,8 @@ async fn a_socket_is_for_our_page_and_only_as_long_as_the_login() {
         assert_eq!(asked(foreign), Err(StatusCode::FORBIDDEN), "{foreign}");
     }
     let program = headers(&[host.clone(), (header::COOKIE, &cookie)]);
-    assert_eq!(door.socket(&program).as_deref(), Ok("engineer"));
-    assert_eq!(
-        door.socket(&headers(&[host])),
-        Err(StatusCode::UNAUTHORIZED)
-    );
+    assert_eq!(door.who(&program).as_deref(), Ok("engineer"));
+    assert_eq!(door.who(&headers(&[host])), Err(StatusCode::UNAUTHORIZED));
 
     let wait = Duration::from_millis(300);
     let over = door.over(&program);
@@ -199,6 +204,29 @@ async fn a_socket_is_for_our_page_and_only_as_long_as_the_login() {
     tokio::time::timeout(Duration::from_secs(5), over)
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn a_logout_that_cannot_be_written_is_told() {
+    let folder = tempfile::tempdir().unwrap();
+    let web = door(folder.path()).routes();
+    Pins::new(folder.path(), None)
+        .set("engineer", "9876")
+        .unwrap();
+    let cookie = cookie(&enter(&web, "", "9876").await);
+    let file = folder.path().join("logins.json");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir_all(file.join("inside")).unwrap();
+    let leave = async || {
+        let left = Request::post(LOGOUT).header(header::COOKIE, &cookie);
+        ask(&web, left, String::new()).await
+    };
+    let left = leave().await;
+    assert_eq!(left.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert!(!left.headers().contains_key(header::SET_COOKIE));
+    std::fs::remove_dir_all(&file).unwrap();
+    assert_eq!(leave().await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "{}");
 }
 
 #[tokio::test]

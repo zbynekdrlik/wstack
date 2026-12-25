@@ -201,6 +201,13 @@ mod tests {
         std::fs::remove_file(&file).unwrap();
         std::fs::create_dir(&file).unwrap();
         assert!(store.token().is_err());
+        // Something there that cannot even be opened: a link that leads to itself.
+        #[cfg(unix)]
+        {
+            std::fs::remove_dir(&file).unwrap();
+            std::os::unix::fs::symlink(&file, &file).unwrap();
+            assert!(store.token().is_err());
+        }
     }
 
     #[test]
