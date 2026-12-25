@@ -146,7 +146,7 @@ impl Pins {
         match self.look() {
             Ok(hashes) => {
                 let hashes = Arc::new(hashes);
-                let is_settled = mark.0.elapsed().is_ok_and(|age| age > SETTLED);
+                let is_settled = mark.0.elapsed().is_ok_and(|age| age >= SETTLED);
                 *lock(&self.read) = Some((is_settled.then_some(mark), Arc::clone(&hashes)));
                 Ok(hashes)
             }
