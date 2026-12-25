@@ -155,10 +155,13 @@ impl Desk {
         let (hears, icons) = channel();
         let bus = Builder::address(address.as_str())
             .serve_at("/StatusNotifierWatcher", Bar(hears))
-            // Whoever is asked while it still connects to the bus never answers.
-            .method_timeout(Duration::from_secs(1))
+            // The icon answers on the thread that draws, which may be busy for a while.
+            .method_timeout(LONG)
             .build();
         let bus = block_on(bus).unwrap();
+        // Whoever is asked while it still connects to the bus never answers.
+        let search = Builder::address(address.as_str()).method_timeout(Duration::from_secs(1));
+        let search = block_on(search.build()).unwrap();
 
         // They write down what they were started with.
         let program = |name: &str, does: &str| {
@@ -179,7 +182,7 @@ impl Desk {
         let tray = Process(tray.spawn().unwrap());
         // The bar comes when the icon is on the bus. The library (0.5.93) never tells a bar of its icon when it
         // hears of the bar a moment before it has the bus itself.
-        until("the icon is not on the bus", || is_there(&bus));
+        until("the icon is not on the bus", || is_there(&search));
         block_on(bus.request_name("org.kde.StatusNotifierWatcher")).unwrap();
         Self {
             bus,
