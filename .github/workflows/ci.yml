@@ -57,6 +57,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --locked -p wstack-https --target wasm32-unknown-unknown -- -D warnings
       - run: cargo clippy --locked -p wstack-https --features serve -- -D warnings
+      - run: cargo clippy --locked -p wstack-listen --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo clippy --locked -p wstack-listen --target wasm32-unknown-unknown --features play -- -D warnings
+      - run: cargo clippy --locked -p wstack-listen --features encode -- -D warnings
 
   test:
     strategy:
@@ -88,7 +91,32 @@ jobs:
       - uses: taiki-e/install-action@v2
         with: { tool: "cargo-nextest,cargo-llvm-cov" }
       - name: Lines covered, not under the floor
-        run: cargo llvm-cov nextest --locked --workspace --all-features --fail-under-lines "$(cat .github/coverage-floor)"
+        run: cargo llvm-cov nextest --locked --workspace --exclude listen-page --exclude serve-pages --all-features --fail-under-lines "$(cat .github/coverage-floor)"
+
+  # The parts that a person sees or hears, each on its small page in a real browser.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST }}
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with: { tool: "trunk@0.22.2" }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: trunk build --release
+        working-directory: pages/listen
+      - run: cargo build --locked -p serve-pages
+      - name: Playwright
+        working-directory: e2e
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          npx playwright test
 
   # Changes the code of the pull request in small ways; the tests have to notice each of them.
   mutants:
@@ -118,7 +146,7 @@ jobs:
 
   all-pass:
     if: always()
-    needs: [fmt, version, halves, test, coverage, mutants]
+    needs: [fmt, version, halves, test, coverage, e2e, mutants]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -5,4 +5,8 @@ all_features = true
 exclude_globs = [
   # The seal of Windows: tested there, but this gate runs on Linux.
   "crates/wstack-https/src/serve/sealed/dpapi.rs",
+  # The browser: Playwright checks it (e2e/).
+  "crates/wstack-listen/src/play.rs",
+  # Only for those tests.
+  "pages/**",
 ]
