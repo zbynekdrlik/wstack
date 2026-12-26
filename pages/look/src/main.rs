@@ -10,6 +10,8 @@ const DB: Scale = Scale::even(-60.0, 12.0);
 const GAIN: Setting = Setting::new(DB, Unit::Db);
 const TONE: Setting = Setting::new(Scale::octaves(20.0, 20_000.0), Unit::Hz);
 const DELAY: Setting = Setting::new(Scale::even(0.0, 50.0), Unit::Ms).within(0.0, 200.0);
+/// Its way begins above the lowest value.
+const INPUT: Setting = Setting::new(Scale::even(-20.0, 40.0), Unit::Db).within(-60.0, 40.0);
 const LATE: Setting = Setting::new(Scale::even(-1_000.0, 5_000.0), Unit::Ms).decimals(1);
 const POINT: Setting = Setting::new(Scale::even(-40.0, 0.0), Unit::Lufs);
 /// How long the server of the second fader takes.
@@ -20,6 +22,7 @@ fn Page() -> impl IntoView {
     let voice = RwSignal::new(-20.0);
     let tone = RwSignal::new(440.0);
     let delay = RwSignal::new(12.0);
+    let input = RwSignal::new(-35.0);
     let late = RwSignal::new(-1_000.0);
     let point = RwSignal::new(-23.0);
     let level = RwSignal::new(-60.0);
@@ -55,6 +58,7 @@ fn Page() -> impl IntoView {
                     value=Signal::derive(move || music.shown())
                     set=move |new| music.set(new)
                 />
+                <Fader label="Input" setting=INPUT value=input set=move |new| input.set(new) />
             </div>
             <section>
                 <p>"Voice " <b aria-label="Voice now">{move || GAIN.words(voice.get())}</b></p>

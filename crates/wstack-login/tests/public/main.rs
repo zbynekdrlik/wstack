@@ -61,6 +61,8 @@ async fn who(web: &Router, cookie: &str) -> String {
 
 #[tokio::test]
 async fn who_knows_a_pin_is_in_until_they_leave() {
+    // Four digits turn up by chance in the hashes that are kept, once in some hundred runs.
+    const LONG: &str = "987654321098";
     let folder = tempfile::tempdir().unwrap();
     let web = door(folder.path()).routes();
     assert_eq!(
@@ -71,7 +73,7 @@ async fn who_knows_a_pin_is_in_until_they_leave() {
     // Another program, such as a command line, sets them, and they count at once.
     let pins = Pins::new(folder.path(), None);
     pins.set("anna", "1234").unwrap();
-    pins.set("engineer", "9876").unwrap();
+    pins.set("engineer", LONG).unwrap();
     assert_eq!(
         enter(&web, "eve", "1234").await.status(),
         StatusCode::NOT_FOUND
@@ -100,12 +102,12 @@ async fn who_knows_a_pin_is_in_until_they_leave() {
     assert_eq!(who(&web, &format!("x{anna}")).await, "null");
     assert_eq!(who(&web, "example=").await, "null");
 
-    let engineer = cookie(&enter(&web, "ben", "9876").await);
+    let engineer = cookie(&enter(&web, "ben", LONG).await);
     assert_ne!(engineer, anna);
     assert_eq!(who(&web, &engineer).await, r#""engineer""#);
     for file in ["pins.json", "logins.json"] {
         let kept = std::fs::read_to_string(folder.path().join(file)).unwrap();
-        assert!(!kept.contains(&anna["example=".len()..]) && !kept.contains("9876"));
+        assert!(!kept.contains(&anna["example=".len()..]) && !kept.contains(LONG));
     }
 
     // A new server knows them.
@@ -135,7 +137,7 @@ async fn who_knows_a_pin_is_in_until_they_leave() {
 
     // Another PIN ends the logins of its name at once.
     assert_eq!(who(&web, &engineer).await, r#""engineer""#);
-    pins.set("engineer", "9876").unwrap();
+    pins.set("engineer", LONG).unwrap();
     assert_eq!(who(&web, &engineer).await, "null");
 }
 

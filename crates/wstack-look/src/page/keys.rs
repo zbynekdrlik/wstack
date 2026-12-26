@@ -17,15 +17,19 @@ pub fn Stepper(
     set: impl Fn(f64) + Copy + 'static,
     /// One press.
     by: f64,
+    /// What the keys are called for whoever hears the page, to whom "-" and "+" are often nothing.
+    #[prop(default = "less".into(), into)]
+    less: String,
+    #[prop(default = "more".into(), into)] more: String,
 ) -> impl IntoView {
     let go = move |by: f64| set(setting.along(value.get_untracked(), by));
     view! {
         <div class="ws-stepper">
-            <button type="button" class="ws-key" aria-label=format!("{label} -") on:click=move |_| go(-by)>
+            <button type="button" class="ws-key" aria-label=format!("{label}: {less}") on:click=move |_| go(-by)>
                 "-"
             </button>
             <Typed label=label.clone() setting value set />
-            <button type="button" class="ws-key" aria-label=format!("{label} +") on:click=move |_| go(by)>
+            <button type="button" class="ws-key" aria-label=format!("{label}: {more}") on:click=move |_| go(by)>
                 "+"
             </button>
         </div>

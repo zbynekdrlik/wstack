@@ -518,6 +518,27 @@ fn the_release_sends_what_no_frame_sent() {
 }
 
 #[test]
+fn a_move_against_the_end_of_the_way_sends_nothing() {
+    // The value may lie further out than the way goes, and the end of the way is not it.
+    for (end, against) in [(0.0, 60.0), (1.0, -60.0)] {
+        for shaped in [true, false] {
+            let mut f = Finger::new(Scale::even(-20.0, 40.0), shaped, None);
+            assert!(f.down(1, true, 100.0, 200.0, 0.0, end));
+            for (n, now) in [(1.0, 10.0), (2.0, 20.0), (3.0, 30.0)] {
+                assert!(f.moved(1, 100.0 + n * against, now));
+                assert_eq!(f.frame(now, Some(end)).send, None);
+            }
+            assert_eq!(f.up(1, 40.0), None);
+            // From there it goes the other way.
+            assert!(f.down(1, true, 100.0, 200.0, 5_000.0, end));
+            f.moved(1, 100.0, 5_010.0);
+            f.moved(1, 100.0 - against, 5_020.0);
+            assert_close(f.up(1, 5_030.0).unwrap(), (end - 0.3).abs());
+        }
+    }
+}
+
+#[test]
 fn a_second_pointer_does_not_move_a_held_fader() {
     let mut f = touched(0.5);
     assert!(!f.down(2, false, 100.0, TRAVEL, 5.0, 0.5));

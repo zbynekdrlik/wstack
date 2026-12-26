@@ -60,6 +60,19 @@ test('a small move is a fine one', async ({ page }) => {
   expect(now).toBeLessThanOrEqual(-19.7);
 });
 
+test('a value under the way of its fader is not made louder by a drag down', async ({ page }) => {
+  const input = fader(page, 'Input');
+  const at = await middle(cap(input));
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x, at.y + 5);
+  await page.mouse.move(at.x + 5, at.y + 60, { steps: 5 });
+  await expect(input).toHaveClass(/ws-held/);
+  await page.mouse.up();
+  await expect(input).not.toHaveClass(/ws-held/);
+  await expect(input).toHaveAttribute('aria-valuetext', '-35.0 dB');
+});
+
 test('arrow keys set it, also right after a touch', async ({ page }) => {
   const voice = fader(page, 'Voice');
   await voice.click();
@@ -149,10 +162,10 @@ test('a setting is slid, stepped and typed', async ({ page }) => {
 
 test('a stepper goes by its step and can be typed past it', async ({ page }) => {
   const delay = page.getByRole('textbox', { name: 'Delay' });
-  await page.getByRole('button', { name: 'Delay +' }).click();
+  await page.getByRole('button', { name: 'Delay: more' }).click();
   await expect(delay).toHaveValue('12.5 ms');
-  await page.getByRole('button', { name: 'Delay -' }).click();
-  await page.getByRole('button', { name: 'Delay -' }).click();
+  await page.getByRole('button', { name: 'Delay: less' }).click();
+  await page.getByRole('button', { name: 'Delay: less' }).click();
   await expect(delay).toHaveValue('11.5 ms');
   await delay.fill('500');
   await delay.blur();
@@ -170,7 +183,7 @@ test('a delay keeps its tenths and a loudness its unit, and both are seen whole'
   await late.fill('135.5');
   await late.press('Enter');
   await expect(late).toHaveValue('135.5 ms');
-  await page.getByRole('button', { name: 'Late +' }).click();
+  await page.getByRole('button', { name: 'Late: more' }).click();
   await expect(late).toHaveValue('135.6 ms');
   await point.fill('\u221218,5');
   await point.press('Enter');
