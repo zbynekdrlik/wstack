@@ -361,6 +361,22 @@ mod tests {
         }
     }
 
+    /// While a menu is open on Windows nobody takes them.
+    #[test]
+    fn of_several_answers_only_the_newest_counts() {
+        let (tell, news) = channel();
+        for over in ["well", "late", "gone"] {
+            tell.send(shown(over)).unwrap();
+        }
+        assert_eq!(answer(&news).unwrap(), Some(shown("gone")));
+        assert_eq!(answer(&news).unwrap(), None);
+        tell.send(shown("well")).unwrap();
+        tell.send(shown("late")).unwrap();
+        drop(tell);
+        assert_eq!(answer(&news).unwrap(), Some(shown("late")));
+        assert!(answer(&news).is_err());
+    }
+
     #[test]
     fn an_application_that_is_not_asked_any_more_is_an_error() {
         let (tell, news) = channel();
