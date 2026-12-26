@@ -518,8 +518,11 @@ impl Finger {
             // Only as far as the fader could have gone.
             self.slip = (self.pos + delta).clamp(0.0, 1.0) - self.pos;
         } else {
-            self.pos = self.shaper.move_by(delta);
-            self.unsent = true;
+            let pos = self.shaper.move_by(delta);
+            // Against the end of the way nothing moves. The value may lie further out, and sending
+            // the end would set it to there.
+            self.unsent |= pos != self.pos;
+            self.pos = pos;
         }
         self.taps.moved(self.tap_pos(), now);
         true

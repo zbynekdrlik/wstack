@@ -2,6 +2,11 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.6.1
+
+- `wstack-look`: a drag against the end of a fader's way sends nothing. Until now a value that lies further out was set to that end: one at -35 dB on a fader from -20 dB got 15 dB louder by a drag down.
+- `wstack-look`: the keys of a `Stepper` are called "Delay: less" and "Delay: more" and no longer "Delay -" and "Delay +", which many readers of a page read alike. A test that finds them by name has to change; a page in another language gives its own `less` and `more`.
+
 ## 0.6.0
 
 - `wstack-look`: `Setting::decimals` keeps so many decimals of every value, such as a delay of 135.5 ms, where the unit alone rounds to whole ones from 100 on. `Unit::Lufs` is new. A typed minus may be the real one, U+2212. `Setting::along` is one press of a `Stepper`, whose field is 12 px wider.
