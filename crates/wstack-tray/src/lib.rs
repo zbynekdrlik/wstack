@@ -117,7 +117,6 @@ enum Line {
 pub struct Tray {
     name: String,
     /// Only a bar of Linux shows it.
-    #[cfg_attr(windows, expect(dead_code, reason = "Windows has no place for it"))]
     title: Option<String>,
     first: Shown,
     lines: Vec<Line>,
@@ -127,7 +126,8 @@ pub struct Tray {
 impl fmt::Debug for Tray {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut shown = f.debug_struct("Tray");
-        shown.field("name", &self.name).finish_non_exhaustive()
+        shown.field("name", &self.name).field("title", &self.title);
+        shown.finish_non_exhaustive()
     }
 }
 
@@ -210,7 +210,10 @@ mod tests {
     fn a_tray_says_which_one_it_is() {
         let line = "x".into();
         let picture = Picture::draw(1, |_, _| None);
-        let tray = Tray::new("example-tray", Shown { picture, line });
-        assert_eq!(format!("{tray:?}"), r#"Tray { name: "example-tray", .. }"#);
+        let tray = Tray::new("example-tray", Shown { picture, line }).title("Example");
+        assert_eq!(
+            format!("{tray:?}"),
+            r#"Tray { name: "example-tray", title: Some("Example"), .. }"#
+        );
     }
 }

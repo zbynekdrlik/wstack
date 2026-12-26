@@ -139,11 +139,11 @@ impl Store {
 
     /// One that stays is too old by the time when the next certificate is due.
     pub(crate) fn forget_order(&self) {
-        match std::fs::remove_file(self.folder.join(ORDER)) {
-            Err(e) if e.kind() != ErrorKind::NotFound => {
-                tracing::warn!(why = self.told(ORDER, &e), "an order that is done stays");
-            }
-            _ => {}
+        if let Err(e) = std::fs::remove_file(self.folder.join(ORDER)) {
+            tracing::debug!(
+                why = self.told(ORDER, &e),
+                "no order was there, or it stays"
+            );
         }
     }
 

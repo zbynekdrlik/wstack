@@ -279,6 +279,16 @@ mod tests {
         Beat::Ping(number.to_be_bytes().into())
     }
 
+    /// Until this ping is sent.
+    async fn next(line: &mut Line, number: u64) {
+        for _ in 0..4 {
+            if line.beat().await == ping(number) {
+                return;
+            }
+        }
+        panic!("the ping {number} does not come");
+    }
+
     #[tokio::test(start_paused = true)]
     async fn every_second_a_ping_and_a_word() {
         let mut line = Line::new();
@@ -405,7 +415,7 @@ mod tests {
         let ms = Duration::from_millis;
         // The third is too far from the one before it.
         for (number, took, way) in [(1, 100, 100), (2, 600, 600), (3, 1_101, 600)] {
-            while line.beat().await != ping(number) {}
+            next(&mut line, number).await;
             advance(ms(took)).await;
             line.pong(&number.to_be_bytes());
             assert_eq!(line.way, ms(way));
@@ -420,7 +430,6 @@ mod tests {
         assert!(line.takes());
         advance(Duration::from_millis(1)).await;
         assert!(!line.takes());
-        let next = async |line: &mut Line, number| while line.beat().await != ping(number) {};
         // Packets went out just before this one.
         next(&mut line, 2).await;
         line.pong(&1u64.to_be_bytes());
