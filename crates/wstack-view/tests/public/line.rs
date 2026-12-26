@@ -111,8 +111,10 @@ async fn watch(addr: SocketAddr, settled: Duration, length: Duration) -> Vec<Cam
         let Frame::Binary(bytes) = frame.expect("in time").expect("open").unwrap() else {
             panic!("only binary messages");
         };
-        let Message::Picture(head, stream) = Message::decode(&bytes).unwrap() else {
-            continue;
+        let (head, stream) = match Message::decode(&bytes).unwrap() {
+            Message::Picture(head, stream) => (head, stream),
+            Message::Status(State::Starting | State::Live, _) => continue,
+            other => panic!("it has a picture and is told {other:?}"),
         };
         let late = Duration::from_nanos((unix_ns() - head.encoded_ns).max(0) as u64);
         page.send(seen(head.number)).await.unwrap();
@@ -167,4 +169,30 @@ async fn a_line_that_is_too_narrow_gets_a_smaller_stream_in_time() {
     assert!(hall.len() >= 29 * 8, "{} in 8 s", hall.len());
     assert!(hall.iter().all(|c| c.size == WHOLE && c.fits));
     assert!(p95(&hall) < Duration::from_millis(100));
+}
+
+/// The driver gives only so many encoders to all programs of the machine together.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_narrow_line_keeps_the_whole_stream_when_the_small_one_is_refused() {
+    let place = Place::new();
+    program(&place.socket);
+    let small = Server::bind(&small_socket(&place.socket), None).unwrap();
+    let (tell, tried) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        loop {
+            let client = small.accept().unwrap();
+            client.send(&Message::Status(State::Refused, "no more encoders"));
+            let _ = tell.send(());
+            while !client.gone() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+    });
+    let url = super::serve(place.view(), super::never()).await;
+    let server: SocketAddr = url.split('/').nth(2).unwrap().parse().unwrap();
+    let narrow = line(server, 20e6 / 8.0).await;
+    let came = watch(narrow, Duration::from_secs(8), Duration::from_secs(5)).await;
+    assert_eq!(tried.try_iter().count(), 1, "the small one was tried once");
+    assert!(came.len() >= 5 * 3, "{} in 5 s", came.len());
+    assert!(came.iter().all(|c| c.size == WHOLE && c.fits));
 }

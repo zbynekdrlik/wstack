@@ -300,6 +300,67 @@ async fn a_killed_encoder_leaves_nothing_that_stops_the_next() {
     place.watch().await.pictures(5).await;
 }
 
+/// What systemd hears from the program, and when.
+struct Systemd(tokio::net::UnixDatagram);
+
+impl Systemd {
+    async fn word(&self) -> (String, Instant) {
+        let mut word = [0; 100];
+        let length = tokio::time::timeout(LIMIT, self.0.recv(&mut word)).await;
+        let length = length.expect("a word in time").expect("receive");
+        let word = String::from_utf8_lossy(&word[..length]);
+        (word.trim().to_owned(), Instant::now())
+    }
+
+    /// The longest time between two signs of life.
+    async fn longest_pause(&self, length: Duration) -> Duration {
+        let start = self.word().await.1;
+        let (mut last, mut longest) = (start, Duration::ZERO);
+        while last - start < length {
+            let (word, at) = self.word().await;
+            assert_eq!(word, "WATCHDOG=1");
+            longest = longest.max(at - last);
+            last = at;
+        }
+        longest
+    }
+}
+
+/// A web server that takes nothing stands in for the driver: it stops the same thread, for two
+/// seconds.
+#[tokio::test]
+async fn systemd_hears_that_it_works_and_nothing_while_it_is_stuck() {
+    let place = Place::new();
+    let _drawing = place.drawing(1280, 720);
+    let at = place.0.path().join("systemd");
+    let systemd = Systemd(tokio::net::UnixDatagram::bind(&at).expect("systemd's socket"));
+    let serving = program(&["serve", place.base()])
+        .env("NOTIFY_SOCKET", &at)
+        .env("WATCHDOG_USEC", "2000000")
+        .spawn();
+    let _serving = Program(serving.expect("start the encoder"));
+    assert_eq!(systemd.word().await.0, "READY=1");
+    assert!(place.socket().exists());
+    assert!(wstack_view::small_socket(&place.socket()).exists());
+
+    let alive = Duration::from_millis(900);
+    let idle = systemd.longest_pause(Duration::from_secs(4)).await;
+    assert!(idle < alive, "{idle:?} while nobody watches");
+    let mut watching = place.watch().await;
+    let (_, works) = tokio::join!(
+        watching.pictures(120),
+        systemd.longest_pause(Duration::from_secs(4))
+    );
+    assert!(works < alive, "{works:?} while it works");
+    let stuck = systemd.longest_pause(Duration::from_secs(4)).await;
+    assert!(
+        stuck > Duration::from_millis(1100),
+        "{stuck:?} while it is stuck"
+    );
+    let again = systemd.longest_pause(Duration::from_secs(2)).await;
+    assert!(again < alive, "{again:?} after it");
+}
+
 #[test]
 fn without_a_usable_card_it_ends_and_says_so() {
     let place = Place::new();
