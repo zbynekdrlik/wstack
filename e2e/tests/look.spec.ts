@@ -159,6 +159,24 @@ test('a stepper goes by its step and can be typed past it', async ({ page }) => 
   await expect(delay).toHaveValue('200 ms');
 });
 
+test('a delay keeps its tenths and a loudness its unit, and both are seen whole', async ({ page }) => {
+  const late = page.getByRole('textbox', { name: 'Late' });
+  const point = page.getByRole('textbox', { name: 'Point' });
+  await expect(late).toHaveValue('-1000.0 ms');
+  await expect(point).toHaveValue('-23.0 LUFS');
+  for (const field of [late, point]) {
+    expect(await field.evaluate((it: HTMLInputElement) => it.scrollWidth - it.clientWidth)).toBe(0);
+  }
+  await late.fill('135.5');
+  await late.press('Enter');
+  await expect(late).toHaveValue('135.5 ms');
+  await page.getByRole('button', { name: 'Late +' }).click();
+  await expect(late).toHaveValue('135.6 ms');
+  await point.fill('\u221218,5');
+  await point.press('Enter');
+  await expect(point).toHaveValue('-18.5 LUFS');
+});
+
 test('a careful key wants a second press, for a while', async ({ page }) => {
   await page.clock.install();
   const key = page.locator('.ws-careful');

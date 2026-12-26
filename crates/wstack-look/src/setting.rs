@@ -7,6 +7,8 @@ use crate::Scale;
 pub enum Unit {
     /// "-4.5 dB"
     Db,
+    /// "-23.0 LUFS"
+    Lufs,
     /// "12.5 ms"
     Ms,
     /// "440 Hz", "1.25 kHz"
@@ -15,6 +17,13 @@ pub enum Unit {
     Ratio,
     /// "0.71"
     Bare,
+}
+
+impl Unit {
+    /// Whether it counts how loud something is, where a tenth is a step.
+    pub(crate) const fn is_loudness(self) -> bool {
+        matches!(self, Self::Db | Self::Lufs)
+    }
 }
 
 /// From this ratio on it is a wall.
@@ -27,6 +36,7 @@ pub struct Setting {
     pub scale: Scale,
     pub unit: Unit,
     limits: (f64, f64),
+    decimals: Option<u8>,
 }
 
 impl Setting {
@@ -37,6 +47,7 @@ impl Setting {
             scale,
             unit,
             limits,
+            decimals: None,
         }
     }
 
@@ -44,6 +55,14 @@ impl Setting {
     #[must_use]
     pub const fn within(mut self, from: f64, to: f64) -> Self {
         self.limits = (from, to);
+        self
+    }
+
+    /// Every value is rounded to so many decimals, however large it is, and its words have them all.
+    /// A frequency is in Hz then, also from 1000 on.
+    #[must_use]
+    pub const fn decimals(mut self, decimals: u8) -> Self {
+        self.decimals = Some(decimals);
         self
     }
 
@@ -77,18 +96,31 @@ impl Setting {
             }
         }
         let grid = self.grid(value);
-        let by = match self.unit {
-            Unit::Db => grid,
-            _ => (value.abs() / 30.0).max(grid),
+        let by = if self.unit.is_loudness() {
+            grid.max(0.1)
+        } else {
+            (value.abs() / 30.0).max(grid)
         };
         self.fit(if up { value + by } else { value - by })
+    }
+
+    /// The value one step of `by` further, on the grid of such steps.
+    #[must_use]
+    pub fn along(&self, value: f64, by: f64) -> f64 {
+        let next = step(value, by, self.limits);
+        match self.decimals {
+            Some(_) => self.fit(next),
+            None => next,
+        }
     }
 
     /// What somebody typed, with or without its unit. "inf" is a wall, and "-inf" is
     /// where a way without an end begins.
     #[must_use]
     pub fn read(&self, text: &str) -> Option<f64> {
-        let text = text.trim().to_lowercase().replace(',', ".");
+        // A page writes the real minus sign, and people copy it.
+        let text = text.trim().to_lowercase();
+        let text = text.replace(',', ".").replace('\u{2212}', "-");
         if self.unit == Unit::Ratio && text.starts_with("inf") {
             return Some(self.fit(f64::INFINITY));
         }
@@ -105,8 +137,11 @@ impl Setting {
 
     /// What can be told apart around `value`.
     fn grid(&self, value: f64) -> f64 {
+        if let Some(decimals) = self.decimals {
+            return 0.1_f64.powi(decimals.into());
+        }
         match self.unit {
-            Unit::Db => 0.1,
+            Unit::Db | Unit::Lufs => 0.1,
             _ if value.abs() < 10.0 => 0.01,
             _ if value.abs() < 100.0 => 0.1,
             _ => 1.0,
@@ -130,8 +165,20 @@ impl Setting {
     pub fn words(&self, value: f64) -> String {
         // No "-0.0".
         let value = value + 0.0;
+        if let Some(decimals) = self.decimals {
+            let number = format!("{value:.*}", decimals.into());
+            return match self.unit {
+                Unit::Db => format!("{number} dB"),
+                Unit::Lufs => format!("{number} LUFS"),
+                Unit::Ms => format!("{number} ms"),
+                Unit::Hz => format!("{number} Hz"),
+                Unit::Ratio => format!("{number} : 1"),
+                Unit::Bare => number,
+            };
+        }
         match self.unit {
             Unit::Db => format!("{value:.1} dB"),
+            Unit::Lufs => format!("{value:.1} LUFS"),
             Unit::Ratio => format!("{value:.1} : 1"),
             Unit::Hz if value >= 1_000.0 => format!("{:.2} kHz", value / 1_000.0),
             Unit::Hz => format!("{value:.0} Hz"),
@@ -258,6 +305,49 @@ mod tests {
             assert_eq!(setting.words(value), words);
         }
         assert_eq!(TIME.limits(), (0.01, 1_000.0));
+    }
+
+    #[test]
+    fn every_value_has_the_decimals_that_were_asked_for() {
+        const LATE: Setting = Setting::new(Scale::even(-1_000.0, 5_000.0), Unit::Ms).decimals(1);
+        assert_eq!(
+            [LATE.read("135.5"), LATE.read("\u{2212}23,54 ms")],
+            [Some(135.5), Some(-23.5)]
+        );
+        assert_eq!(LATE.at(0.200_01), 200.1);
+        assert_eq!([LATE.step(0.0, true), LATE.step(300.0, true)], [0.1, 310.0]);
+        assert_eq!(
+            [LATE.along(135.5, 0.1), LATE.along(135.5, -0.1)],
+            [135.6, 135.4]
+        );
+        assert_eq!(LATE.along(5_000.0, 0.1), 5_000.0);
+        // As it was without them: the steps are the caller's own.
+        assert_eq!(TIME.along(200.0, 0.5), 200.5);
+        for (unit, decimals, words) in [
+            (Unit::Ms, 1, "1250.0 ms"),
+            (Unit::Hz, 0, "1250 Hz"),
+            (Unit::Db, 2, "1250.00 dB"),
+            (Unit::Lufs, 0, "1250 LUFS"),
+            (Unit::Ratio, 0, "1250 : 1"),
+            (Unit::Bare, 3, "1250.000"),
+        ] {
+            let setting = Setting::new(Scale::even(0.0, 5_000.0), unit).decimals(decimals);
+            assert_eq!(setting.words(1_250.0), words);
+        }
+        // Finer to type, and the keys go by a tenth all the same.
+        assert_eq!([GAIN.decimals(2).step(-3.0, true)], [-2.9]);
+        assert_eq!(GAIN.decimals(2).read("-3.25"), Some(-3.25));
+    }
+
+    #[test]
+    fn a_loudness_goes_by_tenths() {
+        let point = Setting::new(Scale::even(-40.0, 0.0), Unit::Lufs);
+        assert_eq!(point.read("\u{2212}23,54 LUFS"), Some(-23.5));
+        assert_eq!(
+            [point.step(-23.0, true), point.step(-23.0, false)],
+            [-22.9, -23.1]
+        );
+        assert_eq!(point.words(-23.0), "-23.0 LUFS");
     }
 
     #[test]

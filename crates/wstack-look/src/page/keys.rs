@@ -3,7 +3,7 @@ use std::time::Duration;
 use leptos::prelude::*;
 
 use super::turn::Typed;
-use crate::{Setting, step};
+use crate::Setting;
 
 /// How long a careful key waits for the second press.
 const SURE: Duration = Duration::from_secs(5);
@@ -18,7 +18,7 @@ pub fn Stepper(
     /// One press.
     by: f64,
 ) -> impl IntoView {
-    let go = move |by: f64| set(step(value.get_untracked(), by, setting.limits()));
+    let go = move |by: f64| set(setting.along(value.get_untracked(), by));
     view! {
         <div class="ws-stepper">
             <button type="button" class="ws-key" aria-label=format!("{label} -") on:click=move |_| go(-by)>

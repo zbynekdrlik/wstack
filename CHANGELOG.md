@@ -2,8 +2,10 @@
 
 What an application has to do is said with each breaking change.
 
-## 0.5.1
+## 0.6.0
 
+- `wstack-look`: `Setting::decimals` keeps so many decimals of every value, such as a delay of 135.5 ms, where the unit alone rounds to whole ones from 100 on. `Unit::Lufs` is new. A typed minus may be the real one, U+2212. `Setting::along` is one press of a `Stepper`, whose field is 12 px wider.
+- Breaking, `wstack-look`: whoever matches on every `Unit` has one more.
 - `wstack-login`: an error about `pins.json` or `logins.json` says where it is and no longer what stands there, which could be a PIN. A logout takes the cookie out of the browser also when it cannot be written; it still answers 500 then. Nothing to do for an application.
 
 ## 0.5.0
