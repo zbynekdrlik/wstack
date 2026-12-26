@@ -410,6 +410,17 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn an_answer_from_before_the_packets_does_not_say_that_they_are_there() {
+        let mut line = Line::new();
+        assert_eq!(line.beat().await, ping(1));
+        assert!(line.takes(), "right after it");
+        advance(FAR + LATE + Duration::from_millis(1)).await;
+        assert!(!line.takes());
+        line.pong(&1u64.to_be_bytes());
+        assert!(!line.takes());
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn how_far_a_page_is_shows_when_two_pings_agree() {
         let mut line = Line::new();
         let ms = Duration::from_millis;
