@@ -96,8 +96,11 @@ impl View {
         let steps: Arc<[u32]> = rates.steps().into();
         let whole = Hub::new(socket.into(), steps.len());
         let small = Hub::new(small_socket(socket), steps.len());
-        let link = |hub: &Arc<Hub>| tokio::spawn(link(hub.clone(), steps.clone(), on.clone()));
-        let links = vec![link(&whole), link(&small)];
+        let link = |hub: &Arc<Hub>, first: Option<&Arc<Hub>>| {
+            let link = link(hub.clone(), first.cloned(), steps.clone(), on.clone());
+            tokio::spawn(link)
+        };
+        let links = vec![link(&whole, None), link(&small, Some(&whole))];
         Self {
             streams: Arc::new(Streams {
                 whole,
@@ -205,6 +208,15 @@ impl Hub {
         (pictures, status)
     }
 
+    /// Until it is refused, or is no more. The card may have one encoder too few then, and this
+    /// stream is the one that everybody is to have. It is never so while nobody watches: `link`
+    /// begins anew then.
+    async fn becomes_short(&self, short: bool) {
+        let mut status = self.status.subscribe();
+        // The sender is here.
+        let _ = status.wait_for(|status| is_refused(status) == short).await;
+    }
+
     fn say(&self, state: State, detail: &str) {
         let message = Bytes::from(Message::Status(state, detail).encode());
         self.status.send_if_modified(|last| {
@@ -218,9 +230,19 @@ impl Hub {
     }
 }
 
+fn is_refused(status: &[u8]) -> bool {
+    let status = Message::decode(status);
+    matches!(status, Ok(Message::Status(State::Refused, _)))
+}
+
 /// Keeps the connection to the program while somebody watches and it is on, and lets go of it at
-/// once when that ends.
-async fn link(hub: Arc<Hub>, steps: Arc<[u32]>, mut on: watch::Receiver<bool>) {
+/// once when that ends. The hub that goes `first` has the encoder when there is only one.
+async fn link(
+    hub: Arc<Hub>,
+    first: Option<Arc<Hub>>,
+    steps: Arc<[u32]>,
+    mut on: watch::Receiver<bool>,
+) {
     let mut at = hub.at.subscribe();
     let somebody = |at: &Vec<usize>| at.iter().any(|viewers| *viewers > 0);
     loop {
@@ -240,7 +262,27 @@ async fn link(hub: Arc<Hub>, steps: Arc<[u32]>, mut on: watch::Receiver<bool>) {
             }
             continue;
         }
+        if let Some(first) = first
+            .as_ref()
+            .filter(|first| is_refused(&first.status.borrow()))
+        {
+            // Its pages go to the other one with that, unless it is over in a moment.
+            hub.say(State::Refused, "the whole stream goes first");
+            tokio::select! {
+                () = first.becomes_short(false) => {}
+                _ = at.wait_for(|at| !somebody(at)) => {}
+                () = changes(&mut on, false) => {}
+            }
+            continue;
+        }
+        let short = async {
+            match &first {
+                Some(first) => first.becomes_short(true).await,
+                None => std::future::pending().await,
+            }
+        };
         tokio::select! {
+            () = short => continue,
             (state, why) = take(&hub, &steps) => hub.say(state, &why),
             _ = at.wait_for(|at| !somebody(at)) => continue,
             () = changes(&mut on, false) => continue,

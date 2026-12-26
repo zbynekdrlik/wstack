@@ -2,10 +2,13 @@ use std::time::Duration;
 
 use leptos::ev::{KeyboardEvent, keydown};
 use leptos::prelude::*;
+use leptos::tachys::html::attribute::any_attribute::IntoAnyAttribute;
+use leptos::tachys::html::attribute::custom::custom_attribute;
 use leptos::task::spawn_local;
 use wasm_bindgen::JsCast;
 
 use super::now;
+use super::sheet::Worn;
 use crate::{Key, Pad};
 
 /// As on a telephone, with what a reader calls those that are no digit.
@@ -24,6 +27,10 @@ const KEYS: [(&str, Key, Option<&str>); 12] = [
     ("⌫", Key::Back, Some("Back")),
 ];
 
+/// Gives a key of [`PinPage`] an attribute: its name and its value. Where what is pressed is written
+/// down, all digits get the same one, or the PIN is written down too.
+pub type Mark = fn(Key) -> (&'static str, String);
+
 /// How many dots there are at least when nobody knows how long the PIN is: none of ours is shorter.
 const DOTS: usize = 4;
 
@@ -33,6 +40,9 @@ const DOTS: usize = 4;
 /// `enter` tries the PIN. It answers with nothing when somebody is in, and the application shows
 /// its own page then; or with what to say, and for how many seconds the keys rest. With
 /// `wstack-login` that is `page::enter(None, &pin).await.refused()`.
+///
+/// It brings our look and takes it away again when it goes, letters and all. Only what
+/// [`look`](super::look) put on stays.
 #[component]
 pub fn PinPage<F>(
     /// The application.
@@ -46,10 +56,16 @@ pub fn PinPage<F>(
     #[prop(optional)]
     digits: Option<usize>,
     enter: impl Fn(String) -> F + 'static,
+    /// An attribute for each key on the screen, its name and its value, such as one by which the
+    /// application counts what is used.
+    #[prop(optional)]
+    mark: Option<Mark>,
 ) -> impl IntoView
 where
     F: Future<Output = Option<(String, u64)>> + 'static,
 {
+    let worn = Worn::new();
+    on_cleanup(move || drop(worn));
     let pad = RwSignal::new(Pad::new(digits));
     let rests = RwSignal::new(false);
     let said = RwSignal::new(String::new());
@@ -110,8 +126,14 @@ where
             .collect_view()
     };
     let key = move |words: &'static str, key: Key, called: Option<&'static str>| {
+        let mark = mark.map(|mark| mark(key));
+        let mark: Vec<_> = mark
+            .map(|(name, value)| custom_attribute(name, value).into_any_attr())
+            .into_iter()
+            .collect();
         view! {
             <button
+                {..mark}
                 type="button"
                 class="ws-key"
                 aria-label=called

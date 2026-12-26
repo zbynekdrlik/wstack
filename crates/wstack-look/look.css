@@ -1,23 +1,4 @@
-/* The look of our pages. What an application may want otherwise is in the layer, which gives way
-   to every rule of its own; one with layers names `ws` first. */
-@layer ws {
-  :root {
-    color-scheme: dark;
-    --bg: #07070c; --page: #0b0b12; --bar: #11111b; --section: #151522; --panel: #1a1a28; --hi: #20203a;
-    --track: #0a0a14; --line: #2a2a44; --text: #eaeaf0; --soft: #c3c3d6; --muted: #9a9ab4; --faint: #7d7d9c;
-    --accent: #4ecdc4; --mute: #e63946; --green: #36d67a; --yellow: #f5d547; --red: #ff6b78;
-    --display: "Barlow Condensed", "Arial Narrow", sans-serif;
-    --ui: Barlow, system-ui, sans-serif;
-    --mono: "JetBrains Mono", Menlo, Consolas, monospace;
-  }
-  *, ::before, ::after { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 600 16px/1.45 var(--ui); }
-  button, input { font: inherit; color: inherit; }
-  button { cursor: pointer; }
-  button:disabled { cursor: default; opacity: .45; }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-}
-
+/* Our controls. */
 .ws-key { min-height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); font: 700 15px/1 var(--display); letter-spacing: .4px; white-space: nowrap; touch-action: manipulation; }
 .ws-key:hover:enabled { background: var(--hi); }
 .ws-key.ws-on { background: var(--hi); box-shadow: inset 0 -2px 0 var(--accent); }

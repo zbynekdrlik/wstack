@@ -3,11 +3,13 @@
 
 use std::net::SocketAddr;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Semaphore;
 use tokio_tungstenite::tungstenite::Message as Frame;
 use wstack_view::message::{Ask, Codec, Message, PictureHead, State};
 use wstack_view::socket::Server;
@@ -26,19 +28,28 @@ const PLAYS: [State; 2] = [State::Starting, State::Live];
 /// The program's end of one socket: thirty pictures a second in the bit rate it is asked for, a key picture
 /// first and when one is asked for. While its socket is moved away it is as good as gone.
 fn program(socket: &Path) {
-    program_after(socket, Duration::ZERO);
+    program_with(socket, |_| Some(()));
 }
 
-/// The same, but each time it is refused an encoder for so long.
-fn program_after(socket: &Path, refused: Duration) {
+/// The same with an encoder that `place` gives: it is asked again and again, with the time since
+/// the server came, and what it gives is held until the server goes.
+fn program_with<T>(socket: &Path, mut place: impl FnMut(Duration) -> Option<T> + Send + 'static) {
     let server = Server::bind(socket, None).unwrap();
     let socket = socket.to_path_buf();
     std::thread::spawn(move || {
         loop {
             let client = server.accept().unwrap();
-            if !refused.is_zero() {
+            let came = Instant::now();
+            let place = loop {
+                let place = place(came.elapsed());
+                if place.is_some() || client.gone() {
+                    break place;
+                }
                 client.send(&Message::Status(State::Refused, "no more encoders"));
-                std::thread::sleep(refused);
+                std::thread::sleep(Duration::from_millis(100));
+            };
+            if place.is_none() {
+                continue;
             }
             client.send(&Message::Status(State::Live, ""));
             let start = Instant::now();
@@ -245,7 +256,8 @@ async fn a_narrow_line_keeps_the_whole_stream_when_there_is_no_small_one() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_small_stream_that_is_refused_for_a_moment_is_waited_for() {
     let place = Place::new();
-    program_after(&small_socket(&place.socket), Duration::from_millis(700));
+    let after = |time| (time > Duration::from_millis(700)).then_some(());
+    program_with(&small_socket(&place.socket), after);
     let came = on_a_narrow_line(&place).await;
     assert!(came.len() >= 25 * 5, "{} in 5 s", came.len());
     assert!(came.iter().all(|c| c.size == SMALL && c.fits));
@@ -273,4 +285,51 @@ async fn a_program_that_begins_again_gives_the_small_stream_soon() {
     let (came, ()) = tokio::join!(watching, again);
     assert!(came.len() >= 25 * 5, "{} in 5 s", came.len());
     assert!(came.iter().all(|c| c.size == SMALL && c.fits));
+}
+
+/// Another program has taken the second encoder meanwhile, and the small stream may be the quicker
+/// one.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_last_encoder_is_for_the_whole_stream() {
+    tokio::join!(with_one_encoder(0, 300), with_one_encoder(300, 0));
+}
+
+async fn with_one_encoder(whole: u64, small: u64) {
+    let place = Place::new();
+    let encoders = Arc::new(Semaphore::new(2));
+    for (socket, wait) in [
+        (place.socket.clone(), whole),
+        (small_socket(&place.socket), small),
+    ] {
+        let encoders = encoders.clone();
+        program_with(&socket, move |time| {
+            let is_time = time >= Duration::from_millis(wait);
+            is_time.then(|| encoders.clone().try_acquire_owned().ok())?
+        });
+    }
+    let (switch, on) = tokio::sync::watch::channel(true);
+    let view = wstack_view::View::only_while(on, &place.socket, &wstack_view::Rates::default());
+    let url = super::serve(view, super::never()).await;
+    let server: SocketAddr = url.split('/').nth(2).unwrap().parse().unwrap();
+    let narrow = line(server, 8e6 / 8.0).await;
+    let one_less = async {
+        tokio::time::sleep(Duration::from_secs(6)).await;
+        assert_eq!(encoders.available_permits(), 0, "both streams run");
+        switch.send(false).unwrap();
+        let other = encoders.acquire().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        switch.send(true).unwrap();
+        tokio::time::sleep(Duration::from_secs(16)).await;
+        drop(other);
+    };
+    let may = [State::Starting, State::Live, State::Off, State::Refused];
+    let (settled, length) = (Duration::from_secs(13), Duration::from_secs(6));
+    let (slow, good, ()) = tokio::join!(
+        watch(narrow, &may, settled, length),
+        watch(server, &may, settled, length),
+        one_less,
+    );
+    assert!(good.len() >= 25 * 6, "{} in 6 s", good.len());
+    assert!(slow.len() >= 6, "{} in 6 s on the narrow line", slow.len());
+    assert!(good.iter().chain(&slow).all(|c| c.size == WHOLE && c.fits));
 }

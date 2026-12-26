@@ -1,0 +1,18 @@
+/* What the whole page looks like. It is in the layer `ws`, which gives way to every rule of the
+   application; one with layers of its own names `ws` first. Only a browser that is too old for
+   layers has it as the first rules of the page instead. */
+:root {
+  color-scheme: dark;
+  --bg: #07070c; --page: #0b0b12; --bar: #11111b; --section: #151522; --panel: #1a1a28; --hi: #20203a;
+  --track: #0a0a14; --line: #2a2a44; --text: #eaeaf0; --soft: #c3c3d6; --muted: #9a9ab4; --faint: #7d7d9c;
+  --accent: #4ecdc4; --mute: #e63946; --green: #36d67a; --yellow: #f5d547; --red: #ff6b78;
+  --display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --ui: Barlow, system-ui, sans-serif;
+  --mono: "JetBrains Mono", Menlo, Consolas, monospace;
+}
+*, ::before, ::after { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 600 16px/1.45 var(--ui); }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .45; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
