@@ -12,6 +12,8 @@ exclude_globs = [
   "crates/wstack-look/src/page/**",
   # Windows: its test runs there.
   "crates/wstack-tray/src/windows.rs",
+  # A test, in a job of its own.
+  "crates/wstack-https/src/serve/acme/pebble.rs",
   # Only for those tests.
   "crates/wstack-tray/examples/**",
   "pages/**",

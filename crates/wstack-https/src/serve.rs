@@ -191,6 +191,15 @@ mod tests {
         }
     }
 
+    /// That is found out without asking anybody.
+    #[tokio::test]
+    async fn nothing_is_signed_for_a_name_without_a_zone() {
+        let folder = crate::serve::testing::Folder::new("no-zone");
+        let refused = sign("page", b"csr", "example", &token(), Store::new(&folder.0)).await;
+        let why = "the token of Cloudflare knows no zone for page";
+        assert_eq!(refused, Err(why.into()));
+    }
+
     async fn ask(connection: &mut TcpStream) {
         let question = b"GET / HTTP/1.1\r\nHost: x\r\n\r\n";
         connection.write_all(question).await.unwrap();
