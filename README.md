@@ -6,9 +6,9 @@ An application takes a part by a tag, and of the part only the half that it need
 
 ```toml
 # the server
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.8.0", features = ["serve"] }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.9.0", features = ["serve"] }
 # the page, compiled to WebAssembly
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.8.0" }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.9.0" }
 ```
 
 | Part | Without a feature | Features |
@@ -83,7 +83,7 @@ let value = wstack_login::pass(&key, "check", Duration::from_secs(600));
 
 The form is the application's: [pages/login](pages/login/src/main.rs).
 
-The icon beside the clock is a program of its own in the user's session, with the words and the picture of the application: [its example](crates/wstack-tray/examples/tray.rs).
+The icon beside the clock is a program of its own in the user's session, with the words and the picture of the application: [its example](crates/wstack-tray/examples/tray.rs). Its menu is given anew with each look at the application, and only what is different in it is changed.
 
 The controls draw the numbers they are given, and give back what somebody sets:
 

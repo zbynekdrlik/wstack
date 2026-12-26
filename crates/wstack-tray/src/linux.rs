@@ -1,7 +1,7 @@
 //! Linux: GTK's loop, and a bar that shows icons.
 
 use crate::bar::{Bar, TURN};
-use crate::{Ended, Shown, Tray};
+use crate::{Ended, Tray, Turn};
 use gtk::glib::{self, ControlFlow};
 use std::cell::Cell;
 use std::ffi::OsStr;
@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 use std::rc::Rc;
 
-pub fn run(tray: Tray, look: Box<dyn FnMut() -> Shown + Send>) -> io::Result<Ended> {
+pub fn run<A: Clone + PartialEq + 'static>(tray: Tray<A>, turn: Turn<A>) -> io::Result<Ended> {
     // The session has this folder; without a session there is no icon either.
     let folder = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
     let folder = folder.ok_or_else(|| io::Error::other("XDG_RUNTIME_DIR is not set"))?;
@@ -35,7 +35,7 @@ pub fn run(tray: Tray, look: Box<dyn FnMut() -> Shown + Send>) -> io::Result<End
     if folder.exists() {
         std::fs::remove_dir_all(&folder)?;
     }
-    let mut bar = Bar::new(tray, look, Some(&folder))?;
+    let mut bar = Bar::new(tray, turn, Some(&folder))?;
     let ended = Rc::new(Cell::new(Ok(Ended::ByHand)));
     let ends = Rc::clone(&ended);
     glib::timeout_add_local(TURN, move || {
@@ -52,7 +52,7 @@ pub fn run(tray: Tray, look: Box<dyn FnMut() -> Shown + Send>) -> io::Result<End
 }
 
 /// Puts `text` where the next paste takes it from. Only while [`Tray::run`](crate::Tray::run) is
-/// running, in what a line of its menu does.
+/// running, on the thread of the icon.
 pub fn copy(text: &str) {
     gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).set_text(text);
     tracing::info!(text, "copied");

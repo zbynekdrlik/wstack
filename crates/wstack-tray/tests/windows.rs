@@ -5,7 +5,8 @@ use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, PostMessageW, WM_RBUTTONDOWN, WM_RBUTTONUP,
+    FindWindowExW, FindWindowW, GetWindowThreadProcessId, PostMessageW, WM_RBUTTONDOWN,
+    WM_RBUTTONUP,
 };
 use windows::core::{PCWSTR, w};
 
@@ -23,23 +24,63 @@ impl Drop for Process {
     }
 }
 
+/// What the library is told of the mouse with.
+const OF_THE_MOUSE: u32 = 6002;
+
+/// Sends the message to the icon of this process.
+#[allow(unsafe_code)] // Windows' own functions
+fn tell(process: u32, message: u32, what: u32) {
+    let start = Instant::now();
+    // SAFETY: plain calls; the names are there for good, and `owner` lives over the call.
+    unsafe {
+        let mut icon = None;
+        while icon.is_none() {
+            assert!(start.elapsed() < Duration::from_secs(10), "no icon");
+            let mut last = None;
+            while let Ok(next) = FindWindowExW(None, last, w!("tray_icon_app"), PCWSTR::null()) {
+                let mut owner = 0;
+                GetWindowThreadProcessId(next, Some(&mut owner));
+                if owner == process {
+                    icon = Some(next);
+                }
+                last = Some(next);
+            }
+        }
+        PostMessageW(icon, message, WPARAM(0), LPARAM(what as isize)).unwrap();
+    }
+}
+
 /// As a click with the right button does. While the menu is open the icon hears nothing else.
 #[allow(unsafe_code)] // Windows' own functions
-fn open_menu() {
-    /// What the library is told of the mouse with.
-    const OF_THE_MOUSE: u32 = 6002;
+fn open_menu(process: u32) {
     let start = Instant::now();
-    // SAFETY: plain calls; the names are there for good.
-    unsafe {
-        let icon = FindWindowW(w!("tray_icon_app"), PCWSTR::null()).unwrap();
-        for button in [WM_RBUTTONDOWN, WM_RBUTTONUP] {
-            let button = LPARAM(button as isize);
-            PostMessageW(Some(icon), OF_THE_MOUSE, WPARAM(0), button).unwrap();
+    tell(process, OF_THE_MOUSE, WM_RBUTTONDOWN);
+    tell(process, OF_THE_MOUSE, WM_RBUTTONUP);
+    // SAFETY: a plain call; the names are there for good.
+    while unsafe { FindWindowW(w!("#32768"), PCWSTR::null()) }.is_err() {
+        assert!(start.elapsed() < Duration::from_secs(10), "no menu");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// It has a panel of its own: it is told of the click, and has seen a message before.
+#[test]
+fn without_a_menu_a_click_is_the_applications() {
+    let mut panel = Process(example().arg("--panel").spawn().unwrap());
+    let process = panel.0.id();
+    let start = Instant::now();
+    // The bar takes the icon a moment later, and a click has no place before.
+    tell(process, 32_775, 0);
+    std::thread::sleep(Duration::from_secs(2));
+    tell(process, OF_THE_MOUSE, WM_RBUTTONDOWN);
+    tell(process, OF_THE_MOUSE, WM_RBUTTONUP);
+    loop {
+        if let Some(status) = panel.0.try_wait().unwrap() {
+            assert!(status.success());
+            break;
         }
-        while FindWindowW(w!("#32768"), PCWSTR::null()).is_err() {
-            assert!(start.elapsed() < Duration::from_secs(10), "no menu");
-            std::thread::sleep(Duration::from_millis(50));
-        }
+        assert!(start.elapsed() < Duration::from_secs(20), "no click");
+        std::thread::sleep(Duration::from_millis(50));
     }
 }
 
@@ -61,10 +102,10 @@ fn a_session_has_one_and_the_next_version_can_end_it() {
         assert!(start.elapsed() < Duration::from_secs(20), "both are there");
     }
     assert_eq!(first.0.try_wait().unwrap(), None);
-    open_menu();
+    open_menu(first.0.id());
     let start = Instant::now();
     assert_eq!(end(), Some(0));
-    assert!(first.0.wait().unwrap().success());
+    assert_eq!(first.0.wait().unwrap().code(), Some(6), "not by hand");
     assert!(
         start.elapsed() < Duration::from_secs(5),
         "it was told at once"

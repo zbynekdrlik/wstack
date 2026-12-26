@@ -2,6 +2,19 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.9.0
+
+- Breaking, `wstack-tray`: the menu is part of `Shown` and may change with every answer of `look`: texts, check marks (`Line::Marked`), what a line does, lines and whole submenus (`Line::More`) that come and go. An open menu stays open while its lines remain. What to do:
+  - `Shown { picture, line }` becomes `Shown { picture, over, menu }`: `over` is the text over the icon, and the first line of `menu` is `Line::Text(line)`, with a `Line::Gap` after it.
+  - Each `.line(text, does)` becomes `Line::Does(text, Do::Something)` with an enum of the application, `.gap()` becomes `Line::Gap`, and `.end(text)` a line whose word ends the icon.
+  - `.click(Do::Something)` takes such a word too, and `.run(look, does)` is given one function that does them all and answers `ControlFlow::Break(())` to end.
+  - `Ended::ByProgram` is new: `end` from another program is no longer `ByHand`.
+- `wstack-tray`: `Tray::drive` is for an application whose state lives on the icon's thread. On Windows an icon without a menu tells of each click with its button and the place of the icon, and `Tray::before` sees the messages of that thread first, for dialogs of the application.
+- `wstack-tray`: `Picture::rgba` takes finished pixels with alpha.
+- `wstack-tray`: an icon that Windows refuses at sign-in is tried again every two seconds, also when nothing changes.
+- `wstack-https`: `sign` has Let's Encrypt sign the request of another computer, which keeps its key. For an application that has the token of Cloudflare and gives out certificates.
+- `wstack-https`: each change is tried against Pebble, the authority that Let's Encrypt has for tests.
+
 ## 0.8.0
 
 - `wstack-https`: `Store::for_old_devices` is for a page that has to open on an iPad with iOS 12 too, which knows no newer root of Let's Encrypt than ISRG Root X1. A new certificate that does not lead there waits, and the one before is shown until an hour before its end. `Https::error` says so. Only who calls it has it.

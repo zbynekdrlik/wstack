@@ -3,7 +3,7 @@
 
 use crate::bar::{Bar, TURN};
 use crate::choice::{Choice, Known, choice};
-use crate::{Ended, Shown, Tray};
+use crate::{Ended, Tray, Turn};
 use std::io;
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -16,14 +16,19 @@ use windows::Win32::System::Threading::{
     OpenMutexW, ReleaseMutex, SYNCHRONIZATION_SYNCHRONIZE, SetEvent, WaitForSingleObject,
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
+/// A message as Windows has it, of the crate `windows` 0.62; `windows-sys` has the same behind a
+/// pointer.
+pub use windows::Win32::UI::WindowsAndMessaging::MSG as Message;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, IsWindow, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW,
-    PostMessageW, QS_ALLINPUT, RegisterWindowMessageW, SW_SHOWNORMAL, TranslateMessage,
-    WM_CANCELMODE,
+    DispatchMessageW, IsWindow, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, PostMessageW,
+    QS_ALLINPUT, RegisterWindowMessageW, SW_SHOWNORMAL, TranslateMessage, WM_CANCELMODE,
 };
 use windows::core::{HSTRING, w};
 use winreg::RegKey;
 use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE};
+
+/// Takes a message, or leaves it to Windows.
+pub type Before = Box<dyn FnMut(&Message) -> bool>;
 
 /// Where Windows keeps which icons are shown.
 const ICONS: &str = r"Control Panel\NotifyIconSettings";
@@ -78,7 +83,7 @@ fn end_of(name: &str) -> HSTRING {
     HSTRING::from(format!("Local\\{name}-end"))
 }
 
-pub fn run(tray: Tray, look: Box<dyn FnMut() -> Shown + Send>) -> io::Result<Ended> {
+pub fn run<A: Clone + PartialEq + 'static>(mut tray: Tray<A>, turn: Turn<A>) -> io::Result<Ended> {
     // SAFETY: a plain call; the name lives over it.
     let one = Handle(unsafe { CreateMutexW(None, false, &one_of(&tray.name))? });
     // For a moment another program may look whether there is one.
@@ -87,14 +92,15 @@ pub fn run(tray: Tray, look: Box<dyn FnMut() -> Shown + Send>) -> io::Result<End
         return Ok(Ended::ThereIsOne);
     };
     let end = end_of(&tray.name);
-    let mut bar = Bar::new(tray, look, None)?;
+    let mut before = tray.before.take().unwrap_or_else(|| Box::new(|_| false));
+    let mut bar = Bar::new(tray, turn, None)?;
     let window = HWND(bar.icon().window_handle().cast());
     let end = End::hear(&end, window)?;
     let own = std::env::current_exe()?.display().to_string();
     let (mut looks, mut looked) = (0, Instant::now());
     let mut is_known = false;
     loop {
-        pump();
+        pump(&mut before);
         // SAFETY: a plain call.
         if !unsafe { IsWindow(Some(window)) }.as_bool() {
             return Err(io::Error::other("another program closed the icon"));
@@ -120,7 +126,7 @@ pub fn run(tray: Tray, look: Box<dyn FnMut() -> Shown + Send>) -> io::Result<End
             unsafe { MsgWaitForMultipleObjects(Some(&[end.event()]), false, most, QS_ALLINPUT) };
         if woken == WAIT_OBJECT_0 {
             tracing::info!("another program ended the icon");
-            return Ok(Ended::ByHand);
+            return Ok(Ended::ByProgram);
         }
     }
 }
@@ -175,8 +181,8 @@ impl Drop for End {
 ///
 /// # Errors
 ///
-/// Fails when it is not gone within five seconds, such as when what a line of its menu does takes
-/// longer.
+/// Fails when it is not gone within five seconds, such as when what the application does with
+/// a click takes longer.
 pub fn end(name: &str) -> io::Result<bool> {
     let start = Instant::now();
     let mut is_told = false;
@@ -209,11 +215,14 @@ pub fn end(name: &str) -> io::Result<bool> {
 }
 
 /// Handles what Windows sent to the icon and its menu.
-fn pump() {
-    let mut message = MSG::default();
+fn pump(before: &mut Before) {
+    let mut message = Message::default();
     // SAFETY: the message is ours and is filled before it is read.
     unsafe {
         while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+            if before(&message) {
+                continue;
+            }
             let _ = TranslateMessage(&message);
             DispatchMessageW(&message);
         }

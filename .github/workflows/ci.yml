@@ -99,6 +99,17 @@ jobs:
       - run: cargo doc --locked --workspace --all-features --no-deps
         env: { RUSTDOCFLAGS: -D warnings }
 
+  # An authority that we did not write gives a certificate.
+  pebble:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with: { toolchain: "${{ env.RUST }}" }
+      - uses: Swatinem/rust-cache@v2
+      - run: scripts/pebble.sh
+
   coverage:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -171,7 +182,7 @@ jobs:
 
   all-pass:
     if: always()
-    needs: [fmt, version, advisories, halves, test, coverage, e2e, mutants]
+    needs: [fmt, version, advisories, halves, test, pebble, coverage, e2e, mutants]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

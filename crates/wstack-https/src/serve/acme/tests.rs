@@ -73,6 +73,53 @@ async fn a_certificate_comes_for_a_proof_that_goes_again() {
     assert_eq!(site.zone.asked("POST /zones/zone-1/dns_records"), 1);
 }
 
+/// The request of another computer, and its key.
+pub fn foreign(name: &str) -> (Vec<u8>, KeyPair) {
+    let key = KeyPair::generate().unwrap();
+    (request(name, &key).unwrap(), key)
+}
+
+#[tokio::test]
+async fn the_request_of_another_computer_is_signed_and_nothing_of_it_is_kept() {
+    let site = Bench::new("foreign").await;
+    let (csr, key) = foreign(NAME);
+    let chain = site.acme().sign(&token(), &csr).await.unwrap();
+    assert!(!chain.contains("PRIVATE KEY"));
+    assert_eq!(chain.matches("BEGIN CERTIFICATE").count(), 2);
+    // It is for that key.
+    let whole = format!("{chain}\n{}", key.serialize_pem());
+    assert!(Certificate::read(whole, NAME).is_ok());
+    assert!(site.zone.zone().records.is_empty());
+    assert!(site.store.order().unwrap().is_none());
+    assert!(site.store.certificate(NAME).unwrap().is_none());
+
+    // The next one has the same account.
+    site.acme().sign(&token(), &foreign(NAME).0).await.unwrap();
+    assert_eq!(site.authority.asked("new-account"), 1);
+}
+
+#[tokio::test]
+async fn a_signing_that_was_dropped_leaves_nothing_for_good() {
+    let site = Bench::new("dropped").await;
+    let slow = Acme {
+        settles: Duration::from_secs(60),
+        ..site.acme()
+    };
+    let (token, (csr, _)) = (token(), foreign(NAME));
+    let dropped = async {
+        while site.zone.zone().records.is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::select! {
+        _ = slow.sign(&token, &csr) => panic!("it did not wait"),
+        () = dropped => {}
+    }
+    assert_eq!(site.zone.zone().records.len(), 1);
+    site.acme().sign(&token, &csr).await.unwrap();
+    assert!(site.zone.zone().records.is_empty());
+}
+
 #[tokio::test]
 async fn a_certificate_that_was_given_is_fetched_and_not_asked_for_again() {
     type Fault = fn(&mut crate::serve::testing::authority::Authority);

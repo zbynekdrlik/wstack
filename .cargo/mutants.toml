@@ -12,6 +12,8 @@ exclude_globs = [
   "crates/wstack-look/src/page/**",
   # Windows: its test runs there.
   "crates/wstack-tray/src/windows.rs",
+  # A test, in a job of its own.
+  "crates/wstack-https/src/serve/acme/pebble.rs",
   # Only for those tests.
   "crates/wstack-tray/examples/**",
   "pages/**",
@@ -22,5 +24,6 @@ exclude_re = [
   # Only root can give a file to somebody else, and the tests are not root.
   "wstack-login/src/serve/file.rs.*replace give",
   # It is there on Windows only.
-  "wstack-tray/src/bar.rs.*replace Bar::icon ",
+  "wstack-tray/src/bar.rs.*replace Bar<A>::icon ",
+  "wstack-tray/src/lib.rs.*replace Tray<A>::before ",
 ]

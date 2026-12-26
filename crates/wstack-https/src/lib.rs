@@ -9,6 +9,7 @@ mod serve;
 #[cfg(feature = "serve")]
 pub use serve::{
     ByName, Certificate, Kept, Site, Store, Token, config, http, is_public, keep, sealed, serve,
+    sign,
 };
 
 use serde::{Deserialize, Serialize};

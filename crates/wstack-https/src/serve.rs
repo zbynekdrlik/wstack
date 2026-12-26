@@ -83,6 +83,31 @@ pub async fn serve(
     serve_by(acme, site, store, web, tell).await
 }
 
+/// Has Let's Encrypt sign the request of another computer, which has the key itself, and gives the
+/// certificate and those above it as PEM. For an application that has the token of Cloudflare and
+/// gives out certificates to others.
+///
+/// `csr` is the request as DER, for exactly `name`; Let's Encrypt refuses one with other names. Who
+/// may have a certificate is the application's to decide. `app` is that of [`Site`], `store` has the
+/// account.
+///
+/// It takes half a minute, and at worst about five. It may be dropped at any time, such as by a
+/// `timeout`: a proof that is left at Cloudflare is removed by the next call for the same name. Two
+/// at once for one name would remove each other's.
+///
+/// # Errors
+///
+/// Fails with what a person can read, when Cloudflare or Let's Encrypt refuses or does not answer.
+pub async fn sign(
+    name: &str,
+    csr: &[u8],
+    app: &str,
+    token: &Token,
+    store: Store,
+) -> Result<String, String> {
+    Acme::new(name, app, store).sign(token, csr).await
+}
+
 async fn serve_by(
     acme: Acme,
     site: Site,
@@ -164,6 +189,15 @@ mod tests {
         ] {
             assert!(!is_public(name), "{name}");
         }
+    }
+
+    /// That is found out without asking anybody.
+    #[tokio::test]
+    async fn nothing_is_signed_for_a_name_without_a_zone() {
+        let folder = crate::serve::testing::Folder::new("no-zone");
+        let refused = sign("page", b"csr", "example", &token(), Store::new(&folder.0)).await;
+        let why = "the token of Cloudflare knows no zone for page";
+        assert_eq!(refused, Err(why.into()));
     }
 
     async fn ask(connection: &mut TcpStream) {

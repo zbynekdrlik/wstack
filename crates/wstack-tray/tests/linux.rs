@@ -254,24 +254,37 @@ fn is_there(bus: &Connection) -> bool {
     })
 }
 
-/// The lines of the menu with their numbers.
-fn lines(menu: &Proxy<'_>) -> Vec<(i32, String)> {
-    type Line = (i32, HashMap<String, OwnedVariant>, Vec<OwnedVariant>);
+type Line = (i32, HashMap<String, OwnedVariant>, Vec<OwnedVariant>);
+
+/// The lines of the menu with their numbers, each before those below it; one with a place for a
+/// mark ends with `+` or `-`.
+fn all_lines(menu: &Proxy<'_>) -> Vec<(i32, String)> {
+    fn add(to: &mut Vec<(i32, String)>, lines: Vec<OwnedVariant>) {
+        for line in lines {
+            let (number, has, below): Line = Structure::try_from(line).unwrap().try_into().unwrap();
+            let label = has
+                .get("label")
+                .map(|label| label.clone().try_into().unwrap());
+            let mut label: String = label.unwrap_or_default();
+            if has.contains_key("toggle-type") {
+                let state = has
+                    .get("toggle-state")
+                    .map(|state| state.clone().try_into().unwrap());
+                label += if state == Some(1i32) { " +" } else { " -" };
+            }
+            to.push((number, label));
+            add(to, below);
+        }
+    }
     let ask = (0i32, -1i32, Vec::<&str>::new());
-    let (_, (_, _, all)): (u32, Line) = block_on(menu.call("GetLayout", &ask)).unwrap();
-    let line = |line: OwnedVariant| {
-        let line: Line = Structure::try_from(line).unwrap().try_into().unwrap();
-        let label = line
-            .1
-            .get("label")
-            .map(|label| String::try_from(label.clone()).unwrap());
-        (line.0, label.unwrap_or_default())
-    };
-    all.into_iter().map(line).collect()
+    let (_, (_, _, lines)): (u32, Line) = block_on(menu.call("GetLayout", &ask)).unwrap();
+    let mut all = Vec::new();
+    add(&mut all, lines);
+    all
 }
 
 fn click(menu: &Proxy<'_>, label: &str) {
-    let all = lines(menu);
+    let all = all_lines(menu);
     let line = all.iter().find(|line| line.1 == label);
     let (number, _) = line.unwrap_or_else(|| panic!("{label} is not in {all:?}"));
     let event = (*number, "clicked", Variant::from(0i32), 0u32);
@@ -324,11 +337,15 @@ fn its_menu_says_how_the_application_is_and_does_what_it_is_given() {
     assert!(!own.join("old").exists());
     // For a moment the menu has no lines.
     let first = |wanted: &str| {
-        let is = || lines(&menu).first().is_some_and(|line| line.1 == wanted);
+        let is = || {
+            all_lines(&menu)
+                .first()
+                .is_some_and(|line| line.1 == wanted)
+        };
         until(wanted, is);
     };
     first("all is well");
-    let labels: Vec<_> = lines(&menu).into_iter().map(|line| line.1).collect();
+    let labels: Vec<_> = all_lines(&menu).into_iter().map(|line| line.1).collect();
     assert_eq!(labels, ["all is well", "", "Open", "Copy", "", "Exit"]);
 
     // A bar keeps the place of each picture for good, so the same one is not given again.
@@ -354,6 +371,30 @@ fn its_menu_says_how_the_application_is_and_does_what_it_is_given() {
     until("the picture did not come", || {
         fs::read_dir(&own).is_ok_and(|all| all.count() == 1)
     });
+
+    // Lines come and go, and a click tells of the line as it is now.
+    *desk.says.lock().unwrap() = Some(r#""well|Card:2 ms,*5 ms|no fan""#.into());
+    let below = || -> Vec<_> { all_lines(&menu).into_iter().map(|line| line.1).collect() };
+    let whole = [
+        "well", "Card", "2 ms -", "5 ms +", "no fan", "", "Open", "Copy", "", "Exit",
+    ];
+    until("the lines did not come", || below() == whole);
+    let numbers = || -> Vec<_> { all_lines(&menu).into_iter().map(|line| line.0).collect() };
+    let before = numbers();
+    *desk.says.lock().unwrap() = Some(r#""well|Card 2:*2 ms,7 ms|no fan""#.into());
+    let whole = [
+        "well", "Card 2", "2 ms +", "7 ms -", "no fan", "", "Open", "Copy", "", "Exit",
+    ];
+    until("the lines did not change", || below() == whole);
+    assert_eq!(numbers(), before, "an open menu would have closed");
+    click(&menu, "7 ms -");
+    until("the line did nothing", || {
+        copied(&desk.screen).as_deref() == Some("7 ms")
+    });
+    // The mark is the application's, whatever the bar does with it.
+    until("the mark was changed", || below() == whole);
+    *desk.says.lock().unwrap() = Some(r#""well""#.into());
+    until("the lines did not go", || below().len() == 6);
 
     // A second one goes away by itself.
     let mut second = start("1", &desk.screen, &desk.address, desk.folder.path());

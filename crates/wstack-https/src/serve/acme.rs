@@ -65,6 +65,13 @@ impl Acme {
         fetched
     }
 
+    /// Has the request of somebody else signed, who has the key, and gives the chain. Nothing of it
+    /// is kept: the certificate is worth nothing here.
+    pub async fn sign(&self, token: &Token, request: &[u8]) -> Result<String, String> {
+        let mut order = self.proved(token).await?;
+        self.signed(&mut order, request).await
+    }
+
     /// When Let's Encrypt wants `certificate` to be renewed (ARI, RFC 9773), in seconds since
     /// 1970. That is soon when it is about to be revoked. `None` when nobody can say.
     pub async fn suggested(&self, certificate: &Certificate) -> Result<Option<u64>, String> {
@@ -94,10 +101,16 @@ impl Acme {
         }))
     }
 
-    /// Has the certificate signed when nobody has yet.
     async fn fetch(&self, order: &mut Order, key: &KeyPair) -> Result<Certificate, String> {
+        let chain = self.signed(order, &request(&self.name, key)?).await?;
+        let key = key.serialize_pem();
+        Certificate::read(format!("{chain}\n{key}"), &self.name)
+    }
+
+    /// Has the request signed when nobody has yet, and gives the chain.
+    async fn signed(&self, order: &mut Order, request: &[u8]) -> Result<String, String> {
         if order.state().status == OrderStatus::Ready {
-            let asked = order.finalize_csr(&request(&self.name, key)?).await;
+            let asked = order.finalize_csr(request).await;
             if let Err(e) = asked {
                 // What it says now decides whether it is tried again; without an answer it is.
                 if let Err(e) = order.refresh().await {
@@ -107,9 +120,7 @@ impl Acme {
             }
         }
         let chain = order.poll_certificate(&self.patience).await;
-        let chain = chain.map_err(|e| told("the certificate", &e))?;
-        let key = key.serialize_pem();
-        Certificate::read(format!("{chain}\n{key}"), &self.name)
+        chain.map_err(|e| told("the certificate", &e))
     }
 
     /// What was ordered before and is not here yet, with its key.
@@ -151,6 +162,23 @@ impl Acme {
 
     /// An order whose proof is good, and the key for its certificate, both kept.
     async fn prepare(&self, token: &Token) -> Result<(Order, KeyPair, u64), String> {
+        let order = self.proved(token).await?;
+        let key = KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384);
+        let key = key.map_err(|e| format!("a new key: {e}"))?;
+        let made = seconds();
+        let ordered = Ordered {
+            name: self.name.clone(),
+            order: order.url().into(),
+            key: key.serialize_pem(),
+            made,
+        };
+        let store = self.store.clone();
+        aside(move || store.keep_order(&ordered)).await?;
+        Ok((order, key, made))
+    }
+
+    /// An order whose proof is good.
+    async fn proved(&self, token: &Token) -> Result<Order, String> {
         let dns = Cloudflare::new(&self.cloudflare, &self.app, token)?;
         let zone = dns.zone(&self.name).await?;
         let place = format!("_acme-challenge.{}", self.name);
@@ -166,20 +194,7 @@ impl Acme {
         let proved = self.prove(&mut order, &dns, &zone, &place, &mut records);
         let proved = proved.await;
         remove(&dns, &zone, &records).await;
-        proved?;
-
-        let key = KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384);
-        let key = key.map_err(|e| format!("a new key: {e}"))?;
-        let made = seconds();
-        let ordered = Ordered {
-            name: self.name.clone(),
-            order: order.url().into(),
-            key: key.serialize_pem(),
-            made,
-        };
-        let store = self.store.clone();
-        aside(move || store.keep_order(&ordered)).await?;
-        Ok((order, key, made))
+        proved.map(|()| order)
     }
 
     /// Shows the proof. `records` has every record that was written, also after an error.
@@ -285,5 +300,7 @@ fn told(what: &str, error: &instant_acme::Error) -> String {
     format!("Let's Encrypt, {what}: {}", reason(error))
 }
 
+#[cfg(all(test, pebble))]
+mod pebble;
 #[cfg(test)]
 pub(crate) mod tests;
