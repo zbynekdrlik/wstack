@@ -201,12 +201,12 @@ async fn an_error_goes_when_the_certificate_is_good_after_all() {
 async fn a_panic_is_a_failed_attempt() {
     let bench = Bench::new("panic").await;
     let told = bench.told.clone();
-    let mut panics = Some("nobody knows why");
-    let panics = Mutex::new(move || panics.take());
+    let panics = Mutex::new(Some("nobody knows why"));
     let state = Arc::new(State::new(NAME, move |https: Https| {
         let is_shown = https.until.is_some();
         *told.lock().unwrap() = https;
-        if is_shown && let Some(why) = panics.lock().unwrap()() {
+        let why = panics.lock().unwrap().take_if(|_| is_shown);
+        if let Some(why) = why {
             panic!("{why}");
         }
     }));

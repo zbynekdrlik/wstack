@@ -39,6 +39,7 @@ use state::State;
 use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 /// What is served where, and by whom.
 #[derive(Debug, Clone)]
@@ -100,6 +101,12 @@ async fn serve_by(
 #[allow(deprecated)]
 fn provider() -> CryptoProvider {
     rustls::crypto::ring::default_provider()
+}
+
+/// Since 1970.
+fn seconds() -> u64 {
+    let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    since.unwrap_or_default().as_secs()
 }
 
 /// Files take their time: not on the threads of the page.

@@ -190,10 +190,11 @@ impl Line {
                 let took = ping.sent.elapsed();
                 // A page can go from a near network to a far one while it listens. What waits before
                 // a ping gets less by a second in each second without packets; the way does not.
-                let is_same = |last: Duration| last.abs_diff(took) < BEAT / 2;
-                if took < self.way || ping.is_alone && self.took.is_none_or(is_same) {
+                let is_same = |last: Duration| last.abs_diff(took) <= BEAT / 2;
+                if ping.is_alone && self.took.is_none_or(is_same) {
                     self.way = took;
                 }
+                self.way = self.way.min(took);
                 self.took = Some(took);
             }
         }
@@ -388,6 +389,19 @@ mod tests {
         way.sends(5).await;
         assert_eq!(way.line.way, way.back.max(way.line.way));
         assert!(way.line.way < Duration::from_millis(100));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn how_far_a_page_is_shows_when_two_pings_agree() {
+        let mut line = Line::new();
+        let ms = Duration::from_millis;
+        // The third is too far from the one before it.
+        for (number, took, way) in [(1, 100, 100), (2, 600, 600), (3, 1_101, 600)] {
+            while line.beat().await != ping(number) {}
+            advance(ms(took)).await;
+            line.pong(&number.to_be_bytes());
+            assert_eq!(line.way, ms(way));
+        }
     }
 
     #[tokio::test(start_paused = true)]

@@ -1,5 +1,6 @@
-//! What outlives a restart: the certificate, the account at Let's Encrypt and the token, all in one
-//! folder and all sealed ([`crate::serve::sealed`]). Each is one file that is replaced whole, so a certificate never stands
+//! What outlives a restart: the certificate, the one that was ordered and is not here yet, the
+//! account at Let's Encrypt and the token, all in one folder and all sealed
+//! ([`crate::serve::sealed`]). Each is one file that is replaced whole, so a certificate never stands
 //! beside the key of another one.
 
 use crate::serve::certificate::Certificate;
@@ -7,13 +8,28 @@ use crate::serve::file::replace_private;
 use crate::serve::sealed;
 use crate::serve::token::Token;
 use instant_acme::AccountCredentials;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{BufReader, ErrorKind};
 use std::path::{Path, PathBuf};
 
 const CERTIFICATE: &str = "certificate.sealed";
 const ACCOUNT: &str = "account.sealed";
+const ORDER: &str = "order.sealed";
 const TOKEN: &str = "cloudflare-token.sealed";
+
+/// A certificate that was ordered, until it is here.
+#[derive(Serialize, Deserialize)]
+pub(crate) struct Ordered {
+    pub name: String,
+    /// Its address at Let's Encrypt.
+    pub order: String,
+    /// The key that the certificate is for, as PEM.
+    pub key: String,
+    /// In seconds since 1970.
+    pub made: u64,
+}
 
 #[derive(Debug, Clone)]
 pub struct Store {
@@ -106,7 +122,29 @@ impl Store {
     }
 
     pub fn keep_certificate(&self, certificate: &Certificate) -> Result<(), String> {
-        self.write(CERTIFICATE, &certificate.pem)
+        self.write(CERTIFICATE, &certificate.pem)?;
+        self.forget_order();
+        Ok(())
+    }
+
+    /// What was ordered and is not here yet.
+    pub(crate) fn order(&self) -> Result<Option<Ordered>, String> {
+        self.read(ORDER)
+    }
+
+    pub(crate) fn keep_order(&self, order: &Ordered) -> Result<(), String> {
+        let text = serde_json::to_string(order).map_err(|e| self.told(ORDER, &e))?;
+        self.write(ORDER, &text)
+    }
+
+    /// One that stays is too old by the time when the next certificate is due.
+    pub(crate) fn forget_order(&self) {
+        match std::fs::remove_file(self.folder.join(ORDER)) {
+            Err(e) if e.kind() != ErrorKind::NotFound => {
+                tracing::warn!(why = self.told(ORDER, &e), "an order that is done stays");
+            }
+            _ => {}
+        }
     }
 
     /// Writes once more what is there, or nothing for a moment. A certificate that is given but
@@ -125,20 +163,24 @@ impl Store {
     }
 
     pub(crate) fn account(&self) -> Result<Option<AccountCredentials>, String> {
-        let Some(text) = self.text(ACCOUNT)? else {
-            return Ok(None);
-        };
-        let read = serde_json::from_str(&text).map_err(|e| {
-            // The error itself can have the key of the account in it.
-            let place = format!("no account, line {} column {}", e.line(), e.column());
-            self.told(ACCOUNT, &place)
-        })?;
-        Ok(Some(read))
+        self.read(ACCOUNT)
     }
 
     pub(crate) fn keep_account(&self, account: &AccountCredentials) -> Result<(), String> {
         let text = serde_json::to_string(account).map_err(|e| self.told(ACCOUNT, &e))?;
         self.write(ACCOUNT, &text)
+    }
+
+    fn read<T: DeserializeOwned>(&self, name: &str) -> Result<Option<T>, String> {
+        let Some(text) = self.text(name)? else {
+            return Ok(None);
+        };
+        let read = serde_json::from_str(&text).map_err(|e| {
+            // The error itself can have a key in it.
+            let place = format!("not readable, line {} column {}", e.line(), e.column());
+            self.told(name, &place)
+        })?;
+        Ok(Some(read))
     }
 
     fn text(&self, name: &str) -> Result<Option<String>, String> {
@@ -266,7 +308,7 @@ mod tests {
             .unwrap();
         let error = store.account().err().unwrap();
         assert!(
-            error.ends_with("account.sealed: no account, line 1 column 25"),
+            error.ends_with("account.sealed: not readable, line 1 column 25"),
             "{error}"
         );
         // A folder where the file should be: neither read nor written.

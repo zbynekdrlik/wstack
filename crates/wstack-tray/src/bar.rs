@@ -104,7 +104,9 @@ impl Bar {
             };
             added.map_err(io::Error::other)?;
         }
+        // A bar of Linux keeps by it which icons are shown.
         let mut icon = TrayIconBuilder::new()
+            .with_id(&tray.name)
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(tray.click.is_none())
             .with_tooltip(short(&tray.first.line))
