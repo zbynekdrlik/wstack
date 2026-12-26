@@ -300,13 +300,13 @@ async fn leave(
         for name in names.iter().flatten() {
             door.tell(from, &headers, What::Out(name));
         }
+        let mut status = StatusCode::NO_CONTENT;
         if let Err(error) = left.unwrap_or_else(|error| Err(error.into())) {
             tracing::error!(%error, "a login that was ended would be back after a restart");
-            // It keeps its cookie, and can try again with it.
-            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+            status = StatusCode::INTERNAL_SERVER_ERROR;
         }
         let gone = [false, true].map(|https| door.set(https, "", 0));
-        (StatusCode::NO_CONTENT, AppendHeaders(gone)).into_response()
+        (status, AppendHeaders(gone)).into_response()
     })
     .await
 }

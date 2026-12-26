@@ -5,6 +5,7 @@ use std::io::{ErrorKind, Result, Write};
 use std::path::Path;
 
 use serde::de::DeserializeOwned;
+use serde_json::error::Category;
 
 /// Whoever reads it sees the old one or the new one, never a half of it, and after the computer was
 /// switched off it is still the new one. No other user can read it; on Windows the folder says who
@@ -112,10 +113,21 @@ fn give_folder(_: &Path, _: &Path) -> Result<()> {
 /// the file.
 pub fn read<T: DeserializeOwned + Default>(file: &Path) -> Result<T> {
     match std::fs::read(file) {
-        Ok(text) => serde_json::from_slice(&text).map_err(|error| wrong(file, &error.to_string())),
+        Ok(text) => serde_json::from_slice(&text).map_err(|error| wrong(file, &place(&error))),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(T::default()),
         Err(error) => Err(error),
     }
+}
+
+/// The error itself has the wrong value in it, which can be a PIN that somebody wrote there.
+fn place(error: &serde_json::Error) -> String {
+    let what = match error.classify() {
+        Category::Data => "what is there does not belong there",
+        Category::Eof => "it ends too early",
+        Category::Io | Category::Syntax => "it is no JSON",
+    };
+    let (line, column) = (error.line(), error.column());
+    format!("{what}, line {line} column {column}")
 }
 
 pub fn wrong(file: &Path, why: &str) -> std::io::Error {
@@ -178,7 +190,7 @@ mod tests {
                 "{\"everybody\": 2468}",
                 "what is there does not belong there, line 1 column 18",
             ),
-            ("{\"everybody\":\n2468x}", "it is no JSON, line 2 column 5"),
+            ("{\"everybody\"\n2468}", "it is no JSON, line 2 column 1"),
             (
                 "{\"everybody\": \"2468",
                 "it ends too early, line 1 column 19",

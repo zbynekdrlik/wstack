@@ -2,6 +2,10 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.5.1
+
+- `wstack-login`: an error about `pins.json` or `logins.json` says where it is and no longer what stands there, which could be a PIN. A logout takes the cookie out of the browser also when it cannot be written; it still answers 500 then. Nothing to do for an application.
+
 ## 0.5.0
 
 - `wstack-listen`, new feature `send` for the server, out of fohmixer's and iemmixer's sessions: `newest` skips what a slow page has missed, `within` ends the session of one that takes nothing, and `Line` pings, says every second why there is no sound, or with an empty text only that it is there, ends the session of a page that is gone, and stops sending while much is still on its way in a tunnel.
