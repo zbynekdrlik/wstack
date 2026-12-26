@@ -77,9 +77,6 @@ test('it makes nothing in the memory while it runs', () => {
     }
     return process.memoryUsage().heapUsed - before;
   }).sort((a, b) => a - b)[50];
-  const start = performance.now();
-  for (let n = 0; n < 10; n++) run();
-  console.log(`10 s of loud noise in ${(performance.now() - start).toFixed(0)} ms, ${grown} bytes for 40 blocks`);
   // One number for each sample would be 80 kB; asking for the memory takes a little itself.
   expect(grown).toBeLessThan(20_000);
 });

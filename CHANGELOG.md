@@ -2,6 +2,10 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.6.2
+
+- `wstack-listen`: the limiter of `play` makes nothing in the memory for a sample, where it made about 300 bytes, and takes about a sixth of the time. Every sample comes out as before. Nothing to do for an application.
+
 ## 0.6.1
 
 - `wstack-look`: a drag against the end of a fader's way sends nothing. Until now a value that lies further out was set to that end: one at -35 dB on a fader from -20 dB got 15 dB louder by a drag down.

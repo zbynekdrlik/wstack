@@ -20,14 +20,22 @@ if (typeof AudioWorkletProcessor !== "undefined") {
     process([input], [output]) {
       // Without a sound its output stays silent.
       if (input.length === 0) return true;
+      // Plain loops: whatever is made here for a sample has to be cleaned away in the audio
+      // thread, and the sound may stop for that.
+      const release = this.release;
+      let gain = this.gain;
       for (let i = 0; i < input[0].length; i++) {
-        const peak = Math.max(...input.map((side) => Math.abs(side[i])));
+        let peak = 0;
+        for (let c = 0; c < input.length; c++) {
+          peak = Math.max(peak, Math.abs(input[c][i]));
+        }
         const target = peak > CEILING ? CEILING / peak : 1;
-        this.gain = target < this.gain ? target : target + (this.gain - target) * this.release;
-        output.forEach((side, c) => {
-          side[i] = (input[c] ?? input[0])[i] * this.gain;
-        });
+        gain = target < gain ? target : target + (gain - target) * release;
+        for (let c = 0; c < output.length; c++) {
+          output[c][i] = (c < input.length ? input[c] : input[0])[i] * gain;
+        }
       }
+      this.gain = gain;
       return true;
     }
   }
