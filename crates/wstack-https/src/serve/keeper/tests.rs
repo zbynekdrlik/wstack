@@ -198,6 +198,28 @@ async fn an_error_goes_when_the_certificate_is_good_after_all() {
 }
 
 #[tokio::test]
+async fn a_panic_is_a_failed_attempt() {
+    let bench = Bench::new("panic").await;
+    let told = bench.told.clone();
+    let mut panics = Some("nobody knows why");
+    let panics = Mutex::new(move || panics.take());
+    let state = Arc::new(State::new(NAME, move |https: Https| {
+        let is_shown = https.until.is_some();
+        *told.lock().unwrap() = https;
+        if is_shown && let Some(why) = panics.lock().unwrap()() {
+            panic!("{why}");
+        }
+    }));
+    let mut keeper = bench.keeper(&state);
+    assert_eq!(keeper.look().await, FIRST);
+    let error = bench.error().unwrap();
+    assert_eq!(error, "the attempt has panicked: nobody knows why");
+    assert_eq!(keeper.look().await, HALF_A_DAY);
+    assert_eq!((bench.days(), bench.kept()), (Some(90), Some(90)));
+    assert_eq!((bench.error(), bench.orders()), (None, 1));
+}
+
+#[tokio::test]
 async fn it_ends_with_whoever_wanted_it() {
     let bench = Bench::new("ends").await;
     let keeper = bench.keeper(&bench.state());

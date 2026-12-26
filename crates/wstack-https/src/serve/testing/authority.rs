@@ -40,6 +40,12 @@ pub struct Authority {
     pub strict: bool,
     /// It never answers why it did not believe one.
     pub silent: bool,
+    /// The kind of question that it answers with an error of its own, once.
+    pub deaf: Option<&'static str>,
+    /// The same, but it has done what it was asked.
+    pub lost: Option<&'static str>,
+    /// It does not know any order any more.
+    pub forgetful: bool,
     /// What else happens just before it gives a certificate.
     pub meanwhile: Option<Box<dyn FnOnce() + Send>>,
     /// The address of an account, its key and the fingerprint of the key.
@@ -69,6 +75,9 @@ impl Double {
             asked: Vec::new(),
             strict: false,
             silent: false,
+            deaf: None,
+            lost: None,
+            forgetful: false,
             meanwhile: None,
             accounts: BTreeMap::new(),
             proved: Vec::new(),
@@ -220,6 +229,11 @@ impl Authority {
         })
     }
 
+    /// The last order is worth nothing any more.
+    pub fn spoil(&mut self) {
+        self.orders.last_mut().unwrap().status = "invalid";
+    }
+
     /// What has to be proved, and how it went.
     fn proof(&self, number: usize) -> (Value, Value) {
         let Order { name, status, .. } = &self.orders[number];
@@ -313,6 +327,12 @@ async fn answer_about(
         Ok(question) => question,
         Err(why) => return refused(&why),
     };
+    if authority.deaf.take_if(|deaf| *deaf == kind).is_some() {
+        return problem(StatusCode::INTERNAL_SERVER_ERROR, "it is busy");
+    }
+    if authority.forgetful {
+        return problem(StatusCode::NOT_FOUND, "no such order");
+    }
     let told = match kind.as_str() {
         "order" => {
             let told = authority.told(number);
@@ -341,11 +361,18 @@ async fn answer_about(
         }
         other => panic!("{other}"),
     };
+    if authority.lost.take_if(|lost| *lost == kind).is_some() {
+        return problem(StatusCode::INTERNAL_SERVER_ERROR, "it is lost");
+    }
     ([("replay-nonce", authority.nonce())], Json(told)).into_response()
 }
 
 fn refused(why: &str) -> Response {
+    problem(StatusCode::BAD_REQUEST, why)
+}
+
+fn problem(status: StatusCode, why: &str) -> Response {
     let kind = "urn:ietf:params:acme:error:malformed";
-    let told = json!({ "type": kind, "detail": why });
-    (StatusCode::BAD_REQUEST, Json(told)).into_response()
+    let told = json!({ "type": kind, "detail": why, "status": status.as_u16() });
+    (status, Json(told)).into_response()
 }
