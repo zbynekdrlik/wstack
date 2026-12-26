@@ -2,6 +2,10 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.11.0
+
+- New: `wstack-view`, a picture that a program has on the graphics card, live in a page, out of shading 1.3.0. How old the picture is that somebody sees is measured all the time and told. New against shading's: the share, the sockets with their group, the bit rates, the codec and the address of the WebSocket are settings; a page that nobody sees for ten seconds lets go of the picture, so that the card does not encode for it; a page whose WebSocket is refused knows whether nobody is logged in or no picture is there; `View::only_while` is an application's own switch; the words are the application's, from `Why`. What to do in shading: the messages without the raw previews are the same bytes, so its program, its server and an open page may change over one after another; the raw previews stay its own, and `card::Gpu` is public for them.
+
 ## 0.10.1
 
 - Only a test of `wstack-tray` is different. Nothing to do for an application.

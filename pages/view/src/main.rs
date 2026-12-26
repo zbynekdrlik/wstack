@@ -1,0 +1,73 @@
+//! A page with a live picture, as an application has it. `?of=name` is the picture of that name.
+
+use leptos::prelude::*;
+use web_sys::UrlSearchParams;
+use wstack_view::page::{Player, Shown};
+
+/// The picture asked for, `/ws/picture/name`.
+fn path() -> String {
+    let search = window().location().search().unwrap_or_default();
+    let of = UrlSearchParams::new_with_str(&search).ok();
+    let of = of.and_then(|all| all.get("of")).unwrap_or_default();
+    format!("/ws/picture/{of}")
+}
+
+#[component]
+fn Picture(shown: RwSignal<Shown>) -> impl IntoView {
+    let canvas = NodeRef::new();
+    let player = StoredValue::new_local(None);
+    Effect::new(move || {
+        if let Some(canvas) = canvas.get() {
+            let tell = move |now: &Shown| shown.set(now.clone());
+            player.set_value(Some(Player::new(canvas, &path(), tell)));
+        }
+    });
+    view! { <canvas node_ref=canvas aria-label="Picture"></canvas> }
+}
+
+/// Everything that the player tells, for the tests to read.
+#[component]
+fn Told(shown: RwSignal<Shown>) -> impl IntoView {
+    let line = move |name: &'static str, value: fn(&Shown) -> String| {
+        view! {
+            <dt>{name}</dt>
+            <dd aria-label=name>{move || shown.with(value)}</dd>
+        }
+    };
+    let ms = |ms: Option<f64>| ms.map(|ms| format!("{ms:.1}")).unwrap_or_default();
+    view! {
+        <dl>
+            {line("Why", |s| s.why.map(|why| format!("{why:?}")).unwrap_or_default())}
+            {line("Detail", |s| s.detail.clone())}
+            {line("Stream", |s| {
+                let stream = s.stream.as_ref();
+                stream.map(|s| format!("{}x{} {}", s.width, s.height, s.codec)).unwrap_or_default()
+            })}
+            {line("Decoder", |s| s.decoder.map(|d| format!("{d:?}")).unwrap_or_default())}
+            {line("Lost", |s| s.lost.to_string())}
+            <dt>"Delay"</dt>
+            <dd aria-label="Delay">
+                {move || ms(shown.with(|s| s.numbers.as_ref()?.delay.map(|(middle, _)| middle)))}
+            </dd>
+            <dt>"Clock"</dt>
+            <dd aria-label="Clock">{move || ms(shown.with(|s| s.clock_error_ms))}</dd>
+        </dl>
+    }
+}
+
+#[component]
+fn Page() -> impl IntoView {
+    let shown = RwSignal::new(Shown::default());
+    let there = RwSignal::new(true);
+    view! {
+        <button on:click=move |_| there.update(|there| *there = !*there)>"THERE"</button>
+        <Show when=move || there.get()>
+            <Picture shown />
+        </Show>
+        <Told shown />
+    }
+}
+
+fn main() {
+    mount_to_body(Page);
+}

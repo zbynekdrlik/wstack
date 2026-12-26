@@ -1,9 +1,9 @@
 //! The page's half: from the WebSocket to the canvas. It has nothing of Leptos, so any page can have
 //! it. The decisions are those of [`rules`](crate::rules).
-//!
-//! The browser calls back one thing at a time and never from inside a call made here, so the one
-//! [`Work`] in a `RefCell` is borrowed for a callback's whole length. The application is called only
-//! when nothing is borrowed: it may drop its [`Player`] there.
+
+// The browser calls back one thing at a time and never from inside a call made here, so the one
+// `Work` in a `RefCell` is borrowed for a callback's whole length. The application is called only
+// when nothing is borrowed: it may drop its [`Player`] there.
 
 mod webcodecs;
 
