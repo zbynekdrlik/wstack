@@ -1,14 +1,17 @@
 //! The icon as somebody has it: the example runs in the session of the tests.
 #![cfg(windows)]
 
+use std::io::Write;
 use std::process::{Child, Command};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, FindWindowW, GetWindowThreadProcessId, PostMessageW, WM_RBUTTONDOWN,
-    WM_RBUTTONUP,
+    FindWindowExW, FindWindowW, GetWindowThreadProcessId, PostMessageW, RegisterWindowMessageW,
+    WM_CLOSE, WM_RBUTTONDOWN, WM_RBUTTONUP,
 };
 use windows::core::{PCWSTR, w};
+use wstack_tray::{Ended, Next, Picture, Shown, Tray, copy};
 
 fn example() -> Command {
     Command::new(env!("CARGO_BIN_EXE_wstack-tray-example"))
@@ -111,4 +114,64 @@ fn a_session_has_one_and_the_next_version_can_end_it() {
         "it was told at once"
     );
     assert_eq!(end(), Some(4));
+}
+
+/// As `taskkill` without `/F` does, and an installer that closes programs.
+#[test]
+fn a_polite_close_ends_it_well() {
+    let mut panel = Process(example().arg("--panel").spawn().unwrap());
+    tell(panel.0.id(), WM_CLOSE, 0);
+    assert_eq!(panel.0.wait().unwrap().code(), Some(6));
+}
+
+/// What the log is told of an icon that comes, of a new bar, and of what was copied.
+#[test]
+fn the_log_says_that_the_icon_is_there_and_not_what_was_copied() {
+    let log = Log::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    let ended = tracing::subscriber::with_default(subscriber, || {
+        let shown = Shown::<u8> {
+            picture: Picture::draw(16, |_, _| Some([0, 160, 80])),
+            over: "a log".into(),
+            menu: Vec::new(),
+        };
+        let mut turns = 0;
+        Tray::new("wstack-tray-log", shown).drive(move |_| {
+            turns += 1;
+            if turns == 5 {
+                // SAFETY: a plain call; the name is there for good.
+                #[allow(unsafe_code)] // Windows' own function
+                let new_bar = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
+                tell(std::process::id(), new_bar, 0);
+                copy("secret");
+            }
+            if turns == 20 { Next::End } else { Next::Stay }
+        })
+    });
+    assert_eq!(ended.unwrap(), Ended::ByHand);
+    let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    assert_eq!(log.matches("the icon is there").count(), 1, "{log}");
+    assert_eq!(log.matches("the bar is new").count(), 1, "{log}");
+    assert!(
+        log.contains("letters=6") && !log.contains("secret"),
+        "{log}"
+    );
+}
+
+/// What was logged.
+#[derive(Clone, Default)]
+struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Log {
+    fn write(&mut self, text: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().write(text)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
