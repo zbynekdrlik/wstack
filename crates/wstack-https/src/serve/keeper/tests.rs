@@ -198,6 +198,31 @@ async fn an_error_goes_when_the_certificate_is_good_after_all() {
 }
 
 #[tokio::test]
+async fn a_panic_is_a_failed_attempt() {
+    let number = 7;
+    let ended: Result<(), _> = caught(async { panic!("nobody knows why") }).await;
+    assert_eq!(
+        ended.unwrap_err(),
+        "the attempt has panicked: nobody knows why"
+    );
+    let ended: Result<(), _> = caught(async { panic!("nobody has {number}") }).await;
+    assert_eq!(ended.unwrap_err(), "the attempt has panicked: nobody has 7");
+    let ended: Result<(), _> = caught(async { std::panic::panic_any(number) }).await;
+    assert!(ended.unwrap_err().ends_with("it does not say why"));
+    assert_eq!(caught(async { Ok(number) }).await, Ok(7));
+}
+
+#[tokio::test]
+async fn an_application_that_panics_when_it_is_told_has_its_certificate_all_the_same() {
+    let bench = Bench::new("panic").await;
+    let state = Arc::new(State::new(NAME, |_: Https| panic!("nobody knows why")));
+    let mut keeper = bench.keeper(&state);
+    keeper.begin().await;
+    assert_eq!(keeper.look().await, HALF_A_DAY);
+    assert_eq!(bench.kept(), Some(90));
+}
+
+#[tokio::test]
 async fn it_ends_with_whoever_wanted_it() {
     let bench = Bench::new("ends").await;
     let keeper = bench.keeper(&bench.state());
@@ -208,7 +233,9 @@ async fn it_ends_with_whoever_wanted_it() {
         let kept = bench.site.store.certificate(NAME);
         kept.is_ok_and(|kept| kept.is_some())
     };
+    let begun = std::time::Instant::now();
     while !is_kept() {
+        assert!(begun.elapsed() < FIRST / 2, "it asks for none");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert!(!thread.is_finished(), "it waits for the next one");

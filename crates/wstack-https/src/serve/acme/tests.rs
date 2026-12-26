@@ -63,13 +63,127 @@ async fn a_certificate_comes_for_a_proof_that_goes_again() {
     assert!(site.zone.zone().records.is_empty());
     assert_eq!(site.zone.asked("POST /zones/zone-1/dns_records"), 1);
 
-    // The same account asks again, also after a restart, and its proof still counts.
+    // It is kept, and the same account asks again, also after a restart: its proof still counts.
+    site.store.keep_certificate(&certificate).unwrap();
     let next = site.acme().order(&token()).await.unwrap();
     assert_ne!(next.pem, certificate.pem);
     assert_eq!(site.authority.asked("new-account"), 1);
     assert_eq!(site.authority.asked("new-order"), 2);
     assert_eq!(site.authority.asked("look"), 1);
     assert_eq!(site.zone.asked("POST /zones/zone-1/dns_records"), 1);
+}
+
+#[tokio::test]
+async fn a_certificate_that_was_given_is_fetched_and_not_asked_for_again() {
+    type Fault = fn(&mut crate::serve::testing::authority::Authority);
+    let faults: [(&str, Fault); 3] = [
+        ("deaf-finish", |authority| authority.deaf = Some("finish")),
+        ("lost-finish", |authority| authority.lost = Some("finish")),
+        ("deaf-fetch", |authority| {
+            authority.deaf = Some("certificate")
+        }),
+    ];
+    for (name, fault) in faults {
+        let site = Bench::new(name).await;
+        fault(&mut site.authority.get());
+        let error = site.acme().order(&token()).await.unwrap_err();
+        assert!(error.contains("it is "), "{error}");
+        // Nobody else can fail for it either.
+        site.zone.zone().broken = Some("Internal error");
+        let given = site.acme().order(&token()).await.expect(name);
+        assert_eq!(site.authority.asked("new-order"), 1);
+        // It is there until it is kept.
+        let again = site.acme().order(&token()).await.unwrap();
+        assert_eq!(again.pem, given.pem);
+        site.store.keep_certificate(&given).unwrap();
+        site.zone.zone().broken = None;
+        let next = site.acme().order(&token()).await.unwrap();
+        assert_ne!(next.pem, given.pem);
+        assert_eq!(site.authority.asked("new-order"), 2);
+    }
+}
+
+#[tokio::test]
+async fn an_order_that_is_worth_nothing_makes_room_for_a_new_one() {
+    for forgetful in [true, false] {
+        let site = Bench::new(if forgetful { "forgotten" } else { "invalid" }).await;
+        site.authority.get().deaf = Some("finish");
+        site.acme().order(&token()).await.unwrap_err();
+        site.authority.get().forgetful = forgetful;
+        if !forgetful {
+            site.authority.get().spoil();
+        }
+        let error = site.acme().order(&token()).await.unwrap_err();
+        assert!(
+            error.starts_with("Let's Encrypt, the certificate"),
+            "{error}"
+        );
+        site.authority.get().forgetful = false;
+        assert_eq!(site.authority.asked("new-order"), 1);
+        site.acme().order(&token()).await.unwrap();
+        assert_eq!(site.authority.asked("new-order"), 2);
+    }
+}
+
+#[tokio::test]
+async fn an_order_that_fails_when_it_is_finalized_is_forgotten_at_once() {
+    let site = Bench::new("spoiled").await;
+    let authority = site.authority.clone();
+    site.authority.get().lost = Some("finish");
+    site.authority.get().spoils = true;
+    site.acme().order(&token()).await.unwrap_err();
+    authority.get().spoils = false;
+    site.acme().order(&token()).await.unwrap();
+    assert_eq!(site.authority.asked("new-order"), 2);
+}
+
+#[tokio::test]
+async fn an_order_is_not_waited_for_when_it_is_old_or_of_another_name() {
+    let hour = 60 * 60;
+    let other = "other.example.org";
+    for (number, name, age, orders, finished) in [
+        // Within the first hour it is only slow.
+        (0, NAME, hour - 60, 1, 2),
+        // After it the order is tried once more, and then it is given up.
+        (1, NAME, hour, 2, 3),
+        (2, NAME, 7 * 24 * hour - 60, 2, 3),
+        (3, NAME, 7 * 24 * hour, 2, 2),
+        (4, other, 0, 2, 2),
+    ] {
+        let site = Bench::new(&format!("age-{number}")).await;
+        site.authority.get().deaf = Some("finish");
+        site.acme().order(&token()).await.unwrap_err();
+        let mut ordered = site.store.order().unwrap().unwrap();
+        (ordered.name, ordered.made) = (name.into(), now() - age);
+        site.store.keep_order(&ordered).unwrap();
+        site.authority.get().deaf = Some("certificate");
+        assert!(site.acme().order(&token()).await.is_err());
+        site.acme().order(&token()).await.unwrap();
+        assert_eq!(site.authority.asked("new-order"), orders, "{number}");
+        assert_eq!(site.authority.asked("finish"), finished, "{number}");
+    }
+    assert!(is_over(OrderStatus::Processing, HANGS));
+    assert!(!is_over(OrderStatus::Processing, HANGS - 1));
+    assert!(is_over(OrderStatus::Invalid, 0));
+}
+
+#[tokio::test]
+async fn what_was_ordered_and_cannot_be_read_makes_room() {
+    let site = Bench::new("order-unreadable").await;
+    site.store.keep_token(&token()).unwrap();
+    let file = site.root.0.join("tls/order.sealed");
+    crate::serve::sealed::write(&file, b"{").unwrap();
+    site.acme().order(&token()).await.unwrap();
+    assert_eq!(site.authority.asked("new-order"), 1);
+}
+
+#[tokio::test]
+async fn nothing_is_asked_for_that_could_not_be_fetched_later() {
+    let site = Bench::new("order-unkept").await;
+    std::fs::create_dir_all(site.root.0.join("tls/order.sealed")).unwrap();
+    let error = site.acme().order(&token()).await.unwrap_err();
+    assert!(error.contains("order.sealed: "), "{error}");
+    assert_eq!(site.authority.asked("finish"), 0);
 }
 
 #[tokio::test]

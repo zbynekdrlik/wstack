@@ -11,7 +11,7 @@ repository.workspace = true
 [features]
 serve = [
   "dep:axum", "dep:axum-server", "dep:bytes", "dep:http-body-util", "dep:hyper-rustls",
-  "dep:hyper-util", "dep:instant-acme", "dep:rustls", "dep:serde_json", "dep:tokio",
+  "dep:hyper-util", "dep:instant-acme", "dep:rcgen", "dep:rustls", "dep:serde_json", "dep:tokio",
   "dep:tracing", "dep:windows", "dep:x509-parser",
 ]
 
@@ -25,6 +25,7 @@ http-body-util = { version = "0.1", optional = true }
 hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "ring", "rustls-platform-verifier", "tls12"], optional = true }
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"], optional = true }
 instant-acme = { version = "0.8", default-features = false, features = ["hyper-rustls", "rcgen", "ring"], optional = true }
+rcgen = { version = "0.14", default-features = false, features = ["pem", "ring"], optional = true }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", optional = true }

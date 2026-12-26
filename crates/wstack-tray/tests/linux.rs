@@ -205,6 +205,11 @@ impl Desk {
             block_on(proxy).unwrap()
         };
         let item = proxy(path.into(), "org.kde.StatusNotifierItem");
+        // A bar keeps by it which icons are shown, so it is the same after each start.
+        let id: String = block_on(item.get_property("Id")).unwrap();
+        assert_eq!(id, "tray-icon tray app wstack-tray-example");
+        let title: String = block_on(item.get_property("Title")).unwrap();
+        assert_eq!(title, "The example");
         let menu: OwnedObjectPath = block_on(item.get_property("Menu")).unwrap();
         let pictures = block_on(item.get_property("IconThemePath")).unwrap();
         (proxy(menu.to_string(), "com.canonical.dbusmenu"), pictures)
@@ -326,8 +331,19 @@ fn its_menu_says_how_the_application_is_and_does_what_it_is_given() {
     let labels: Vec<_> = lines(&menu).into_iter().map(|line| line.1).collect();
     assert_eq!(labels, ["all is well", "", "Open", "Copy", "", "Exit"]);
 
+    // A bar keeps the place of each picture for good, so the same one is not given again.
+    let picture = || {
+        let all = fs::read_dir(&own).unwrap();
+        all.map(|one| one.unwrap().path()).collect::<Vec<_>>()
+    };
+    let before = picture();
+    *desk.says.lock().unwrap() = Some(r#""all is still well""#.into());
+    first("all is still well");
+    assert_eq!(picture(), before);
+
     *desk.says.lock().unwrap() = None;
     first("it does not answer");
+    assert_ne!(picture(), before);
 
     // There is no place for the picture for a while.
     fs::remove_dir_all(&own).unwrap();

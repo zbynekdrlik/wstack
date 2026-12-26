@@ -24,6 +24,27 @@ extern "C" {
     /// screen that was locked. Call it when the page is seen again and whenever
     /// a finger is lifted.
     pub fn resume();
+    #[wasm_bindgen(js_name = stats)]
+    fn js_stats() -> Option<JsStats>;
+    type JsStats;
+    #[wasm_bindgen(method, getter)]
+    fn packets(this: &JsStats) -> u32;
+    #[wasm_bindgen(method, getter)]
+    fn played(this: &JsStats) -> u32;
+    #[wasm_bindgen(method, getter)]
+    fn dropouts(this: &JsStats) -> u32;
+    #[wasm_bindgen(method, getter)]
+    fn store(this: &JsStats) -> f64;
+    #[wasm_bindgen(method, getter)]
+    fn ahead(this: &JsStats) -> f64;
+    #[wasm_bindgen(method, getter)]
+    fn since(this: &JsStats) -> Option<f64>;
+    #[wasm_bindgen(method, getter)]
+    fn level(this: &JsStats) -> f64;
+    #[wasm_bindgen(method, getter)]
+    fn gain(this: &JsStats) -> f64;
+    #[wasm_bindgen(method, getter)]
+    fn error(this: &JsStats) -> Option<String>;
     #[wasm_bindgen(js_name = feed)]
     fn feed_bytes(packet: &js_sys::Uint8Array);
 }
@@ -34,6 +55,45 @@ extern "C" {
     /// because this is called, the file is put beside `player.js`.
     #[wasm_bindgen(js_name = address)]
     fn limiter() -> String;
+}
+
+/// How the playing goes since the key was pressed. A page has the same for its tests and for whoever
+/// looks for a fault: `window.__listen()`, with `running` and `limited` besides.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stats {
+    /// How many came, and how many of them were played.
+    pub packets: u32,
+    pub played: u32,
+    /// How often the sound was interrupted because a packet came late.
+    pub dropouts: u32,
+    /// What the player wants to have ready before it plays, in milliseconds.
+    pub store: f64,
+    /// What it really has ready, in milliseconds.
+    pub ahead: f64,
+    /// Since when no packet has come, in milliseconds; nothing before the first.
+    pub since: Option<f64>,
+    /// Of the newest packet, in dB, before the volume.
+    pub level: f64,
+    /// How much louder it is made.
+    pub gain: f64,
+    pub error: Option<String>,
+}
+
+/// Nothing while the player is not started.
+#[must_use]
+pub fn stats() -> Option<Stats> {
+    let now = js_stats()?;
+    Some(Stats {
+        packets: now.packets(),
+        played: now.played(),
+        dropouts: now.dropouts(),
+        store: now.store(),
+        ahead: now.ahead(),
+        since: now.since(),
+        level: now.level(),
+        gain: now.gain(),
+        error: now.error(),
+    })
 }
 
 /// Starts the player. Call it while the key is being pressed: later a browser does not let the

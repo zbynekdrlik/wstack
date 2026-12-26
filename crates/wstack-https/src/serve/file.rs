@@ -12,6 +12,11 @@ pub fn replace_private(file: &Path, content: &[u8]) -> Result<()> {
     new.push(".new");
     let new = Path::new(&new);
     let replaced = write(new, content).and_then(|()| std::fs::rename(new, file));
+    // Without it the old one could be back after the power went off. Not every folder can do it.
+    #[cfg(unix)]
+    let _ = file
+        .parent()
+        .map(|folder| std::fs::File::open(folder)?.sync_all());
     if replaced.is_err() {
         // It may not be there, and the reason to tell is the first one.
         let _ = std::fs::remove_file(new);

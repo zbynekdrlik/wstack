@@ -2,6 +2,7 @@
 //! certificate, and neither hides what the other one says.
 
 use crate::Https;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Mutex, PoisonError};
 
 #[derive(Debug, Default)]
@@ -47,12 +48,16 @@ impl<T: Fn(Https)> State<T> {
     fn change<R>(&self, change: impl FnOnce(&mut Parts) -> R) -> R {
         let mut parts = self.parts.lock().unwrap_or_else(PoisonError::into_inner);
         let done = change(&mut parts);
-        (self.tell)(Https {
+        let https = Https {
             name: self.name.clone(),
             until: parts.until,
             // Without the port the certificate helps nobody.
             error: parts.port.clone().or_else(|| parts.certificate.clone()),
-        });
+        };
+        // It is the application's, and its panic would end whoever keeps the certificate.
+        if catch_unwind(AssertUnwindSafe(|| (self.tell)(https))).is_err() {
+            tracing::error!("the application panicked when it was told how HTTPS is");
+        }
         done
     }
 }

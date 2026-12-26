@@ -21,6 +21,7 @@ fn main() -> ExitCode {
         Err(_) => shown([140, 140, 140], "it does not answer".into()),
     };
     let tray = Tray::new(NAME, shown([140, 140, 140], "just started".into()))
+        .title("The example")
         .click(|| open(PAGE))
         .line("Open", || open(PAGE))
         .line("Copy", || copy(PAGE))

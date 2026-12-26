@@ -116,6 +116,8 @@ enum Line {
 /// The icon and its menu, before it is there.
 pub struct Tray {
     name: String,
+    /// Only a bar of Linux shows it.
+    title: Option<String>,
     first: Shown,
     lines: Vec<Line>,
     click: Option<Does>,
@@ -124,7 +126,8 @@ pub struct Tray {
 impl fmt::Debug for Tray {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut shown = f.debug_struct("Tray");
-        shown.field("name", &self.name).finish_non_exhaustive()
+        shown.field("name", &self.name).field("title", &self.title);
+        shown.finish_non_exhaustive()
     }
 }
 
@@ -134,10 +137,18 @@ impl Tray {
     pub fn new(name: &str, first: Shown) -> Self {
         Self {
             name: name.into(),
+            title: None,
             first,
             lines: vec![Line::Gap],
             click: None,
         }
+    }
+
+    /// The application's name for people, which a bar of Linux may show; without it that is `name`.
+    #[must_use]
+    pub fn title(mut self, text: &str) -> Self {
+        self.title = Some(text.into());
+        self
     }
 
     /// A line of the menu, and what it does. It is done on the thread of the icon, which stands
@@ -199,7 +210,10 @@ mod tests {
     fn a_tray_says_which_one_it_is() {
         let line = "x".into();
         let picture = Picture::draw(1, |_, _| None);
-        let tray = Tray::new("example-tray", Shown { picture, line });
-        assert_eq!(format!("{tray:?}"), r#"Tray { name: "example-tray", .. }"#);
+        let tray = Tray::new("example-tray", Shown { picture, line }).title("Example");
+        assert_eq!(
+            format!("{tray:?}"),
+            r#"Tray { name: "example-tray", title: Some("Example"), .. }"#
+        );
     }
 }
