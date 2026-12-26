@@ -16,6 +16,7 @@ pub use gpu::Gpu;
 
 use std::convert::Infallible;
 use std::fmt::{self, Display};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::mpsc;
 
@@ -71,24 +72,38 @@ pub fn run(source: &Source) -> Result<Infallible, Error> {
     let begin = |name: &str, socket: PathBuf, rate: u32| {
         // One of its own: each encoder has the queues of its device to itself.
         let gpu = Gpu::open()?;
-        let (source, tell) = (source.clone(), tell.clone());
-        std::thread::Builder::new()
-            .name(name.into())
-            .spawn(move || {
-                let Err(error) = serve::serve(&gpu, &source, &socket, rate);
-                // The other one was first, and nobody waits any more.
-                let _ = tell.send(error);
-            })
-            .map_err(because("no thread"))
+        let source = source.clone();
+        beside(name, tell.clone(), move || {
+            serve::serve(&gpu, &source, &socket, rate)
+        })
     };
     begin("picture", source.socket.clone(), source.rates.whole())?;
     if let Some(rate) = source.rates.small() {
         begin("picture-small", small_socket(&source.socket), rate)?;
     }
-    drop(tell);
-    Err(ended
-        .recv()
-        .unwrap_or_else(|_| Error("a thread of the picture panicked".into())))
+    Err(ended.recv().map_err(because("no thread"))?)
+}
+
+/// Runs it on a thread and tells how it ended, also when it panicked: the program has to end then,
+/// or nobody would start the picture again.
+fn beside(
+    name: &str,
+    tell: mpsc::Sender<Error>,
+    run: impl FnOnce() -> Result<Infallible, Error> + Send + 'static,
+) -> Result<(), Error> {
+    let work = move || {
+        let error = match catch_unwind(AssertUnwindSafe(run)) {
+            Ok(Err(error)) => error,
+            Err(_) => Error("a thread of the picture panicked".into()),
+        };
+        // When the other one was first, nobody waits any more.
+        let _ = tell.send(error);
+    };
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(work)
+        .map(drop)
+        .map_err(because("no thread"))
 }
 
 /// Why the card cannot be used, or no more.
@@ -113,4 +128,23 @@ impl std::error::Error for Error {}
 /// With what was done, in front of the error.
 fn because<E: Display>(what: impl Display) -> impl FnOnce(E) -> Error {
     move |error| Error(format!("{what}: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_panic_ends_the_program_like_an_error() {
+        let (tell, ended) = mpsc::channel();
+        // The other picture goes on and holds the channel.
+        let _other = tell.clone();
+        beside("one", tell.clone(), || panic!("the driver")).unwrap();
+        let limit = std::time::Duration::from_secs(10);
+        let error = ended.recv_timeout(limit).unwrap();
+        assert_eq!(error.to_string(), "a thread of the picture panicked");
+        beside("two", tell, || Err(Error("the card is lost".into()))).unwrap();
+        let error = ended.recv_timeout(limit).unwrap();
+        assert_eq!(format!("{error:?}"), "the card is lost");
+    }
 }

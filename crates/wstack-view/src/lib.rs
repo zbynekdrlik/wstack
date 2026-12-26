@@ -29,7 +29,7 @@ mod serve;
 pub mod socket;
 
 #[cfg(feature = "serve")]
-pub use serve::View;
+pub use serve::{Upgrade, View};
 
 use std::path::{Path, PathBuf};
 

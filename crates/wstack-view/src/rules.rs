@@ -209,6 +209,11 @@ impl Flow {
         self.new_decoder(in_it);
     }
 
+    /// There is a new connection: what the writer drew meanwhile was never on its way here.
+    pub fn new_connection(&mut self) {
+        self.last = None;
+    }
+
     pub fn lost(&self) -> u64 {
         self.lost
     }
@@ -680,6 +685,28 @@ mod tests {
         assert!(is_silent(6000.0, 3));
         assert!(!is_silent(5999.0, 24), "it was asked quickly");
         assert!(!is_silent(60_000.0, 1), "a page in the background");
+    }
+
+    #[test]
+    fn what_was_drawn_while_nobody_was_connected_is_not_lost() {
+        let mut flow = Flow::default();
+        let head = |number| PictureHead {
+            key: true,
+            codec: Codec::H264,
+            width: 1280,
+            height: 720,
+            number,
+            grid_ns: 0,
+            encoded_ns: 0,
+        };
+        flow.came(&head(1), 0, 0.0);
+        flow.came(&head(3), 0, 33.0);
+        assert_eq!(flow.lost(), 1);
+        flow.new_connection();
+        assert_eq!(flow.came(&head(18_000), 0, 600_000.0), Step::Decode);
+        assert_eq!(flow.lost(), 1);
+        flow.came(&head(18_002), 0, 600_033.0);
+        assert_eq!(flow.lost(), 2);
     }
 
     #[test]

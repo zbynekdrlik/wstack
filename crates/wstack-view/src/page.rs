@@ -53,7 +53,7 @@ pub struct Shown {
     pub stream: Option<Stream>,
     /// What decodes it; `None` before the browser was asked.
     pub decoder: Option<Decoder>,
-    /// How it goes; `None` without two pictures.
+    /// How it goes; `None` while there is no picture.
     pub numbers: Option<Numbers>,
     /// Pictures that came to this page's stream and never to its canvas.
     pub lost: u64,
@@ -65,8 +65,8 @@ impl Player {
     /// Plays the picture whose WebSocket the server has at `path`, such as `/ws/picture`. `tell` is
     /// called at every change, no more than a few times a second.
     ///
-    /// The server is connected only when the browser can decode, and only while the page can be
-    /// seen: a hidden page lets go of it after ten seconds.
+    /// The server is connected only when the browser has decoders at all, and only while the page can
+    /// be seen: a hidden page lets go of it after ten seconds.
     ///
     /// # Panics
     ///
@@ -344,6 +344,11 @@ fn connect(shared: &Shared) {
             work.link = Link::Open;
             work.state = State::Starting;
             work.detail.clear();
+            // What was before says nothing about this connection, and the page's own clock may have
+            // stood still while the computer slept.
+            work.flow.new_connection();
+            work.recent = Recent::default();
+            work.clock = Clock::default();
             work.ask(Ask::Seen(0));
             work.trying = false;
             work.heard = now();
@@ -508,20 +513,25 @@ impl Work {
             (Some(_), _) => Some(Decoder::Software),
             (None, chosen) => chosen.as_ref().map(|(_, decoder)| *decoder),
         };
+        let why = why(&Facts {
+            secure: can.secure,
+            webcodecs: can.webcodecs,
+            other_format: self.other_format,
+            link: self.link,
+            state: self.state,
+            decoder,
+            drawn_ago: self.recent.last_at().map(|at| now() - at),
+        });
         Shown {
-            why: why(&Facts {
-                secure: can.secure,
-                webcodecs: can.webcodecs,
-                other_format: self.other_format,
-                link: self.link,
-                state: self.state,
-                decoder,
-                drawn_ago: self.recent.last_at().map(|at| now() - at),
-            }),
-            detail: self.detail.clone(),
+            why,
+            detail: if self.link == Link::Open {
+                self.detail.clone()
+            } else {
+                String::new()
+            },
             stream: self.chosen.as_ref().map(|(stream, _)| stream.clone()),
             decoder,
-            numbers: self.recent.numbers(),
+            numbers: self.recent.numbers().filter(|_| why.is_none()),
             lost: self.flow.lost(),
             clock_error_ms: self.clock.error_ms(),
         }

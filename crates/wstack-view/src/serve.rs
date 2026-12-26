@@ -12,8 +12,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::body::Bytes;
+use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{Message as Frame, WebSocket, WebSocketUpgrade};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{Notify, broadcast, watch};
 use tokio::task::JoinHandle;
@@ -31,9 +32,18 @@ const DEAD: Duration = Duration::from_secs(10);
 /// The page's words are nine bytes at most.
 const LONGEST_WORD: usize = 64;
 
+/// A page's request for the WebSocket, as an application's handler takes it. It is no error of the
+/// handler when it is none: a page whose WebSocket was refused asks like that how it stands.
+pub type Upgrade = Result<WebSocketUpgrade, WebSocketUpgradeRejection>;
+
 /// One picture of one program at the card, for all pages that watch it. Clones are the same one.
+/// With the last of them it ends, and the pages are let go.
 #[derive(Clone, Debug)]
-pub struct View(Arc<Streams>);
+pub struct View {
+    streams: Arc<Streams>,
+    /// The sessions see when it goes.
+    here: watch::Sender<()>,
+}
 
 /// The picture as it is, and the one in fewer bits for lines that do not carry it.
 #[derive(Debug)]
@@ -85,18 +95,21 @@ impl View {
         let small = Hub::new(small_socket(socket), steps.len());
         let link = |hub: &Arc<Hub>| tokio::spawn(link(hub.clone(), steps.clone(), on.clone()));
         let links = vec![link(&whole), link(&small)];
-        Self(Arc::new(Streams {
-            whole,
-            small,
-            steps,
-            links,
-        }))
+        Self {
+            streams: Arc::new(Streams {
+                whole,
+                small,
+                steps,
+                links,
+            }),
+            here: watch::channel(()).0,
+        }
     }
 
     /// How many pages watch now.
     #[must_use]
     pub fn viewers(&self) -> usize {
-        self.0.whole.viewers() + self.0.small.viewers()
+        self.streams.whole.viewers() + self.streams.small.viewers()
     }
 
     /// The answer to a page's WebSocket. Whether it may see the picture has to be known before; when
@@ -104,20 +117,46 @@ impl View {
     ///
     /// A page whose WebSocket is refused asks the same address for its status, because the browser
     /// does not tell it: with 401 or 403 it knows that nobody is logged in, and with 404 that there
-    /// is no picture here.
+    /// is no picture here. So the handler takes an [`Upgrade`], and looks at the login before it
+    /// calls this:
+    ///
+    /// ```
+    /// # use axum::{http::{HeaderMap, StatusCode}, response::Response};
+    /// # struct Door;
+    /// # impl Door {
+    /// #     fn who(&self, _: &HeaderMap) -> Result<String, StatusCode> { Err(StatusCode::UNAUTHORIZED) }
+    /// #     async fn over(&self, _: &HeaderMap, _: &str) {}
+    /// # }
+    /// # static DOOR: Door = Door;
+    /// async fn picture(
+    ///     view: wstack_view::View,
+    ///     headers: HeaderMap,
+    ///     page: wstack_view::Upgrade,
+    /// ) -> Result<Response, StatusCode> {
+    ///     let name = DOOR.who(&headers)?;
+    ///     Ok(view.answer(page, async move { DOOR.over(&headers, &name).await }))
+    /// }
+    /// ```
     pub fn answer(
         &self,
-        page: WebSocketUpgrade,
+        page: Upgrade,
         until: impl Future<Output = ()> + Send + 'static,
     ) -> Response {
-        let streams = self.0.clone();
+        let page = match page {
+            Ok(page) => page,
+            Err(no) => return no.into_response(),
+        };
+        let streams = self.streams.clone();
+        let mut here = self.here.subscribe();
         page.max_message_size(LONGEST_WORD)
+            .max_frame_size(LONGEST_WORD)
             .on_upgrade(async move |page| {
                 let socket = streams.whole.socket.display();
                 tracing::info!(%socket, "a page watches");
                 let why = tokio::select! {
                     why = session(&streams, page) => why,
                     () = until => "it may not any more",
+                    _ = here.changed() => "there is no picture any more",
                 };
                 tracing::info!(%socket, why, "a page watches no more");
             })

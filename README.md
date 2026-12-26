@@ -124,19 +124,26 @@ All of them are on [pages/look](pages/look/src/main.rs). Without `page` nothing 
 A live picture has three programs. The one at the graphics card is a few lines around the part, with a unit of its own (`Restart=always`), because the card's driver may take it down:
 
 ```rust
-let mut source = Source::new(ShareName::new("example/picture")?, "/run/example/picture.sock");
-// The web server has to be in this group.
-source.group = Some(gid);
-Err(wstack_view::card::run(&source).unwrap_err())
+fn main() -> Result<Infallible, Box<dyn Error>> {
+    let mut source = Source::new(ShareName::new("example/picture")?, "/run/example/picture.sock");
+    // The web server has to be in this group.
+    source.group = Some(985);
+    wstack_view::card::run(&source).map_err(Into::into)
+}
 ```
 
 The web server gives it to every page that may see it. The program encodes only while a page watches:
 
 ```rust
 let view = View::new(Path::new("/run/example/picture.sock"), &Rates::default());
-// The route is the application's, with its login in front. `until` lets a page go.
-let name = door.who(&headers)?;
-Ok(view.answer(page, async move { door.over(&headers, &name).await }))
+// The route is the application's. It takes an `Upgrade` and looks at the login first, so that a page
+// can tell a login that has ended from a server that is gone.
+let picture = async move |headers: HeaderMap, page: wstack_view::Upgrade| {
+    let name = door.who(&headers)?;
+    // The page is let go when this returns.
+    let until = async move { door.over(&headers, &name).await };
+    Ok::<_, StatusCode>(view.answer(page, until))
+};
 ```
 
 The page gives a canvas and says in its own words why there is no picture:

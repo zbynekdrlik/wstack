@@ -103,6 +103,7 @@ jobs:
         with: { tool: cargo-nextest }
       - run: cargo clippy --locked --workspace --all-features --all-targets -- -D warnings
       - run: cargo nextest run --locked --workspace --all-features
+      - run: cargo test --locked --workspace --all-features --doc
       - run: cargo doc --locked --workspace --all-features --no-deps
         env: { RUSTDOCFLAGS: -D warnings }
 

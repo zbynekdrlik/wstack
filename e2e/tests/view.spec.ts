@@ -97,6 +97,7 @@ test('a page that nobody sees lets the card alone', async ({ page }) => {
   });
   await picture.open();
   await picture.moves();
+  const lost = await picture.lost();
   await page.evaluate(() => Object.assign(window, { unseen: true }));
   // For a moment nothing changes.
   await page.waitForTimeout(5000);
@@ -106,6 +107,8 @@ test('a page that nobody sees lets the card alone', async ({ page }) => {
   expect(await picture.is('pages')).toBe(0);
   await page.evaluate(() => Reflect.deleteProperty(window, 'unseen'));
   await picture.moves();
+  // What nobody was there for is not lost: that would be hundreds.
+  expect(await picture.lost()).toBeLessThan(lost + 90);
   expect(said).toEqual([]);
 });
 

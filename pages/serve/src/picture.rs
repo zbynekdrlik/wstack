@@ -13,14 +13,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::Router;
 use axum::extract::Path;
-use axum::extract::ws::WebSocketUpgrade;
-use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use tokio::process::{Child, Command};
 use tokio::sync::watch;
-use wstack_view::{Rates, View};
+use wstack_view::{Rates, Upgrade, View};
 
 /// One test's picture.
 struct Picture {
@@ -75,7 +73,7 @@ impl Picture {
         Ok(())
     }
 
-    fn answer(&self, page: WebSocketUpgrade) -> Response {
+    fn answer(&self, page: Upgrade) -> Response {
         let mut ends = self.ends.subscribe();
         self.view.answer(page, async move {
             // Its sender goes only with the picture.
@@ -95,7 +93,7 @@ pub fn routes() -> Router {
         picture.becomes(&what)?;
         Ok::<_, StatusCode>(picture.view.viewers().to_string())
     };
-    let watch = async move |Path(name): Path<String>, page: Result<WebSocketUpgrade, _>| {
+    let watch = async move |Path(name): Path<String>, page: Upgrade| {
         if name == "locked" {
             return StatusCode::UNAUTHORIZED.into_response();
         }
@@ -106,8 +104,7 @@ pub fn routes() -> Router {
             };
             match page {
                 Ok(_) if std::mem::take(&mut picture.mute) => None,
-                Ok(page) => Some(picture.answer(page)),
-                Err(no) => Some(WebSocketUpgradeRejection::into_response(no)),
+                page => Some(picture.answer(page)),
             }
         };
         match answer {

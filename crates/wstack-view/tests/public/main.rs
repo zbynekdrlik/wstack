@@ -9,14 +9,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::Router;
-use axum::extract::ws::WebSocketUpgrade;
 use axum::routing::get;
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::watch;
 use tokio_tungstenite::tungstenite::Message as Frame;
 use wstack_view::message::{Ask, Codec, Message, PictureHead, State};
 use wstack_view::socket::{Client, Server};
-use wstack_view::{Rates, View, unix_ns};
+use wstack_view::{Rates, Upgrade, View, unix_ns};
 
 const LIMIT: Duration = Duration::from_secs(20);
 
@@ -28,7 +27,7 @@ struct Place {
 /// The web server of an application. Gives the address of the WebSocket; a page is let go when
 /// `ends` is `true`.
 async fn serve(view: View, ends: watch::Receiver<bool>) -> String {
-    let answer = async move |page: WebSocketUpgrade| {
+    let answer = async move |page: Upgrade| {
         let mut ends = ends.clone();
         view.answer(page, async move {
             if ends.wait_for(|ends| *ends).await.is_err() {
@@ -252,6 +251,32 @@ async fn a_page_that_may_not_any_more_is_let_go() {
     page.closes().await;
     until("the program is let go", || program.gone()).await;
     assert_eq!(view.viewers(), 0);
+}
+
+/// An application that reads its settings anew makes another view of the same program.
+#[tokio::test]
+async fn a_view_that_is_dropped_leaves_the_program_to_the_next() {
+    let place = Place::new();
+    let server = Arc::new(Server::bind(&place.socket, None).unwrap());
+    let view = Arc::new(std::sync::Mutex::new(Some(place.view())));
+    let answer = {
+        let view = view.clone();
+        async move |page: Upgrade| {
+            let view = view.lock().unwrap().clone().unwrap();
+            view.answer(page, std::future::pending())
+        }
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}/ws/picture", listener.local_addr().unwrap());
+    let web = Router::new().route("/ws/picture", get(answer));
+    tokio::spawn(async move { axum::serve(listener, web).await.unwrap() });
+    let mut old = Page::open(&url).await;
+    let program = accept(&server).await;
+    *view.lock().unwrap() = Some(place.view());
+    old.closes().await;
+    until("the program is let go", || program.gone()).await;
+    let _new = Page::open(&url).await;
+    accept(&server).await;
 }
 
 /// 100 pictures of 1 MB: far more than the buffers on the way hold, so the page that takes none
