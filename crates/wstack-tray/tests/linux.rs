@@ -331,8 +331,19 @@ fn its_menu_says_how_the_application_is_and_does_what_it_is_given() {
     let labels: Vec<_> = lines(&menu).into_iter().map(|line| line.1).collect();
     assert_eq!(labels, ["all is well", "", "Open", "Copy", "", "Exit"]);
 
+    // A bar keeps the place of each picture for good, so the same one is not given again.
+    let picture = || {
+        let all = fs::read_dir(&own).unwrap();
+        all.map(|one| one.unwrap().path()).collect::<Vec<_>>()
+    };
+    let before = picture();
+    *desk.says.lock().unwrap() = Some(r#""all is still well""#.into());
+    first("all is still well");
+    assert_eq!(picture(), before);
+
     *desk.says.lock().unwrap() = None;
     first("it does not answer");
+    assert_ne!(picture(), before);
 
     // There is no place for the picture for a while.
     fs::remove_dir_all(&own).unwrap();
