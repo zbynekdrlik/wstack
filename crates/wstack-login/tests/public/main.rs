@@ -307,7 +307,13 @@ async fn a_logout_that_cannot_be_written_is_told() {
     };
     let left = leave().await;
     assert_eq!(left.status(), StatusCode::INTERNAL_SERVER_ERROR);
-    assert!(!left.headers().contains_key(header::SET_COOKIE));
+    let gone = left.headers().get_all(header::SET_COOKIE).iter();
+    let gone: Vec<_> = gone.map(|gone| gone.to_str().unwrap()).collect();
+    assert_eq!(gone.len(), 2, "nobody is in on this browser: {gone:?}");
+    assert!(
+        gone.iter()
+            .all(|gone| gone.contains("=; ") && gone.contains("Max-Age=0"))
+    );
     std::fs::remove_dir_all(&file).unwrap();
     assert_eq!(leave().await.status(), StatusCode::NO_CONTENT);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "{}");

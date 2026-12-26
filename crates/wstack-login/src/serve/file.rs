@@ -170,6 +170,27 @@ mod tests {
     }
 
     #[test]
+    fn what_is_wrong_in_a_file_is_told_without_what_is_in_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("pins.json");
+        for (text, why) in [
+            (
+                "{\"everybody\": 2468}",
+                "what is there does not belong there, line 1 column 18",
+            ),
+            ("{\"everybody\":\n2468x}", "it is no JSON, line 2 column 5"),
+            (
+                "{\"everybody\": \"2468",
+                "it ends too early, line 1 column 19",
+            ),
+        ] {
+            std::fs::write(&file, text).unwrap();
+            let error = read::<std::collections::BTreeMap<String, String>>(&file).unwrap_err();
+            assert_eq!(error.to_string(), format!("{}: {why}", file.display()));
+        }
+    }
+
+    #[test]
     fn a_file_that_is_not_there_is_empty_and_a_wrong_one_is_named() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("numbers.json");
