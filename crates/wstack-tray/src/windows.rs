@@ -9,13 +9,14 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_FILE_NOT_FOUND, HANDLE, HWND, LPARAM, WAIT_ABANDONED, WAIT_OBJECT_0, WPARAM,
+    CloseHandle, ERROR_FILE_NOT_FOUND, HANDLE, HWND, LPARAM, LRESULT, WAIT_ABANDONED,
+    WAIT_OBJECT_0, WPARAM,
 };
 use windows::Win32::System::Threading::{
     CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, INFINITE, MUTEX_MODIFY_STATE, OpenEventW,
     OpenMutexW, ReleaseMutex, SYNCHRONIZATION_SYNCHRONIZE, SetEvent, WaitForSingleObject,
 };
-use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass, ShellExecuteW};
 /// A message as Windows has it, of the crate `windows` 0.62; `windows-sys` has the same behind a
 /// pointer.
 pub use windows::Win32::UI::WindowsAndMessaging::MSG as Message;
@@ -96,6 +97,10 @@ pub fn run<A: Clone + PartialEq + 'static>(mut tray: Tray<A>, turn: Turn<A>) -> 
     let mut bar = Bar::new(tray, turn, None)?;
     let window = HWND(bar.icon().window_handle().cast());
     let end = End::hear(&end, window)?;
+    // SAFETY: the window is of this thread, and the function is there for good.
+    if !unsafe { SetWindowSubclass(window, Some(hear_bar), 1, new_bar() as usize) }.as_bool() {
+        tracing::warn!("the log is not told of a new bar");
+    }
     let own = std::env::current_exe()?.display().to_string();
     let (mut looks, mut looked) = (0, Instant::now());
     let mut is_known = false;
@@ -103,7 +108,9 @@ pub fn run<A: Clone + PartialEq + 'static>(mut tray: Tray<A>, turn: Turn<A>) -> 
         pump(&mut before);
         // SAFETY: a plain call.
         if !unsafe { IsWindow(Some(window)) }.as_bool() {
-            return Err(io::Error::other("another program closed the icon"));
+            // As `taskkill` without `/F` does.
+            tracing::info!("another program closed the icon");
+            return Ok(Ended::ByProgram);
         }
         if !bar.turn()? {
             return Ok(Ended::ByHand);
@@ -264,17 +271,42 @@ fn keep_shown(own: &str, window: HWND) -> io::Result<bool> {
 fn add_again(window: HWND) -> io::Result<()> {
     // SAFETY: plain calls; the window is the icon's.
     unsafe {
-        let new_bar = RegisterWindowMessageW(w!("TaskbarCreated"));
-        PostMessageW(Some(window), new_bar, WPARAM(0), LPARAM(0))?;
+        PostMessageW(Some(window), new_bar(), OURS, LPARAM(0))?;
     }
     Ok(())
 }
 
+/// Marks the message of [`add_again`], which the library does not look at.
+const OURS: WPARAM = WPARAM(1);
+
+/// The message that a new bar sends to every window.
+fn new_bar() -> u32 {
+    // SAFETY: a plain call; the name is there for good.
+    unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) }
+}
+
+/// Tells the log of a new bar, for which the library adds the icon again. `bar` is its message.
+unsafe extern "system" fn hear_bar(
+    window: HWND,
+    message: u32,
+    what: WPARAM,
+    more: LPARAM,
+    _: usize,
+    bar: usize,
+) -> LRESULT {
+    if message != 0 && message as usize == bar && what != OURS {
+        tracing::info!("the bar is new, and the icon is added again");
+    }
+    // SAFETY: what Windows gave to this function.
+    unsafe { DefSubclassProc(window, message, what, more) }
+}
+
 /// Puts `text` where the next paste takes it from.
 pub fn copy(text: &str) {
+    let letters = text.chars().count();
     match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(text)) {
-        Ok(()) => tracing::info!(text, "copied"),
-        Err(error) => tracing::error!(text, %error, "nothing was copied"),
+        Ok(()) => tracing::info!(letters, "copied"),
+        Err(error) => tracing::error!(letters, %error, "nothing was copied"),
     }
 }
 

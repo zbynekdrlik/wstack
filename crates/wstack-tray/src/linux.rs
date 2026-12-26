@@ -55,7 +55,7 @@ pub fn run<A: Clone + PartialEq + 'static>(tray: Tray<A>, turn: Turn<A>) -> io::
 /// running, on the thread of the icon.
 pub fn copy(text: &str) {
     gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).set_text(text);
-    tracing::info!(text, "copied");
+    tracing::info!(letters = text.chars().count(), "copied");
 }
 
 /// Opens the page at `url` in a browser: in a new window of Firefox when there is one, otherwise in

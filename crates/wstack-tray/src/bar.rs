@@ -28,6 +28,8 @@ pub struct Bar<A> {
     /// When the system was last told all of it and did not take it. At the start that is so: the
     /// library does not say when the system refused the icon itself.
     refused: Option<Instant>,
+    /// Whether the icon is there, as the log was last told.
+    is_there: Option<bool>,
     /// It did not take the last change, for whoever adds the icon again and takes this back.
     #[cfg(windows)]
     pub is_to_add: bool,
@@ -62,6 +64,11 @@ fn meant<A: Clone>(
         Some(does) if button == Button::Left => Some(Event::Does(does.clone())),
         _ => menu.is_empty().then(|| Event::Click(button, place(*rect))),
     }
+}
+
+/// Whether the log has to be told that it `is` so now: only when that is new.
+fn is_news(told: &mut Option<bool>, is: bool) -> bool {
+    told.replace(is) != Some(is)
 }
 
 /// What is different: the picture, the text over the icon, and its first line. Those below may have
@@ -128,6 +135,7 @@ impl<A: Clone + PartialEq> Bar<A> {
             turn,
             shown: tray.first,
             refused: Some(now.checked_sub(EVERY).unwrap_or(now)),
+            is_there: None,
             #[cfg(windows)]
             is_to_add: false,
         })
@@ -222,8 +230,11 @@ impl<A: Clone + PartialEq> Bar<A> {
             io::Result::Ok(())
         };
         let changed = change();
-        if let (Err(error), None) = (&changed, self.refused) {
-            tracing::warn!(%error, "the icon stays as it was for now");
+        if is_news(&mut self.is_there, changed.is_ok()) {
+            match &changed {
+                Ok(()) => tracing::info!("the icon is there"),
+                Err(error) => tracing::warn!(%error, "the icon is refused, and is tried again"),
+            }
         }
         self.refused = changed.is_err().then(Instant::now);
         #[cfg(windows)]
@@ -299,6 +310,14 @@ mod tests {
         let click = clicked(MouseButton::Left, MouseButtonState::Up);
         let after = |since| meant(&click, Some(&7), &[], Some(since)).is_some();
         assert!(after(DOUBLE) && !after(DOUBLE - Duration::from_millis(1)));
+    }
+
+    #[test]
+    fn the_log_hears_once_that_the_icon_is_refused_and_once_that_it_is_there() {
+        let mut told = None;
+        let told = [false, false, true, true, false].map(|is| is_news(&mut told, is));
+        assert_eq!(told, [true, false, true, false, true]);
+        assert!(is_news(&mut None, true));
     }
 
     #[test]
