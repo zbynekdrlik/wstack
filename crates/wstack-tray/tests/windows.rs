@@ -93,17 +93,10 @@ fn a_session_has_one_and_the_next_version_can_end_it() {
     assert_eq!(end(), Some(4), "there is none yet");
     let nobody = "http://127.0.0.1:9/";
     let mut first = Process(example().arg(nobody).spawn().unwrap());
-    // It is there a moment after its program has started.
-    let start = Instant::now();
-    loop {
-        let mut second = Process(example().arg(nobody).spawn().unwrap());
-        std::thread::sleep(Duration::from_secs(1));
-        if let Some(status) = second.0.try_wait().unwrap() {
-            assert_eq!(status.code(), Some(3));
-            break;
-        }
-        assert!(start.elapsed() < Duration::from_secs(20), "both are there");
-    }
+    // Only once it has its icon is it the first: two that start together may come in any order.
+    tell(first.0.id(), 0, 0);
+    let second = example().arg(nobody).status().unwrap();
+    assert_eq!(second.code(), Some(3));
     assert_eq!(first.0.try_wait().unwrap(), None);
     open_menu(first.0.id());
     let start = Instant::now();

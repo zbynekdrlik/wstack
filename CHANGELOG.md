@@ -2,6 +2,10 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.10.1
+
+- Only a test of `wstack-tray` is different. Nothing to do for an application.
+
 ## 0.10.0
 
 - `wstack-look`: `page::PinPage` is the whole page on which somebody logs in with a PIN: a keypad for a finger, the keys of a keyboard, and the same look on a PC, a tablet and a phone. With `digits=4` a PIN is tried with its last digit; without, there is a key ENTER. What to do: `<PinPage name="…" version="…" digits=4 enter=move |pin| async move { page::enter(None, &pin).await.refused() } />` in place of the application's own page, which goes.
