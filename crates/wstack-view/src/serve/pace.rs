@@ -29,6 +29,9 @@ const TRY: Duration = Duration::from_secs(30);
 const LONGEST_TRY: Duration = Duration::from_secs(30 * 60);
 /// A step tried for so long is a good one.
 const PROVEN: Duration = Duration::from_secs(60);
+/// So long it stays at the whole stream when the program cannot make the one in fewer bits: each try
+/// is a short time without a picture.
+const REFUSED: Duration = Duration::from_secs(60);
 /// While pictures are left out, an answer that takes longer does not come any more.
 const GONE: Duration = Duration::from_secs(20);
 /// More pictures than this without a single answer: somebody who gives none, and no page of ours.
@@ -85,6 +88,8 @@ pub struct Pace {
     /// This step was tried from the one below and is not proven yet.
     tried: bool,
     patience: Duration,
+    /// Until then there is only the whole stream.
+    refused: Option<Instant>,
 }
 
 impl Pace {
@@ -102,6 +107,7 @@ impl Pace {
             since: now,
             tried: false,
             patience: TRY,
+            refused: None,
             steps,
         }
     }
@@ -109,6 +115,22 @@ impl Pace {
     /// Its place among the rates.
     pub fn step(&self) -> usize {
         self.step
+    }
+
+    /// There is no stream in fewer bits: back to the whole one, of which pictures are left out then.
+    pub fn refused(&mut self, now: Instant) {
+        self.step = 0;
+        self.late.clear();
+        self.narrow = None;
+        self.tried = false;
+        self.since = now;
+        self.patience = TRY;
+        self.refused = Some(now + REFUSED);
+    }
+
+    /// The whole program is gone. The next one may have both streams.
+    pub fn program_gone(&mut self) {
+        self.refused = None;
     }
 
     /// A picture was given to the socket.
@@ -234,7 +256,7 @@ impl Pace {
     /// The line does not carry more than `step`. Being late alone does not say so: the internet
     /// stops now and then for everybody, and that is no reason to stay at a small stream.
     fn lower(&mut self, step: usize, now: Instant) {
-        if step <= self.step {
+        if step <= self.step || self.refused.is_some_and(|until| now < until) {
             return;
         }
         if self.tried {
@@ -492,6 +514,26 @@ mod tests {
     }
 
     const SECOND: Duration = Duration::from_secs(1);
+
+    #[test]
+    fn without_a_second_encoder_it_stays_at_the_whole_stream_for_a_minute() {
+        let start = Instant::now();
+        let mut pace = answering(start);
+        pace.lower(3, start);
+        pace.tried = true;
+        pace.patience = TRY * 4;
+        pace.refused(start);
+        assert_eq!((pace.step(), pace.tried, pace.patience), (0, false, TRY));
+        assert!(pace.narrow.is_none());
+        pace.lower(3, start + REFUSED - SECOND);
+        assert_eq!(pace.step(), 0);
+        pace.lower(3, start + REFUSED);
+        assert_eq!(pace.step(), 3, "and then it is tried again");
+        pace.refused(start);
+        pace.program_gone();
+        pace.lower(3, start);
+        assert_eq!(pace.step(), 3, "another program");
+    }
 
     #[test]
     fn a_picture_is_late_after_the_limit_and_not_at_it() {

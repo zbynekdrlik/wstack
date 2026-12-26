@@ -27,6 +27,9 @@ use crate::{Rates, small_socket, unix_ns};
 const RING: usize = 8;
 /// From a lost program to the next attempt.
 const AGAIN: Duration = Duration::from_secs(1);
+/// The stream in fewer bits is refused for so long: then there is none. The program tries again twice
+/// a second, and a page that was alone has only just let go of the encoder it had.
+const REFUSED: Duration = Duration::from_millis(1500);
 /// A viewer that takes nothing for so long is gone.
 const DEAD: Duration = Duration::from_secs(10);
 /// The page's words are nine bytes at most.
@@ -193,6 +196,15 @@ impl Hub {
         self.at.borrow().iter().sum()
     }
 
+    /// The pictures from now on, a key picture soon, and how the way stands.
+    fn joined(&self) -> (broadcast::Receiver<Bytes>, watch::Receiver<Bytes>) {
+        let pictures = self.pictures.subscribe();
+        let mut status = self.status.subscribe();
+        status.mark_changed();
+        self.key.notify_one();
+        (pictures, status)
+    }
+
     fn say(&self, state: State, detail: &str) {
         let message = Bytes::from(Message::Status(state, detail).encode());
         self.status.send_if_modified(|last| {
@@ -315,6 +327,16 @@ impl<'a> Seat<'a> {
         hub.at.send_modify(|at| at[step] += 1);
         Self { hub, step }
     }
+
+    /// Says whether the stream is another one there.
+    fn moves(&mut self, streams: &'a Streams, step: usize) -> bool {
+        // The new seat before the old one goes: somebody watches all the time.
+        let new = Self::new(streams, step);
+        tracing::info!(bits = streams.steps[step], "a page gets another stream");
+        let is_other = !std::ptr::eq(new.hub, self.hub);
+        *self = new;
+        is_other
+    }
 }
 
 impl Drop for Seat<'_> {
@@ -326,15 +348,14 @@ impl Drop for Seat<'_> {
 /// Serves a page until it goes; says why it did.
 async fn session(streams: &Streams, mut page: WebSocket) -> &'static str {
     let mut seat = Seat::new(streams, 0);
-    let mut pictures = seat.hub.pictures.subscribe();
-    let mut status = seat.hub.status.subscribe();
-    status.mark_changed();
+    let (mut pictures, mut status) = seat.hub.joined();
     let mut pace = Pace::new(streams.steps.clone(), Instant::now());
     // A decoder starts at a key picture, here and after a gap.
     let mut wait_for_key = true;
     // The page has pictures and shall not hear that another stream only begins.
     let mut hide_start = false;
-    seat.hub.key.notify_one();
+    // When the page gives up the stream in fewer bits, while that one is refused.
+    let mut back: Option<tokio::time::Instant> = None;
     loop {
         let message = tokio::select! {
             // The order matters: the status that ends the pictures comes after the last one.
@@ -359,20 +380,15 @@ async fn session(streams: &Streams, mut page: WebSocket) -> &'static str {
             },
             picture = pictures.recv() => match picture {
                 Ok(picture) => {
+                    // It is there, so it is not refused, whatever its last word was.
+                    back = None;
                     let now = pace.next(Instant::now());
                     if pace.step() != seat.step {
                         // The new seat before the old one goes: somebody watches all the time.
-                        let new = Seat::new(streams, pace.step());
-                        tracing::info!(bits = streams.steps[new.step], "a page gets another stream");
-                        let is_other = !std::ptr::eq(new.hub, seat.hub);
-                        seat = new;
-                        if is_other {
-                            pictures = seat.hub.pictures.subscribe();
-                            status = seat.hub.status.subscribe();
-                            status.mark_changed();
+                        if seat.moves(streams, pace.step()) {
+                            (pictures, status) = seat.hub.joined();
                             hide_start = true;
                             wait_for_key = true;
-                            seat.hub.key.notify_one();
                             continue;
                         }
                     }
@@ -408,16 +424,40 @@ async fn session(streams: &Streams, mut page: WebSocket) -> &'static str {
             changed = status.changed() => match changed {
                 Ok(()) => {
                     let said = status.borrow_and_update().clone();
-                    let starts =
-                        matches!(Message::decode(&said), Ok(Message::Status(State::Starting, _)));
-                    if hide_start && starts {
+                    let state = match Message::decode(&said) {
+                        Ok(Message::Status(state, _)) => Some(state),
+                        _ => None,
+                    };
+                    // That it is tried once more ends no refusal.
+                    if (hide_start || back.is_some()) && state == Some(State::Starting) {
                         continue;
+                    }
+                    if seat.step > 0 && matches!(state, Some(State::Refused | State::NoProgram)) {
+                        // The page is not told: the whole stream may well be there.
+                        back.get_or_insert_with(|| tokio::time::Instant::now() + REFUSED);
+                        continue;
+                    }
+                    back = None;
+                    if state == Some(State::NoProgram) {
+                        pace.program_gone();
                     }
                     hide_start = false;
                     said
                 }
                 Err(_) => return "the server ends",
             },
+            () = tokio::time::sleep_until(back.unwrap_or_else(tokio::time::Instant::now)),
+                if back.is_some() =>
+            {
+                tracing::warn!("there is no stream in fewer bits, a page goes back to the whole one");
+                back = None;
+                pace.refused(Instant::now());
+                seat.moves(streams, 0);
+                (pictures, status) = seat.hub.joined();
+                hide_start = true;
+                wait_for_key = true;
+                continue;
+            }
         };
         match tokio::time::timeout(DEAD, page.send(Frame::Binary(message))).await {
             Ok(Ok(())) => {}

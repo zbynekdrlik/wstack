@@ -20,19 +20,32 @@ const WHOLE: usize = 250_000;
 /// The same at 16 Mbit/s, the most of the steps that a line of 20 Mbit/s carries.
 const SMALL: usize = 16_000_000 / 8 / 30;
 
+/// All that a page hears that has its picture.
+const PLAYS: [State; 2] = [State::Starting, State::Live];
+
 /// The program's end of one socket: thirty pictures a second in the bit rate it is asked for, a key picture
-/// first and when one is asked for.
+/// first and when one is asked for. While its socket is moved away it is as good as gone.
 fn program(socket: &Path) {
+    program_after(socket, Duration::ZERO);
+}
+
+/// The same, but each time it is refused an encoder for so long.
+fn program_after(socket: &Path, refused: Duration) {
     let server = Server::bind(socket, None).unwrap();
+    let socket = socket.to_path_buf();
     std::thread::spawn(move || {
         loop {
             let client = server.accept().unwrap();
+            if !refused.is_zero() {
+                client.send(&Message::Status(State::Refused, "no more encoders"));
+                std::thread::sleep(refused);
+            }
             client.send(&Message::Status(State::Live, ""));
             let start = Instant::now();
             for n in 0u32.. {
                 let due = start + Duration::from_secs(1) * n / 30;
                 std::thread::sleep(due.saturating_duration_since(Instant::now()));
-                if client.gone() {
+                if client.gone() || !socket.exists() {
                     break;
                 }
                 let now = unix_ns();
@@ -98,8 +111,8 @@ fn seen(number: u64) -> Frame {
 }
 
 /// A page that answers each picture as the real one does. Gives the pictures of `length` that came
-/// after `settled`.
-async fn watch(addr: SocketAddr, settled: Duration, length: Duration) -> Vec<Came> {
+/// after `settled`. It is told nothing but what it `may` be.
+async fn watch(addr: SocketAddr, may: &[State], settled: Duration, length: Duration) -> Vec<Came> {
     let url = format!("ws://{addr}/ws/picture");
     let (mut page, _) = tokio_tungstenite::connect_async(url).await.unwrap();
     page.send(seen(0)).await.unwrap();
@@ -111,8 +124,10 @@ async fn watch(addr: SocketAddr, settled: Duration, length: Duration) -> Vec<Cam
         let Frame::Binary(bytes) = frame.expect("in time").expect("open").unwrap() else {
             panic!("only binary messages");
         };
-        let Message::Picture(head, stream) = Message::decode(&bytes).unwrap() else {
-            continue;
+        let (head, stream) = match Message::decode(&bytes).unwrap() {
+            Message::Picture(head, stream) => (head, stream),
+            Message::Status(state, _) if may.contains(&state) => continue,
+            other => panic!("it is told {other:?}"),
         };
         let late = Duration::from_nanos((unix_ns() - head.encoded_ns).max(0) as u64);
         page.send(seen(head.number)).await.unwrap();
@@ -149,8 +164,18 @@ async fn a_line_that_is_too_narrow_gets_a_smaller_stream_in_time() {
         view.viewers()
     };
     let (outside, hall, viewers) = tokio::join!(
-        watch(narrow, Duration::from_secs(5), Duration::from_secs(4)),
-        watch(server, Duration::from_secs(1), Duration::from_secs(8)),
+        watch(
+            narrow,
+            &PLAYS,
+            Duration::from_secs(5),
+            Duration::from_secs(4)
+        ),
+        watch(
+            server,
+            &PLAYS,
+            Duration::from_secs(1),
+            Duration::from_secs(8)
+        ),
         both,
     );
     assert_eq!(viewers, 2);
@@ -167,4 +192,85 @@ async fn a_line_that_is_too_narrow_gets_a_smaller_stream_in_time() {
     assert!(hall.len() >= 29 * 8, "{} in 8 s", hall.len());
     assert!(hall.iter().all(|c| c.size == WHOLE && c.fits));
     assert!(p95(&hall) < Duration::from_millis(100));
+}
+
+/// A page on a line of 20 Mbit/s, of a program whose whole stream is there: what came to it in five
+/// seconds, when all is settled.
+async fn on_a_narrow_line(place: &Place) -> Vec<Came> {
+    on_a_narrow_line_after(place, &PLAYS, Duration::from_secs(8)).await
+}
+
+async fn on_a_narrow_line_after(place: &Place, may: &[State], settled: Duration) -> Vec<Came> {
+    program(&place.socket);
+    let url = super::serve(place.view(), super::never()).await;
+    let server: SocketAddr = url.split('/').nth(2).unwrap().parse().unwrap();
+    let narrow = line(server, 20e6 / 8.0).await;
+    watch(narrow, may, settled, Duration::from_secs(5)).await
+}
+
+fn is_the_whole_one(came: &[Came]) {
+    assert!(came.len() >= 5 * 3, "{} in 5 s", came.len());
+    assert!(came.iter().all(|c| c.size == WHOLE && c.fits));
+}
+
+/// The driver gives only so many encoders to all programs of the machine together.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_narrow_line_keeps_the_whole_stream_when_the_small_one_is_refused() {
+    let place = Place::new();
+    let small = Server::bind(&small_socket(&place.socket), None).unwrap();
+    let (tell, tried) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        loop {
+            let client = small.accept().unwrap();
+            let _ = tell.send(());
+            // The program begins anew each time, and that is no sign of a picture.
+            while !client.gone() {
+                client.send(&Message::Status(State::Refused, "no more encoders"));
+                std::thread::sleep(Duration::from_millis(250));
+                client.send(&Message::Status(State::Starting, ""));
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        }
+    });
+    is_the_whole_one(&on_a_narrow_line(&place).await);
+    assert_eq!(tried.try_iter().count(), 1, "the small one was tried once");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_narrow_line_keeps_the_whole_stream_when_there_is_no_small_one() {
+    is_the_whole_one(&on_a_narrow_line(&Place::new()).await);
+}
+
+/// A page that was alone has only just let go of the encoder that the small stream needs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_small_stream_that_is_refused_for_a_moment_is_waited_for() {
+    let place = Place::new();
+    program_after(&small_socket(&place.socket), Duration::from_millis(700));
+    let came = on_a_narrow_line(&place).await;
+    assert!(came.len() >= 25 * 5, "{} in 5 s", came.len());
+    assert!(came.iter().all(|c| c.size == SMALL && c.fits));
+}
+
+/// Such as with an update: that is no encoder that is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_that_begins_again_gives_the_small_stream_soon() {
+    let place = Place::new();
+    let sockets = [place.socket.clone(), small_socket(&place.socket)];
+    program(&sockets[1]);
+    let again = async {
+        tokio::time::sleep(Duration::from_secs(6)).await;
+        let away = |socket: &Path| socket.with_extension("away");
+        for socket in &sockets {
+            std::fs::rename(socket, away(socket)).unwrap();
+        }
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        for socket in &sockets {
+            std::fs::rename(away(socket), socket).unwrap();
+        }
+    };
+    let may = [State::Starting, State::Live, State::NoProgram];
+    let watching = on_a_narrow_line_after(&place, &may, Duration::from_secs(20));
+    let (came, ()) = tokio::join!(watching, again);
+    assert!(came.len() >= 25 * 5, "{} in 5 s", came.len());
+    assert!(came.iter().all(|c| c.size == SMALL && c.fits));
 }

@@ -3,11 +3,17 @@
 //!
 //! The program itself is the application's, a few lines around [`run`]; `examples/card` is one. It
 //! has to be of its own, not a part of the web server: the driver of the card may hang or die, and
-//! only this program may do so with it. Its unit has `Restart=always`, because every error ends it.
+//! only this program may do so with it.
+//!
+//! Its unit has `Restart=always`, because every error ends the program. A driver that hangs is no
+//! error, and only systemd can end the program then, so the unit has `Type=notify` and
+//! `WatchdogSec=30` too: [`run`] tells systemd when it listens (of several pictures the first that
+//! does), and that the program works for as long as nothing is stuck.
 //!
 //! What such a unit needs besides: the devices `/dev/nvidia*`, a group that may read the share and
 //! one that the web server is in, and no `MemoryDenyWriteExecute=`, which the driver does not bear.
 
+mod alive;
 mod gpu;
 mod serve;
 
@@ -18,9 +24,12 @@ use std::convert::Infallible;
 use std::fmt::{self, Display};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, mpsc};
 
 use card_share::ShareName;
+
+use self::alive::Work;
 
 use crate::message::Codec;
 use crate::{Rates, small_socket};
@@ -69,16 +78,26 @@ impl Source {
 /// tried again.
 pub fn run(source: &Source) -> Result<Infallible, Error> {
     let (tell, ended) = mpsc::channel();
-    let begin = |name: &str, socket: PathBuf, rate: u32| {
+    let small = source.rates.small();
+    let not_ready = Arc::new(AtomicUsize::new(1 + usize::from(small.is_some())));
+    let begin = |name: &'static str, socket: PathBuf, rate: u32| {
+        let work = Work::new(name);
+        work.begin();
         // One of its own: each encoder has the queues of its device to itself.
         let gpu = Gpu::open()?;
         let source = source.clone();
+        let not_ready = not_ready.clone();
+        let ready = move || {
+            if not_ready.fetch_sub(1, Ordering::AcqRel) == 1 {
+                alive::ready();
+            }
+        };
         beside(name, tell.clone(), move || {
-            serve::serve(&gpu, &source, &socket, rate)
+            serve::serve(&gpu, &source, &socket, rate, &work, ready)
         })
     };
     begin("picture", source.socket.clone(), source.rates.whole())?;
-    if let Some(rate) = source.rates.small() {
+    if let Some(rate) = small {
         begin("picture-small", small_socket(&source.socket), rate)?;
     }
     Err(ended.recv().map_err(because("no thread"))?)
@@ -96,6 +115,7 @@ fn beside(
             Ok(Err(error)) => error,
             Err(_) => Error("a thread of the picture panicked".into()),
         };
+        alive::ends();
         // When the other one was first, nobody waits any more.
         let _ = tell.send(error);
     };
