@@ -1,7 +1,7 @@
 //! The icon as both systems have it.
 
 use crate::menu::Lines;
-use crate::{Button, EVERY, Event, Next, Picture, Place, Shown, Tray, Turn};
+use crate::{Button, EVERY, Event, Line, Next, Picture, Place, Shown, Tray, Turn};
 use std::io;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -38,7 +38,7 @@ pub struct Bar<A> {
 fn meant<A: Clone>(
     event: &TrayIconEvent,
     click: Option<&A>,
-    has_menu: bool,
+    menu: &[Line<A>],
     since: Option<Duration>,
 ) -> Option<Event<A>> {
     let TrayIconEvent::Click {
@@ -60,7 +60,7 @@ fn meant<A: Clone>(
     };
     match click {
         Some(does) if button == Button::Left => Some(Event::Does(does.clone())),
-        _ => (!has_menu).then(|| Event::Click(button, place(*rect))),
+        _ => menu.is_empty().then(|| Event::Click(button, place(*rect))),
     }
 }
 
@@ -167,9 +167,9 @@ impl<A: Clone + PartialEq> Bar<A> {
             }
         }
         let since = self.done.map(|last| last.elapsed());
-        let has_menu = !self.shown.menu.is_empty();
+        let menu = &self.shown.menu;
         let mut clicks = TrayIconEvent::receiver().try_iter();
-        Ok(clicks.find_map(|event| meant(&event, self.click.as_ref(), has_menu, since)))
+        Ok(clicks.find_map(|event| meant(&event, self.click.as_ref(), menu, since)))
     }
 
     /// `false` when it is to end.
@@ -268,22 +268,13 @@ mod tests {
     #[test]
     fn a_click_opens_the_menu_or_is_the_applications() {
         use MouseButton::{Left, Middle, Right};
-        let meant = |button, click: Option<&u8>, has_menu| {
+        let meant = |button, click: Option<&u8>, has_menu: bool| {
+            let menu: &[Line<u8>] = if has_menu { &[Line::Gap] } else { &[] };
             assert_eq!(
-                meant(
-                    &clicked(button, MouseButtonState::Down),
-                    click,
-                    has_menu,
-                    None
-                ),
+                meant(&clicked(button, MouseButtonState::Down), click, menu, None),
                 None
             );
-            meant(
-                &clicked(button, MouseButtonState::Up),
-                click,
-                has_menu,
-                None,
-            )
+            meant(&clicked(button, MouseButtonState::Up), click, menu, None)
         };
         for button in [Left, Middle, Right] {
             assert_eq!(meant(button, None, true), None);
@@ -306,7 +297,7 @@ mod tests {
     #[test]
     fn two_quick_clicks_are_one() {
         let click = clicked(MouseButton::Left, MouseButtonState::Up);
-        let after = |since| meant(&click, Some(&7), true, Some(since)).is_some();
+        let after = |since| meant(&click, Some(&7), &[], Some(since)).is_some();
         assert!(after(DOUBLE) && !after(DOUBLE - Duration::from_millis(1)));
     }
 
