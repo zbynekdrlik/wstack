@@ -1,0 +1,768 @@
+//! The page's half: from the WebSocket to the canvas. It has nothing of Leptos, so any page can have
+//! it. The decisions are those of [`rules`](crate::rules).
+//!
+//! The browser calls back one thing at a time and never from inside a call made here, so the one
+//! [`Work`] in a `RefCell` is borrowed for a callback's whole length. The application is called only
+//! when nothing is borrowed: it may drop its [`Player`] there.
+
+mod webcodecs;
+
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::rc::Rc;
+
+use gloo_timers::callback::{Interval, Timeout};
+use wasm_bindgen::JsCast;
+use wasm_bindgen::prelude::*;
+use wasm_bindgen_futures::{JsFuture, spawn_local};
+use web_sys::HtmlCanvasElement;
+
+use self::webcodecs::{Canvas2d, EncodedVideoChunk, VideoDecoder, VideoFrame, object};
+use crate::codec;
+use crate::message::{Ask, Message, PICTURE_HEAD, PictureHead, State, WireError};
+use crate::rules::{
+    CONNECT_MS, Clock, Decoder, Drawn, Facts, Flow, Link, Numbers, Recent, Step, Why, is_silent,
+    is_unseen, pause_ms, refused, why,
+};
+
+/// How the picture goes is looked at this often, ms.
+const TICK_MS: u32 = 250;
+/// The clock is asked at each tick at first, and then at each of so many.
+const CLOCK_EVERY: u32 = 8;
+/// So many failures of the hardware decoder and the software one gets the picture.
+const HARDWARE_TRIES: u32 = 2;
+/// A server that says nothing for so long when it is asked how it stands is not there, ms.
+const LOOK_MS: u32 = 5000;
+
+/// A live picture in a canvas, until this is dropped.
+///
+/// The canvas gets the size of the picture; how large it is on the page is said in CSS. Nothing is
+/// written over it when no picture comes: the last one stays, and [`Shown::why`] says what to tell.
+pub struct Player {
+    work: Shared,
+    _tick: Interval,
+}
+
+/// What a page can tell about its picture.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Shown {
+    /// Why there is no picture; `None` while pictures come.
+    pub why: Option<Why>,
+    /// The technical words of the program at the card for it, if it has some.
+    pub detail: String,
+    pub stream: Option<Stream>,
+    /// What decodes it; `None` before the browser was asked.
+    pub decoder: Option<Decoder>,
+    /// How it goes; `None` without two pictures.
+    pub numbers: Option<Numbers>,
+    /// Pictures that came to this page's stream and never to its canvas.
+    pub lost: u64,
+    /// The delay in the numbers is at most so many ms wrong.
+    pub clock_error_ms: Option<f64>,
+}
+
+impl Player {
+    /// Plays the picture whose WebSocket the server has at `path`, such as `/ws/picture`. `tell` is
+    /// called at every change, no more than a few times a second.
+    ///
+    /// The server is connected only when the browser can decode, and only while the page can be
+    /// seen: a hidden page lets go of it after ten seconds.
+    ///
+    /// # Panics
+    ///
+    /// When the canvas has given another kind of context than 2D before.
+    #[must_use]
+    pub fn new(canvas: HtmlCanvasElement, path: &str, tell: impl FnMut(&Shown) + 'static) -> Self {
+        let opaque = object(&[("alpha", false.into())]);
+        let context = canvas
+            .get_context_with_context_options("2d", &opaque)
+            .ok()
+            .flatten()
+            .expect("the canvas has a 2D context");
+        let window = web_sys::window().expect("a page has a window");
+        let work = Shared {
+            work: Rc::new(RefCell::new(Work::new(canvas, context.unchecked_into()))),
+            told: Rc::new(RefCell::new(Told {
+                last: None,
+                tell: Box::new(tell),
+            })),
+            path: path.into(),
+            can: Can {
+                secure: window.is_secure_context(),
+                webcodecs: webcodecs::available(),
+            },
+        };
+        connect(&work);
+        let tick = Interval::new(TICK_MS, {
+            let work = work.clone();
+            move || {
+                work.work.borrow_mut().tick();
+                leave_a_dead_connection(&work);
+                see_whether_it_is_seen(&work);
+                work.tell();
+            }
+        });
+        // Not from inside this call: the application has no player yet.
+        spawn_local({
+            let work = work.clone();
+            async move { work.tell() }
+        });
+        Self { work, _tick: tick }
+    }
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        let mut work = self.work.work.borrow_mut();
+        work.ended = true;
+        work.again = None;
+        let _ = work.take_decoder();
+        let socket = work.socket.take();
+        drop(work);
+        if let Some(socket) = socket {
+            socket.leave();
+        }
+    }
+}
+
+/// What the callbacks hold.
+#[derive(Clone)]
+struct Shared {
+    work: Rc<RefCell<Work>>,
+    told: Rc<RefCell<Told>>,
+    path: Rc<str>,
+    can: Can,
+}
+
+/// What the browser has for this page.
+#[derive(Clone, Copy)]
+struct Can {
+    secure: bool,
+    webcodecs: bool,
+}
+
+struct Told {
+    last: Option<Shown>,
+    tell: Box<dyn FnMut(&Shown)>,
+}
+
+impl Shared {
+    /// Says how it goes, when that is new. Nothing may be borrowed.
+    fn tell(&self) {
+        let now = {
+            let work = self.work.borrow();
+            if work.ended {
+                return;
+            }
+            work.shown(self.can)
+        };
+        // Whoever is told changes the page, and that does not lead back here.
+        let mut told = self.told.borrow_mut();
+        if told.last.as_ref() != Some(&now) {
+            (told.tell)(&now);
+            told.last = Some(now);
+        }
+    }
+}
+
+struct Work {
+    canvas: HtmlCanvasElement,
+    context: Canvas2d,
+    ended: bool,
+    /// Since when nobody can see the page.
+    hidden: Option<f64>,
+    /// It was hidden for so long that the picture was let go.
+    asleep: bool,
+    /// The next attempt to connect.
+    again: Option<Timeout>,
+
+    socket: Option<Socket>,
+    link: Link,
+    /// The socket is there and neither open nor closed yet.
+    trying: bool,
+    /// When the last message came, or the connection was begun.
+    heard: f64,
+    /// Questions about the clock since then.
+    unanswered: u32,
+    attempts: u32,
+    state: State,
+    detail: String,
+    other_format: bool,
+
+    clock: Clock,
+    flow: Flow,
+    recent: Recent,
+    ticks: u32,
+
+    decoder: Option<Running>,
+    /// Which decoder takes the stream of this kind.
+    chosen: Option<(Stream, Decoder)>,
+    /// The browser is being asked about it.
+    choosing: bool,
+    hardware_failures: u32,
+    /// Counts up through all decoders; the browser gives it back with the picture.
+    timestamp: u32,
+}
+
+/// What comes, and what its decoder is set up for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stream {
+    /// As browsers name it, `avc1.640032`.
+    pub codec: String,
+    pub width: u16,
+    pub height: u16,
+}
+
+/// The open socket and its handlers (dropped with it).
+struct Socket {
+    ws: web_sys::WebSocket,
+    _on_open: Closure<dyn FnMut()>,
+    _on_message: Closure<dyn FnMut(web_sys::MessageEvent)>,
+    _on_close: Closure<dyn FnMut()>,
+}
+
+/// The decoder at work.
+struct Running {
+    decoder: VideoDecoder,
+    stream: Stream,
+    hardware: bool,
+    /// What it has and has not given back: timestamp, head, size, when it came.
+    waiting: VecDeque<(u32, PictureHead, usize, f64)>,
+    _output: Closure<dyn FnMut(VideoFrame)>,
+    _error: Closure<dyn FnMut(JsValue)>,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        // one that failed is closed already
+        let _ = self.decoder.close();
+    }
+}
+
+impl Socket {
+    /// Its close would come late, and nobody waits for it.
+    fn leave(self) {
+        self.ws.set_onopen(None);
+        self.ws.set_onmessage(None);
+        self.ws.set_onclose(None);
+        // Nothing is wrong when it is closing already.
+        let _ = self.ws.close();
+    }
+}
+
+fn log(words: &str) {
+    web_sys::console::log_1(&format!("[view] {words}").into());
+}
+
+/// The page's own clock, ms.
+fn now() -> f64 {
+    web_sys::window()
+        .and_then(|window| window.performance())
+        .map_or(0.0, |clock| clock.now())
+}
+
+/// The browser itself notices only after minutes that the other machine is gone.
+fn leave_a_dead_connection(shared: &Shared) {
+    let socket = {
+        let mut work = shared.work.borrow_mut();
+        let ago = now() - work.heard;
+        let gone = work.link == Link::Open && is_silent(ago, work.unanswered);
+        if !gone && !(work.trying && ago >= CONNECT_MS) {
+            return;
+        }
+        work.socket.take()
+    };
+    log("no answer from the server");
+    if let Some(socket) = socket {
+        socket.leave();
+    }
+    closed(shared);
+}
+
+/// Lets go of the picture while nobody can see it, and takes it again.
+fn see_whether_it_is_seen(shared: &Shared) {
+    let is_hidden = web_sys::window()
+        .and_then(|window| window.document())
+        .is_some_and(|document| document.hidden());
+    let mut work = shared.work.borrow_mut();
+    if is_hidden {
+        let since = *work.hidden.get_or_insert_with(now);
+        if is_unseen(now() - since) && !work.asleep {
+            work.asleep = true;
+            work.again = None;
+            work.trying = false;
+            work.link = Link::Connecting;
+            work.stop_decoder();
+            let socket = work.socket.take();
+            drop(work);
+            log("nobody sees the page");
+            if let Some(socket) = socket {
+                socket.leave();
+            }
+        }
+        return;
+    }
+    work.hidden = None;
+    if std::mem::take(&mut work.asleep) {
+        work.attempts = 0;
+        drop(work);
+        connect(shared);
+    }
+}
+
+fn connect(shared: &Shared) {
+    let Some(location) = web_sys::window().map(|window| window.location()) else {
+        return;
+    };
+    {
+        let work = shared.work.borrow();
+        let is_wanted = shared.can.secure && shared.can.webcodecs && !work.ended && !work.asleep;
+        // A page that cannot decode does not make the card encode.
+        if !is_wanted || work.socket.is_some() {
+            return;
+        }
+    }
+    let scheme = match location.protocol().as_deref() {
+        Ok("https:") => "wss",
+        _ => "ws",
+    };
+    let host = location.host().unwrap_or_default();
+    let url = format!("{scheme}://{host}{}", shared.path);
+    let ws = match web_sys::WebSocket::new(&url) {
+        Ok(ws) => ws,
+        Err(error) => {
+            log(&format!("cannot open {url}: {error:?}"));
+            return again(shared);
+        }
+    };
+    ws.set_binary_type(web_sys::BinaryType::Arraybuffer);
+    let on_open = Closure::<dyn FnMut()>::new({
+        let shared = shared.clone();
+        move || {
+            log("connected");
+            let mut work = shared.work.borrow_mut();
+            work.link = Link::Open;
+            work.state = State::Starting;
+            work.detail.clear();
+            work.ask(Ask::Seen(0));
+            work.trying = false;
+            work.heard = now();
+            work.unanswered = 0;
+            work.attempts = 0;
+            work.ticks = 0;
+            drop(work);
+            shared.tell();
+        }
+    });
+    let on_message = Closure::<dyn FnMut(_)>::new({
+        let shared = shared.clone();
+        move |event: web_sys::MessageEvent| {
+            let came = now();
+            let bytes = js_sys::Uint8Array::new(&event.data());
+            if message(&shared, &bytes, came) {
+                shared.tell();
+            }
+        }
+    });
+    let on_close = Closure::<dyn FnMut()>::new({
+        let shared = shared.clone();
+        move || {
+            closed(&shared);
+            shared.tell();
+        }
+    });
+    ws.set_onopen(Some(on_open.as_ref().unchecked_ref()));
+    ws.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
+    ws.set_onclose(Some(on_close.as_ref().unchecked_ref()));
+    let mut work = shared.work.borrow_mut();
+    work.trying = true;
+    work.heard = now();
+    work.socket = Some(Socket {
+        ws,
+        _on_open: on_open,
+        _on_message: on_message,
+        _on_close: on_close,
+    });
+}
+
+/// The WebSocket has closed, or never opened. The browser does not say why, so the server is asked.
+fn closed(shared: &Shared) {
+    log("not connected");
+    let (was, _socket) = {
+        let mut work = shared.work.borrow_mut();
+        work.trying = false;
+        work.stop_decoder();
+        let was = work.link;
+        if was == Link::Open {
+            work.link = Link::Lost;
+        }
+        (was, work.socket.take())
+    };
+    if was == Link::Open {
+        return again(shared);
+    }
+    let shared = shared.clone();
+    spawn_local(async move {
+        let signal = web_sys::AbortSignal::timeout_with_u32(LOOK_MS);
+        let asked = gloo_net::http::Request::get(&shared.path)
+            .cache(web_sys::RequestCache::NoStore)
+            .abort_signal(Some(&signal))
+            .send()
+            .await;
+        {
+            let mut work = shared.work.borrow_mut();
+            if work.ended || work.asleep || work.socket.is_some() {
+                return;
+            }
+            work.link = refused(asked.ok().map(|answer| answer.status()));
+        }
+        again(&shared);
+        shared.tell();
+    });
+}
+
+fn again(shared: &Shared) {
+    let mut work = shared.work.borrow_mut();
+    if work.ended {
+        return;
+    }
+    let pause = pause_ms(work.attempts);
+    work.attempts += 1;
+    let shared = shared.clone();
+    work.again = Some(Timeout::new(pause, move || connect(&shared)));
+}
+
+/// Gives whether to tell at once and not only at the next tick.
+fn message(shared: &Shared, bytes: &js_sys::Uint8Array, came: f64) -> bool {
+    // A key picture is read whole, for its parameter sets; of the other pictures the head is enough
+    let head = bytes.subarray(0, PICTURE_HEAD as u32).to_vec();
+    let all = if Message::is_picture(&head) && !Message::is_key(&head) {
+        head
+    } else {
+        bytes.to_vec()
+    };
+    let mut work = shared.work.borrow_mut();
+    work.heard = came;
+    work.unanswered = 0;
+    match Message::decode(&all) {
+        Ok(Message::Picture(head, stream)) => {
+            // At once, whatever becomes of it here: the server measures the way with it
+            work.ask(Ask::Seen(head.number));
+            work.picture(shared, &head, stream, bytes, came);
+        }
+        Ok(Message::Status(state, detail)) => {
+            if state != State::Live {
+                log(&format!("{state:?} {detail}"));
+            }
+            work.state = state;
+            work.detail = detail.into();
+            return true;
+        }
+        Ok(Message::Clock { asked, unix_ns }) => {
+            work.clock.answered(asked as f64 / 1000.0, came, unix_ns);
+        }
+        Err(e @ WireError::OtherFormat(_)) => {
+            if !work.other_format {
+                log(&e.to_string());
+            }
+            work.other_format = true;
+        }
+        Err(e) => log(&e.to_string()),
+    }
+    false
+}
+
+impl Work {
+    fn new(canvas: HtmlCanvasElement, context: Canvas2d) -> Self {
+        Self {
+            canvas,
+            context,
+            ended: false,
+            hidden: None,
+            asleep: false,
+            again: None,
+            socket: None,
+            link: Link::Connecting,
+            trying: false,
+            heard: 0.0,
+            unanswered: 0,
+            attempts: 0,
+            state: State::Starting,
+            detail: String::new(),
+            other_format: false,
+            clock: Clock::default(),
+            flow: Flow::default(),
+            recent: Recent::default(),
+            ticks: 0,
+            decoder: None,
+            chosen: None,
+            choosing: false,
+            hardware_failures: 0,
+            timestamp: 0,
+        }
+    }
+
+    fn shown(&self, can: Can) -> Shown {
+        let decoder = match (&self.decoder, &self.chosen) {
+            (Some(running), _) if running.hardware => Some(Decoder::Hardware),
+            (Some(_), _) => Some(Decoder::Software),
+            (None, chosen) => chosen.as_ref().map(|(_, decoder)| *decoder),
+        };
+        Shown {
+            why: why(&Facts {
+                secure: can.secure,
+                webcodecs: can.webcodecs,
+                other_format: self.other_format,
+                link: self.link,
+                state: self.state,
+                decoder,
+                drawn_ago: self.recent.last_at().map(|at| now() - at),
+            }),
+            detail: self.detail.clone(),
+            stream: self.chosen.as_ref().map(|(stream, _)| stream.clone()),
+            decoder,
+            numbers: self.recent.numbers(),
+            lost: self.flow.lost(),
+            clock_error_ms: self.clock.error_ms(),
+        }
+    }
+
+    fn ask(&self, ask: Ask) {
+        if let Some(socket) = &self.socket {
+            // one that is not open is asked nothing
+            let _ = socket.ws.send_with_u8_array(&ask.encode());
+        }
+    }
+
+    fn picture(
+        &mut self,
+        shared: &Shared,
+        head: &PictureHead,
+        stream: &[u8],
+        bytes: &js_sys::Uint8Array,
+        came: f64,
+    ) {
+        let waiting = self.decoder.as_ref().map_or(0, |d| d.waiting.len());
+        match self.flow.came(head, waiting, came) {
+            Step::Decode => {}
+            Step::Skip => return,
+            Step::Drain => return self.drain(),
+            Step::StartAnew => {
+                return self.failed(&"it gives no picture back".into());
+            }
+        }
+        if head.key {
+            let codec = codec::string(head.codec, stream).unwrap_or_default();
+            let wanted = Stream {
+                codec,
+                width: head.width,
+                height: head.height,
+            };
+            if self.decoder.as_ref().is_none_or(|d| d.stream != wanted)
+                && !self.set_up(shared, wanted)
+            {
+                // this one goes too
+                self.flow.begin_again(1);
+                return;
+            }
+        }
+        let Some(running) = &mut self.decoder else {
+            return;
+        };
+        self.timestamp = self.timestamp.wrapping_add(1);
+        let data = bytes.subarray(PICTURE_HEAD as u32, bytes.length());
+        let kind = if head.key { "key" } else { "delta" };
+        let chunk = EncodedVideoChunk::new(&object(&[
+            ("type", kind.into()),
+            ("timestamp", self.timestamp.into()),
+            ("data", data.into()),
+        ]));
+        let size = bytes.length() as usize;
+        running
+            .waiting
+            .push_back((self.timestamp, *head, size, came));
+        if let Err(e) = chunk.and_then(|chunk| running.decoder.decode(&chunk)) {
+            self.failed(&e);
+        }
+    }
+
+    /// Makes the decoder for `stream`; `false` while the browser is asked which it has, or when it
+    /// has none.
+    fn set_up(&mut self, shared: &Shared, stream: Stream) -> bool {
+        // the key picture that asks for this one has come, so what follows can be decoded
+        let left = self.take_decoder();
+        self.flow.new_decoder(left);
+        let hardware = match &self.chosen {
+            Some((of, Decoder::Hardware)) if *of == stream => {
+                self.hardware_failures < HARDWARE_TRIES
+            }
+            Some((of, Decoder::Software)) if *of == stream => false,
+            Some((of, _)) if *of == stream => return false,
+            _ => {
+                self.choose(shared, stream);
+                return false;
+            }
+        };
+        let output = Closure::<dyn FnMut(_)>::new({
+            let work = shared.work.clone();
+            move |frame: VideoFrame| work.borrow_mut().draw(&frame)
+        });
+        let error = Closure::<dyn FnMut(_)>::new({
+            let work = shared.work.clone();
+            move |e: JsValue| work.borrow_mut().failed(&e)
+        });
+        let init = object(&[
+            ("output", output.as_ref().clone()),
+            ("error", error.as_ref().clone()),
+        ]);
+        let made = VideoDecoder::new(&init).and_then(|decoder| {
+            decoder.configure(&config(&stream, hardware))?;
+            Ok(decoder)
+        });
+        match made {
+            Ok(decoder) => {
+                log(&format!("{stream:?}, hardware: {hardware}"));
+                self.decoder = Some(Running {
+                    decoder,
+                    stream,
+                    hardware,
+                    waiting: VecDeque::new(),
+                    _output: output,
+                    _error: error,
+                });
+                true
+            }
+            Err(e) => {
+                self.failed(&e);
+                false
+            }
+        }
+    }
+
+    /// Asks the browser what it has for `stream`, and then for a key picture.
+    fn choose(&mut self, shared: &Shared, stream: Stream) {
+        if std::mem::replace(&mut self.choosing, true) {
+            return;
+        }
+        let shared = shared.clone();
+        spawn_local(async move {
+            let found = if supported(&stream, true).await {
+                Decoder::Hardware
+            } else if supported(&stream, false).await {
+                Decoder::Software
+            } else {
+                log(&format!("no decoder for {stream:?}"));
+                Decoder::None
+            };
+            let mut work = shared.work.borrow_mut();
+            work.choosing = false;
+            work.hardware_failures = 0;
+            work.chosen = Some((stream, found));
+            work.ask(Ask::Key);
+            drop(work);
+            shared.tell();
+        });
+    }
+
+    fn draw(&mut self, frame: &VideoFrame) {
+        let at = frame.timestamp() as u32;
+        let (width, height) = (frame.display_width(), frame.display_height());
+        // setting the size clears the canvas
+        if (self.canvas.width(), self.canvas.height()) != (width, height) {
+            self.canvas.set_width(width);
+            self.canvas.set_height(height);
+        }
+        let drawn = self.context.draw(frame, 0.0, 0.0);
+        frame.close();
+        if let Err(e) = drawn {
+            return log(&format!("not drawn: {e:?}"));
+        }
+        let Some(running) = &mut self.decoder else {
+            return;
+        };
+        while let Some((timestamp, head, size, came)) = running.waiting.pop_front() {
+            if timestamp == at {
+                let drawn = Drawn::new(&head, size, came, now(), &self.clock);
+                self.recent.drew(drawn);
+                break;
+            }
+        }
+        let is_hardware = running.hardware;
+        let left = running.waiting.len();
+        if self.flow.gave_back(left) {
+            self.ask(Ask::Key);
+        }
+        if is_hardware && self.flow.works() {
+            self.hardware_failures = 0;
+        }
+    }
+
+    /// The decoder is behind: it is to give back all it has.
+    fn drain(&mut self) {
+        log("the decoder is behind, pictures are left out");
+        let Some(running) = &self.decoder else {
+            return;
+        };
+        match running.decoder.flush() {
+            // it fails only with the decoder, which is told by its own callback or closed here
+            Ok(done) => spawn_local(async move {
+                let _ = JsFuture::from(done).await;
+            }),
+            Err(e) => self.failed(&e),
+        }
+    }
+
+    /// Closes the decoder; gives how many pictures were in it.
+    fn take_decoder(&mut self) -> usize {
+        self.decoder.take().map_or(0, |d| d.waiting.len())
+    }
+
+    fn stop_decoder(&mut self) {
+        let left = self.take_decoder();
+        self.flow.begin_again(left);
+    }
+
+    fn failed(&mut self, e: &JsValue) {
+        log(&format!("the decoder failed: {e:?}"));
+        if matches!(self.chosen, Some((_, Decoder::Hardware))) {
+            self.hardware_failures += 1;
+        }
+        self.stop_decoder();
+        self.ask(Ask::Key);
+    }
+
+    fn tick(&mut self) {
+        if self.link == Link::Open
+            && (self.ticks < CLOCK_EVERY || self.ticks.is_multiple_of(CLOCK_EVERY))
+        {
+            self.ask(Ask::Clock((now() * 1000.0) as u64));
+            self.unanswered += 1;
+        }
+        self.ticks = self.ticks.wrapping_add(1);
+    }
+}
+
+fn config(stream: &Stream, hardware: bool) -> JsValue {
+    let acceleration = if hardware {
+        "prefer-hardware"
+    } else {
+        "prefer-software"
+    };
+    object(&[
+        ("codec", stream.codec.as_str().into()),
+        ("codedWidth", stream.width.into()),
+        ("codedHeight", stream.height.into()),
+        ("hardwareAcceleration", acceleration.into()),
+        ("optimizeForLatency", true.into()),
+    ])
+}
+
+async fn supported(stream: &Stream, hardware: bool) -> bool {
+    let Ok(asked) = VideoDecoder::is_config_supported(&config(stream, hardware)) else {
+        return false;
+    };
+    let answer = JsFuture::from(asked).await;
+    answer
+        .and_then(|a| js_sys::Reflect::get(&a, &"supported".into()))
+        .is_ok_and(|yes| yes.is_truthy())
+}
