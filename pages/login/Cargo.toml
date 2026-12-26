@@ -10,7 +10,9 @@ repository.workspace = true
 [dependencies]
 leptos = { version = "0.8.23", features = ["csr"] }
 wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Location", "UrlSearchParams", "Window"] }
 wstack-login = { path = "../../crates/wstack-login", features = ["page"] }
+wstack-look = { path = "../../crates/wstack-look", features = ["page"] }
 
 [lints]
 workspace = true

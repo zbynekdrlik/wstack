@@ -2,6 +2,12 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.10.0
+
+- `wstack-look`: `page::PinPage` is the whole page on which somebody logs in with a PIN: a keypad for a finger, the keys of a keyboard, and the same look on a PC, a tablet and a phone. With `digits=4` a PIN is tried with its last digit; without, there is a key ENTER. What to do: `<PinPage name="…" version="…" digits=4 enter=move |pin| async move { page::enter(None, &pin).await.refused() } />` in place of the application's own page, which goes.
+- `wstack-login`: `Tried::refused` has the words of each answer, and how long somebody has to wait.
+- `wstack-look`: `Pad` is what is typed on such a keypad, for a page without Leptos 0.8.
+
 ## 0.9.2
 
 - `wstack-tray`: after a menu was open on Windows, the icon shows at once how the application is now. Since 0.9.0 it first went through every state of that time. Nothing to do for an application.

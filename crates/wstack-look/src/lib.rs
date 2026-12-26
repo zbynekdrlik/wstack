@@ -7,6 +7,7 @@
 //!   somebody typed.
 //! - [`Held`]: what was asked for, until the server has answered.
 //! - [`Fall`]: how a level falls.
+//! - [`Pad`]: what is typed on a keypad for a PIN.
 //!
 //! `page` draws them with Leptos 0.8, and brings the colours and the letters.
 //!
@@ -15,6 +16,7 @@
 pub mod finger;
 mod held;
 mod level;
+mod pad;
 #[cfg(feature = "page")]
 pub mod page;
 mod scale;
@@ -22,5 +24,6 @@ mod setting;
 
 pub use held::Held;
 pub use level::{Fall, Shown};
+pub use pad::{Key, Pad};
 pub use scale::Scale;
 pub use setting::{Setting, Unit, step};
