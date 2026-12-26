@@ -6,9 +6,9 @@ An application takes a part by a tag, and of the part only the half that it need
 
 ```toml
 # the server
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.6.2", features = ["serve"] }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.7.0", features = ["serve"] }
 # the page, compiled to WebAssembly
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.6.2" }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.7.0" }
 ```
 
 | Part | Without a feature | Features |
@@ -54,7 +54,7 @@ let login = Arc::new(wstack_login::Login::open(&data.join("login"), None)?);
 let door = wstack_login::Door::new(login, "example", |_| vec!["everybody".into()]);
 let router = router.merge(door.routes());
 // In each handler that is not for everybody, WebSockets too. A socket stays open after a logout:
-// close it when `door.over(&headers)` returns.
+// close it when `door.over(&headers, &name)` returns.
 let name = door.who(&headers)?;
 // It has to know where a try comes from.
 axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()).await?;

@@ -211,13 +211,38 @@ async fn a_socket_is_for_our_page_and_only_as_long_as_the_login() {
     assert_eq!(door.who(&headers(&[host])), Err(StatusCode::UNAUTHORIZED));
 
     let wait = Duration::from_millis(300);
-    let over = door.over(&program);
+    let over = door.over(&program, "engineer");
     tokio::pin!(over);
     assert!(tokio::time::timeout(wait, &mut over).await.is_err());
     assert!(pins.remove("engineer").unwrap());
     tokio::time::timeout(Duration::from_secs(5), over)
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn a_socket_ends_with_its_own_login_when_the_browser_has_a_second_one() {
+    let folder = tempfile::tempdir().unwrap();
+    let door = door(folder.path());
+    let pins = Pins::new(folder.path(), None);
+    pins.set("engineer", "9876").unwrap();
+    pins.set("anna", "1234").unwrap();
+    let web = door.routes();
+    let engineer = cookie(&enter(&web, "", "9876").await);
+    let anna = cookie(&enter(&web, "anna", "1234").await);
+    let mut headers = HeaderMap::new();
+    let both = format!("{anna}; __Host-{engineer}");
+    headers.insert(header::COOKIE, HeaderValue::from_str(&both).unwrap());
+    assert_eq!(door.who(&headers).as_deref(), Ok("engineer"));
+
+    let over = door.over(&headers, "engineer");
+    tokio::pin!(over);
+    let wait = Duration::from_millis(1_500);
+    assert!(tokio::time::timeout(wait, &mut over).await.is_err());
+    pins.set("engineer", "5555").unwrap();
+    assert_eq!(door.who(&headers).as_deref(), Ok("anna"));
+    let ended = tokio::time::timeout(Duration::from_secs(5), over).await;
+    ended.expect("it was the engineer's, and anna is somebody else");
 }
 
 #[tokio::test]
@@ -401,7 +426,7 @@ async fn a_pass_lets_a_check_in_without_a_pin_and_ends() {
     assert!(!folder.path().join("logins.json").exists());
     let mut headers = HeaderMap::new();
     headers.insert(header::COOKIE, HeaderValue::from_str(&made(2)).unwrap());
-    let over = tokio::time::timeout(Duration::from_secs(10), door.over(&headers));
+    let over = tokio::time::timeout(Duration::from_secs(10), door.over(&headers, "anna"));
     over.await.expect("its socket ends with it");
 }
 

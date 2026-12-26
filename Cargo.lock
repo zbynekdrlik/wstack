@@ -1953,7 +1953,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "listen-page"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "futures-util",
  "gloo-net",
@@ -2004,7 +2004,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "login-page"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "leptos",
  "wasm-bindgen-futures",
@@ -2013,7 +2013,7 @@ dependencies = [
 
 [[package]]
 name = "look-page"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "leptos",
  "wstack-look",
@@ -3099,7 +3099,7 @@ dependencies = [
 
 [[package]]
 name = "serve-pages"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "axum",
  "tempfile",
@@ -3187,6 +3187,15 @@ dependencies = [
  "cfg-if",
  "cpufeatures",
  "digest",
+]
+
+[[package]]
+name = "sharded-slab"
+version = "0.1.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f40ca3c46823713e0d4209592e8d6e826aa57e928f09752619fc696c499637f6"
+dependencies = [
+ "lazy_static",
 ]
 
 [[package]]
@@ -3427,6 +3436,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "thread_local"
+version = "1.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1ad99c4c6d32803332c548b1af0540b357b3f5fc0be8f6c6bfe8b2e6ae784070"
+dependencies = [
+ "cfg-if",
 ]
 
 [[package]]
@@ -3674,6 +3692,17 @@ name = "tracing-core"
 version = "0.1.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
+
+[[package]]
+name = "tracing-subscriber"
+version = "0.3.24"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9e98ad6ef3fc67ef03a0d0907ced80cb96de58862a9bcca4cb7b97405178c213"
+dependencies = [
+ "sharded-slab",
+ "thread_local",
+ "tracing-core",
+]
 
 [[package]]
 name = "tray-icon"
@@ -4266,7 +4295,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "wstack-https"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "axum",
  "axum-server",
@@ -4291,7 +4320,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-listen"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "js-sys",
  "opus",
@@ -4302,7 +4331,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-login"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "argon2",
  "axum",
@@ -4317,11 +4346,12 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
 name = "wstack-look"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "js-sys",
  "leptos",
@@ -4331,7 +4361,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-tray"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "arboard",
  "gtk",
