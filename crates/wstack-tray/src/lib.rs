@@ -153,7 +153,7 @@ pub struct Shown<A> {
 pub enum Ended {
     /// The application ended it, such as with a line of the menu.
     ByHand,
-    /// Another program did, with `end`. Only on Windows.
+    /// Another program did, with `end` or as `taskkill` does without `/F`. Only on Windows.
     ByProgram,
     /// This session has the icon already; on Linux this user, whose sessions share their folder.
     ThereIsOne,

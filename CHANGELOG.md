@@ -2,6 +2,12 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.9.1
+
+- `wstack-tray`: on Windows a polite close of the icon, such as by `taskkill` without `/F`, is `Ended::ByProgram` and no error.
+- `wstack-tray`: the log says when Windows refuses the icon, also the first time at sign-in, when it is there, and when the bar is new.
+- `wstack-tray`: `copy` logs the number of letters and no longer the text. Nothing to do for an application.
+
 ## 0.9.0
 
 - Breaking, `wstack-tray`: the menu is part of `Shown` and may change with every answer of `look`: texts, check marks (`Line::Marked`), what a line does, lines and whole submenus (`Line::More`) that come and go. An open menu stays open while its lines remain. What to do:

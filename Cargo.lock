@@ -1958,7 +1958,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "listen-page"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "futures-util",
  "gloo-net",
@@ -2009,7 +2009,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "login-page"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "leptos",
  "wasm-bindgen-futures",
@@ -2018,7 +2018,7 @@ dependencies = [
 
 [[package]]
 name = "look-page"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "leptos",
  "wstack-look",
@@ -2187,6 +2187,15 @@ checksum = "d273983c5a657a70a3e8f2a01329822f3b8c8172b73826411a55751e404a0a4a"
 dependencies = [
  "memchr",
  "minimal-lexical",
+]
+
+[[package]]
+name = "nu-ansi-term"
+version = "0.50.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3104,7 +3113,7 @@ dependencies = [
 
 [[package]]
 name = "serve-pages"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "axum",
  "tempfile",
@@ -3697,6 +3706,20 @@ name = "tracing-core"
 version = "0.1.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
+dependencies = [
+ "valuable",
+]
+
+[[package]]
+name = "tracing-log"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ee855f1f400bd0e5c02d150ae5de3840039a3f54b025156404e34c23c03f47c3"
+dependencies = [
+ "log",
+ "once_cell",
+ "tracing-core",
+]
 
 [[package]]
 name = "tracing-subscriber"
@@ -3704,9 +3727,12 @@ version = "0.3.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9e98ad6ef3fc67ef03a0d0907ced80cb96de58862a9bcca4cb7b97405178c213"
 dependencies = [
+ "nu-ansi-term",
  "sharded-slab",
+ "smallvec",
  "thread_local",
  "tracing-core",
+ "tracing-log",
 ]
 
 [[package]]
@@ -3890,6 +3916,12 @@ dependencies = [
  "serde_core",
  "wasm-bindgen",
 ]
+
+[[package]]
+name = "valuable"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
 name = "version-compare"
@@ -4300,7 +4332,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "wstack-https"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "axum",
  "axum-server",
@@ -4325,7 +4357,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-listen"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "js-sys",
  "opus",
@@ -4336,7 +4368,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-login"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "argon2",
  "axum",
@@ -4356,7 +4388,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-look"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "js-sys",
  "leptos",
@@ -4366,7 +4398,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-tray"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "arboard",
  "gtk",
@@ -4374,6 +4406,7 @@ dependencies = [
  "serde",
  "tempfile",
  "tracing",
+ "tracing-subscriber",
  "tray-icon",
  "ureq",
  "windows",

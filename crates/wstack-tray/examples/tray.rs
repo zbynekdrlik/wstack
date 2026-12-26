@@ -118,6 +118,7 @@ fn panel() -> ExitCode {
         });
     match ended {
         Ok(Ended::ByHand) if is_well.get() => ExitCode::SUCCESS,
+        Ok(Ended::ByProgram) => ExitCode::from(6),
         other => {
             eprintln!("{other:?}");
             ExitCode::FAILURE
