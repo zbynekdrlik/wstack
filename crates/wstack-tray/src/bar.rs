@@ -21,7 +21,8 @@ pub struct Bar<A> {
     icon: TrayIcon,
     lines: Lines,
     click: Option<A>,
-    clicked: Option<Instant>,
+    /// When the last thing that somebody did was done.
+    done: Option<Instant>,
     turn: Turn<A>,
     shown: Shown<A>,
     /// When the system was last told all of it and did not take it. At the start that is so: the
@@ -32,9 +33,45 @@ pub struct Bar<A> {
     pub is_to_add: bool,
 }
 
-/// Whether a click so long after the last one belongs to it.
-fn is_second(since: Option<Duration>) -> bool {
-    since.is_some_and(|since| since < DOUBLE)
+/// What a click is for the application, so long after the last thing was done: nothing when it opens
+/// the menu or belongs to the click before.
+fn meant<A: Clone>(
+    event: &TrayIconEvent,
+    click: Option<&A>,
+    has_menu: bool,
+    since: Option<Duration>,
+) -> Option<Event<A>> {
+    let TrayIconEvent::Click {
+        button,
+        button_state: MouseButtonState::Up,
+        rect,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    if since.is_some_and(|since| since < DOUBLE) {
+        return None;
+    }
+    let button = match button {
+        MouseButton::Left => Button::Left,
+        MouseButton::Right => Button::Right,
+        MouseButton::Middle => Button::Middle,
+    };
+    match click {
+        Some(does) if button == Button::Left => Some(Event::Does(does.clone())),
+        _ => (!has_menu).then(|| Event::Click(button, place(*rect))),
+    }
+}
+
+/// What is different: the picture, the text over the icon, and its first line. Those below may have
+/// numbers that never rest.
+fn different<A>(last: &Shown<A>, now: &Shown<A>) -> [bool; 3] {
+    [
+        last.picture != now.picture,
+        last.over != now.over,
+        last.over.lines().next() != now.over.lines().next(),
+    ]
 }
 
 /// So much of `text` as fits over an icon.
@@ -87,7 +124,7 @@ impl<A: Clone + PartialEq> Bar<A> {
             icon: icon.build().map_err(io::Error::other)?,
             lines,
             click: tray.click,
-            clicked: None,
+            done: None,
             turn,
             shown: tray.first,
             refused: Some(now.checked_sub(EVERY).unwrap_or(now)),
@@ -103,29 +140,12 @@ impl<A: Clone + PartialEq> Bar<A> {
 
     /// Does what was asked for since the last time; `false` when it is to end.
     pub fn turn(&mut self) -> io::Result<bool> {
-        while let Ok(MenuEvent { id }) = MenuEvent::receiver().try_recv() {
-            let does = self.lines.does(&self.shown.menu, &id).cloned();
-            // The system has changed the mark of the line by itself.
-            self.lines.show(&self.shown.menu)?;
-            if let Some(does) = does
-                && !self.tell(Some(Event::Does(does)))?
-            {
+        while let Some(event) = self.next()? {
+            if !self.tell(Some(event))? {
                 return Ok(false);
             }
-        }
-        while let Ok(event) = TrayIconEvent::receiver().try_recv() {
-            let Some(event) = self.meant(event) else {
-                continue;
-            };
-            if is_second(self.clicked.map(|last| last.elapsed())) {
-                continue;
-            }
-            let goes_on = self.tell(Some(event))?;
             // Now: a second click may have waited until it was done.
-            self.clicked = Some(Instant::now());
-            if !goes_on {
-                return Ok(false);
-            }
+            self.done = Some(Instant::now());
         }
         if !self.tell(None)? {
             return Ok(false);
@@ -137,27 +157,19 @@ impl<A: Clone + PartialEq> Bar<A> {
         Ok(true)
     }
 
-    /// What a click is for the application, unless it opens the menu.
-    fn meant(&self, event: TrayIconEvent) -> Option<Event<A>> {
-        let TrayIconEvent::Click {
-            button,
-            button_state: MouseButtonState::Up,
-            rect,
-            ..
-        } = event
-        else {
-            return None;
-        };
-        let button = match button {
-            MouseButton::Left => Button::Left,
-            MouseButton::Right => Button::Right,
-            MouseButton::Middle => Button::Middle,
-        };
-        match &self.click {
-            Some(does) if button == Button::Left => Some(Event::Does(does.clone())),
-            _ if self.shown.menu.is_empty() => Some(Event::Click(button, place(rect))),
-            _ => None,
+    fn next(&mut self) -> io::Result<Option<Event<A>>> {
+        while let Ok(MenuEvent { id }) = MenuEvent::receiver().try_recv() {
+            let does = self.lines.does(&self.shown.menu, &id).cloned();
+            // The system has changed the mark of the line by itself.
+            self.lines.show(&self.shown.menu)?;
+            if let Some(does) = does {
+                return Ok(Some(Event::Does(does)));
+            }
         }
+        let since = self.done.map(|last| last.elapsed());
+        let has_menu = !self.shown.menu.is_empty();
+        let mut clicks = TrayIconEvent::receiver().try_iter();
+        Ok(clicks.find_map(|event| meant(&event, self.click.as_ref(), has_menu, since)))
     }
 
     /// `false` when it is to end.
@@ -183,11 +195,8 @@ impl<A: Clone + PartialEq> Bar<A> {
             let menu = Box::new(menu) as Box<dyn ContextMenu>;
             self.icon.set_menu((!shown.menu.is_empty()).then_some(menu));
         }
-        let is_new = self.shown.over != shown.over;
-        // The lines below may have numbers that never rest.
-        let is_told = self.shown.over.lines().next() != shown.over.lines().next();
         // A bar of Linux keeps the place of each picture that it was ever given.
-        let is_drawn = self.shown.picture != shown.picture;
+        let [is_drawn, is_new, is_told] = different(&self.shown, &shown);
         self.shown = shown;
         if is_told {
             tracing::info!(over = self.shown.over, "the icon says");
@@ -218,8 +227,8 @@ impl<A: Clone + PartialEq> Bar<A> {
         }
         self.refused = changed.is_err().then(Instant::now);
         #[cfg(windows)]
-        {
-            self.is_to_add |= self.refused.is_some();
+        if self.refused.is_some() {
+            self.is_to_add = true;
         }
     }
 }
@@ -227,6 +236,7 @@ impl<A: Clone + PartialEq> Bar<A> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tray_icon::dpi::{PhysicalPosition, PhysicalSize};
 
     #[test]
     fn a_text_that_is_too_long_is_cut() {
@@ -241,9 +251,85 @@ mod tests {
         assert_eq!(units(&short(&format!("a{}", "😀".repeat(64)))), 126);
     }
 
+    fn clicked(button: MouseButton, button_state: MouseButtonState) -> TrayIconEvent {
+        TrayIconEvent::Click {
+            id: "x".into(),
+            position: PhysicalPosition::new(5.0, 6.0),
+            rect: Rect {
+                position: PhysicalPosition::new(-8.0, 4.0),
+                size: PhysicalSize::new(24, 40),
+            },
+            button,
+            button_state,
+            activation_token: None,
+        }
+    }
+
+    #[test]
+    fn a_click_opens_the_menu_or_is_the_applications() {
+        use MouseButton::{Left, Middle, Right};
+        let meant = |button, click: Option<&u8>, has_menu| {
+            assert_eq!(
+                meant(
+                    &clicked(button, MouseButtonState::Down),
+                    click,
+                    has_menu,
+                    None
+                ),
+                None
+            );
+            meant(
+                &clicked(button, MouseButtonState::Up),
+                click,
+                has_menu,
+                None,
+            )
+        };
+        for button in [Left, Middle, Right] {
+            assert_eq!(meant(button, None, true), None);
+        }
+        assert_eq!(meant(Left, Some(&7), true), Some(Event::Does(7)));
+        assert_eq!(meant(Right, Some(&7), true), None);
+        let place = Place {
+            x: -8,
+            y: 4,
+            width: 24,
+            height: 40,
+        };
+        let told = |button| Some(Event::Click(button, place));
+        assert_eq!(meant(Left, None, false), told(Button::Left));
+        assert_eq!(meant(Middle, None, false), told(Button::Middle));
+        assert_eq!(meant(Right, Some(&7), false), told(Button::Right));
+        assert_eq!(meant(Left, Some(&7), false), Some(Event::Does(7)));
+    }
+
     #[test]
     fn two_quick_clicks_are_one() {
-        assert!(!is_second(None) && !is_second(Some(DOUBLE)));
-        assert!(is_second(Some(DOUBLE - Duration::from_millis(1))));
+        let click = clicked(MouseButton::Left, MouseButtonState::Up);
+        let after = |since| meant(&click, Some(&7), true, Some(since)).is_some();
+        assert!(after(DOUBLE) && !after(DOUBLE - Duration::from_millis(1)));
+    }
+
+    #[test]
+    fn only_what_is_different_is_told() {
+        let shown = |red, over: &str| Shown::<u8> {
+            picture: Picture::draw(1, |_, _| Some([red, 0, 0])),
+            over: over.into(),
+            menu: Vec::new(),
+        };
+        let last = shown(1, "well\n3 us");
+        assert_eq!(different(&last, &last.clone()), [false; 3]);
+        assert_eq!(
+            different(&last, &shown(2, "well\n3 us")),
+            [true, false, false]
+        );
+        assert_eq!(
+            different(&last, &shown(1, "well\n4 us")),
+            [false, true, false]
+        );
+        assert_eq!(
+            different(&last, &shown(1, "late\n3 us")),
+            [false, true, true]
+        );
     }
 }
