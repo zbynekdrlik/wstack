@@ -283,6 +283,110 @@ async fn one_that_is_good_for_long_is_left_alone() {
     assert_eq!(bench.orders(), 0);
 }
 
+#[tokio::test]
+async fn it_is_renewed_when_the_authority_wants_it() {
+    let bench = Bench::new("wants").await;
+    let state = bench.state();
+    let mut keeper = bench.keeper(&state);
+    assert_eq!(keeper.look().await, HALF_A_DAY);
+    // It does not know, wants it later, or does not answer: the certificate is good for long.
+    for renews in [None, Some((now() + DAY, now() + 2 * DAY))] {
+        bench.site.authority.get().renews = renews;
+        assert_eq!(keeper.look().await, HALF_A_DAY);
+        assert_eq!(bench.orders(), 1);
+    }
+    assert_eq!(bench.site.authority.asked("renewal"), 2);
+    bench.site.authority.get().renews = Some((now() - 2 * DAY, now() - DAY));
+    assert_eq!(keeper.look().await, HALF_A_DAY);
+    assert_eq!((bench.orders(), bench.error()), (2, None));
+}
+
+#[tokio::test]
+async fn one_that_old_devices_would_not_trust_waits_for_the_end_of_the_other() {
+    let mut bench = Bench::new("waits").await;
+    let trust = bench.site.authority.get().trust.clone();
+    bench.site.store = bench.site.store.clone().only_from(&trust);
+    bench.site.authority.get().lasts = 20 * DAY;
+    let state = bench.state();
+    let mut keeper = bench.keeper(&state);
+    assert_eq!(keeper.look().await, HALF_A_DAY);
+    assert_eq!((bench.days(), bench.error()), (Some(20), None));
+
+    // As if it were old.
+    keeper.now.as_mut().unwrap().from = now() - 70 * DAY;
+    bench.site.authority.get().change();
+    bench.site.authority.get().lasts = 90 * DAY;
+    let waits = "a new certificate waits until this one ends, because of old devices: ";
+    for _ in 0..2 {
+        assert_eq!(keeper.look().await, HALF_A_DAY);
+        assert_eq!((bench.days(), bench.kept()), (Some(20), Some(20)));
+        assert!(bench.error().unwrap().starts_with(waits));
+        assert_eq!(bench.orders(), 2, "it is not asked for each time");
+    }
+
+    // The same after a restart, and nobody needs a token for that.
+    let token_file = bench.site.root.0.join("tls/cloudflare-token.sealed");
+    std::fs::remove_file(&token_file).unwrap();
+    let state = bench.state();
+    let mut keeper = bench.keeper(&state);
+    keeper.begin().await;
+    assert_eq!(keeper.look().await, HALF_A_DAY);
+    assert_eq!((bench.days(), bench.orders()), (Some(20), 2));
+    assert!(bench.error().unwrap().starts_with(waits));
+    bench.site.store.keep_token(&token()).unwrap();
+
+    // It takes over an hour before the end, and not a moment earlier.
+    let until = keeper.now.as_ref().unwrap().until;
+    keeper.now.as_mut().unwrap().until = now() + 3_600 + 100;
+    let rest = keeper.look().await.as_secs();
+    assert!((90..=100).contains(&rest), "{rest}");
+    keeper.now.as_mut().unwrap().until = now() + 3_600;
+    assert_eq!(keeper.look().await, HALF_A_DAY);
+    assert_eq!((bench.days(), bench.orders()), (Some(90), 2));
+    let error = bench.error().unwrap();
+    let distrust = "old devices do not trust the certificate: ";
+    assert!(error.starts_with(distrust), "{error}");
+    assert_eq!(bench.kept(), Some(20), "the clock may be wrong");
+
+    // A week later another one is asked for, and that one is good.
+    keeper.now.as_mut().unwrap().until = until;
+    keeper.waiting.as_mut().unwrap().from = now() - 7 * DAY + 100;
+    assert_eq!(keeper.look().await, HALF_A_DAY);
+    assert_eq!((bench.days(), bench.orders()), (Some(20), 2));
+    keeper.waiting.as_mut().unwrap().from = now() - 7 * DAY;
+    let trust = bench.site.authority.get().trust.clone();
+    keeper.store = keeper.store.only_from(&trust);
+    keeper.now = Some(good_for(20));
+    assert_eq!(keeper.look().await, HALF_A_DAY);
+    assert_eq!((bench.days(), bench.kept()), (Some(90), Some(90)));
+    assert_eq!((bench.orders(), bench.error()), (3, None));
+    assert!(bench.site.store.waiting(NAME).unwrap().is_none());
+}
+
+#[tokio::test]
+async fn one_that_old_devices_would_not_trust_is_better_than_none() {
+    let mut bench = Bench::new("distrust").await;
+    let store = bench.site.store.clone();
+    bench.site.store = store.clone().for_old_devices();
+    let state = bench.state();
+    let mut keeper = bench.keeper(&state);
+    assert_eq!(keeper.look().await, HALF_A_DAY);
+    assert_eq!((bench.days(), bench.kept()), (Some(90), Some(90)));
+    let error = bench.error().unwrap();
+    assert!(error.starts_with("old devices do not trust the certificate: "));
+
+    // When they do not matter any more, one that waits is shown at once.
+    store.keep_waiting(&good_for(60)).unwrap();
+    bench.site.store = store;
+    let state = bench.state();
+    let mut keeper = bench.keeper(&state);
+    keeper.begin().await;
+    assert_eq!(bench.days(), Some(60));
+    assert_eq!(keeper.look().await, HALF_A_DAY);
+    assert_eq!((bench.kept(), bench.error()), (Some(60), None));
+    assert!(bench.site.store.waiting(NAME).unwrap().is_none());
+}
+
 #[test]
 fn after_every_failure_it_waits_twice_as_long_up_to_six_hours() {
     let minutes = |failed| pause(failed).as_secs() / 60;

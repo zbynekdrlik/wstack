@@ -47,6 +47,8 @@ let names = vec![of("page.example.org", store.clone()), of("old.example.org", st
 let config = wstack_https::config(Arc::new(wstack_https::ByName(names)))?;
 ```
 
+A page that has to open on an iPad with iOS 12 too takes `store.for_old_devices()`: a certificate that such a device would not trust is then shown only when the one before ends.
+
 The login is a router beside the application's own, and a `Door` that says whose request it is:
 
 ```rust

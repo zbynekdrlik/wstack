@@ -7,8 +7,8 @@ use crate::serve::store::{Ordered, Store};
 use crate::serve::token::Token;
 use crate::serve::{aside, http, reason, seconds};
 use instant_acme::{
-    Account, AuthorizationStatus, ChallengeType, Error, Identifier, LetsEncrypt, NewAccount,
-    NewOrder, Order, OrderStatus, RetryPolicy,
+    Account, AuthorizationStatus, CertificateIdentifier, ChallengeType, Error, Identifier,
+    LetsEncrypt, NewAccount, NewOrder, Order, OrderStatus, RetryPolicy,
 };
 use rcgen::{CertificateParams, DistinguishedName, KeyPair, PKCS_ECDSA_P384_SHA384};
 use std::time::Duration;
@@ -20,7 +20,7 @@ const SETTLES: Duration = Duration::from_secs(20);
 /// How long Let's Encrypt is asked whether it has looked at the proof, and then whether the
 /// certificate is there.
 const PATIENCE: Duration = Duration::from_secs(120);
-/// For the reason of a refusal. Without an answer there is still something to say.
+/// For the reason of a refusal, and for the time of a renewal. It goes on without an answer too.
 const WHY: Duration = Duration::from_secs(10);
 /// Let's Encrypt keeps an order for a week, in seconds.
 const WEEK: u64 = 7 * 24 * 60 * 60;
@@ -63,6 +63,35 @@ impl Acme {
             self.forget_order().await?;
         }
         fetched
+    }
+
+    /// When Let's Encrypt wants `certificate` to be renewed (ARI, RFC 9773), in seconds since
+    /// 1970. That is soon when it is about to be revoked. `None` when nobody can say.
+    pub async fn suggested(&self, certificate: &Certificate) -> Result<Option<u64>, String> {
+        let store = self.store.clone();
+        let Some(kept) = aside(move || store.account()).await? else {
+            return Ok(None);
+        };
+        let first = certificate.shown.cert.first();
+        let id = first.ok_or("there is no certificate")?;
+        let id = CertificateIdentifier::try_from(id)?;
+        let asked = async {
+            let account = Account::builder_with_http(Box::new(http::client()?));
+            let account = account.from_credentials(kept).await;
+            let account = account.map_err(|e| told("the account", &e))?;
+            match account.renewal_info(&id).await {
+                Ok((info, _)) => Ok(Some(info.suggested_window)),
+                Err(Error::Unsupported(_)) => Ok(None),
+                Err(e) => Err(told("the time of the renewal", &e)),
+            }
+        };
+        let window = tokio::time::timeout(WHY, asked).await;
+        let window = window.map_err(|_| "Let's Encrypt, the time of the renewal: no answer")??;
+        let since = |time: i64| u64::try_from(time).unwrap_or_default();
+        Ok(window.map(|window| {
+            let (start, end) = (window.start.unix_timestamp(), window.end.unix_timestamp());
+            certificate.moment(since(start), since(end))
+        }))
     }
 
     /// Has the certificate signed when nobody has yet.
