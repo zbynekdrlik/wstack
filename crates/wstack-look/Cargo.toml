@@ -21,7 +21,7 @@ version = "0.3"
 optional = true
 features = [
   "CssStyleSheet", "Document", "DomRect", "Element", "EventTarget", "FontFace", "FontFaceDescriptors",
-  "FontFaceSet", "HtmlInputElement", "KeyboardEvent", "Performance", "PointerEvent", "Window",
+  "FontFaceSet", "HtmlHeadElement", "HtmlInputElement", "KeyboardEvent", "Node", "Performance", "PointerEvent", "Window",
 ]
 
 [lints]

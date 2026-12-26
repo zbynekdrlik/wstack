@@ -2,6 +2,12 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.13.0
+
+- `wstack-look`: `PinPage` brings our look and takes it away again when it goes. What to do in an application with a look of its own: do not call `look()` for its sake, and delete what took our sheet off. Where `look()` is called all is as before.
+- `wstack-look`: a browser that makes no style sheets (Safari before 16.4) has the look too, in `<style>` elements. A content security policy has to allow them there, with `style-src 'unsafe-inline'`.
+- `wstack-look`: `PinPage` gives each key an attribute of the application, such as `mark=|key| ("data-control", format!("pin {key:?}"))`.
+
 ## 0.12.0
 
 - `wstack-view`: a page on a narrow line keeps its picture when the program cannot make the stream in fewer bits, such as when the driver gives no more encoders. It gets the whole stream with pictures left out, and the smaller one is tried again after a minute. Before, it had no picture for as long as that was so. Nothing to do for an application.

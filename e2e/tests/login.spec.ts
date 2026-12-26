@@ -156,6 +156,18 @@ test('a server that is gone is told', async ({ page }) => {
   said = [];
 });
 
+test('an application finds the keys by an attribute of its own', async ({ page }) => {
+  await open(page, 'anna');
+  await page.locator('[data-control="pin Digit(\'7\')"]').click();
+  await typed(page, 1);
+  await page.locator('[data-control="pin Back"]').click();
+  await typed(page, 0);
+  await expect(page.locator('[data-control]')).toHaveCount(12);
+  await page.goto('/login/?who=anna');
+  await expect(key(page, 'ENTER')).toBeVisible();
+  await expect(page.locator('[data-control]')).toHaveCount(0);
+});
+
 const looks = (page: Page) => page.evaluate(() => {
   const { fontFamily, backgroundColor, color } = getComputedStyle(document.body);
   return { fontFamily, backgroundColor, color, fonts: document.fonts.size };

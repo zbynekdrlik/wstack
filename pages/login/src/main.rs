@@ -32,7 +32,10 @@ fn Door(there: There) -> impl IntoView {
     };
     let version = concat!("v", env!("CARGO_PKG_VERSION"));
     match asked("digits").and_then(|digits| digits.parse::<usize>().ok()) {
-        Some(digits) => view! { <PinPage name="Example" under version digits enter /> }.into_any(),
+        Some(digits) => {
+            let mark = |key| ("data-control", format!("pin {key:?}"));
+            view! { <PinPage name="Example" under version digits enter mark /> }.into_any()
+        }
         None => view! { <PinPage name="Example" under version enter /> }.into_any(),
     }
 }

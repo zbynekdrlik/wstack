@@ -5,7 +5,7 @@
 //!
 //! [`PinPage`] is a whole page, the one on which somebody logs in.
 //!
-//! Call [`look`] first: it brings the colours, the letters and the shapes. The classes begin with
+//! Call [`look`] first, which only [`PinPage`] does not need: it brings the colours, the letters and the shapes. The classes begin with
 //! `ws-`; `ws-key` is for the application's own buttons, with `ws-on` for one that is on.
 
 mod asked;
@@ -20,7 +20,7 @@ pub use asked::{Answer, Asked};
 pub use fader::{Fader, FaderProps};
 pub use keys::{Careful, CarefulProps, Stepper, StepperProps};
 pub use level::{Level, LevelProps};
-pub use pin::{PinPage, PinPageProps};
+pub use pin::{Mark, PinPage, PinPageProps};
 pub use sheet::look;
 pub use turn::{Turn, TurnProps};
 
