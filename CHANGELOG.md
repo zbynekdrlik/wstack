@@ -2,6 +2,10 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.9.2
+
+- `wstack-tray`: after a menu was open on Windows, the icon shows at once how the application is now. Since 0.9.0 it first went through every state of that time. Nothing to do for an application.
+
 ## 0.9.1
 
 - `wstack-tray`: on Windows a polite close of the icon, such as by `taskkill` without `/F`, is `Ended::ByProgram` and no error.

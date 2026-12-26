@@ -320,15 +320,22 @@ fn asked<A: Send + 'static>(
     Ok(news)
 }
 
-/// What `look` has answered since the last time.
+/// The newest that `look` has answered since the last time: while a menu is open on Windows, its
+/// answers wait.
 fn answer<A>(news: &Receiver<Shown<A>>) -> io::Result<Option<Shown<A>>> {
-    match news.try_recv() {
-        Ok(shown) => Ok(Some(shown)),
-        Err(TryRecvError::Empty) => Ok(None),
-        // It would say for good what was true once.
-        Err(TryRecvError::Disconnected) => Err(io::Error::other(
-            "the application is not asked any more: `look` has panicked",
-        )),
+    let mut newest = None;
+    loop {
+        match news.try_recv() {
+            Ok(shown) => newest = Some(shown),
+            // The last word of a `look` that is gone is still heard, and next time it is an error:
+            // it would say for good what was true once.
+            Err(TryRecvError::Disconnected) if newest.is_none() => {
+                return Err(io::Error::other(
+                    "the application is not asked any more: `look` has panicked",
+                ));
+            }
+            Err(_) => return Ok(newest),
+        }
     }
 }
 
