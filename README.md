@@ -17,7 +17,7 @@ wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.10.0" 
 | `wstack-listen` | the rules of when a page plays, connects and gives up | `encode` (server): an Opus packet of 20 ms of sound; `send` (server): no page falls behind or stays for ever; `play` (page): the player with its volume and limiter |
 | `wstack-login` | what the two halves say to each other | `serve`: the PINs, the logins, and a guard that makes guessing slow; `page`: logs in and out, and asks who is in |
 | `wstack-tray` | the icon beside the clock with its menu, on Windows and on Linux | |
-| `wstack-look` | how a control's way is shared among its values, how a finger moves a fader, how a level falls, what is asked for and not answered yet | `page`: our colours, letters and controls, for Leptos 0.8 |
+| `wstack-look` | how a control's way is shared among its values, how a finger moves a fader, how a level falls, what is asked for and not answered yet, what is typed on a keypad | `page`: our colours, letters and controls, and the page that wants a PIN, for Leptos 0.8 |
 
 The server serves the page that it has on its own port under the public name too:
 
@@ -81,7 +81,24 @@ let door = door.telling(|event| match event.what {
 let value = wstack_login::pass(&key, "check", Duration::from_secs(600));
 ```
 
-The form is the application's: [pages/login](pages/login/src/main.rs).
+The page is `PinPage` of `wstack-look`, a keypad for a finger that a keyboard works too:
+
+```rust
+use wstack_login::{Tried, page};
+
+let enter = move |pin: String| async move {
+    let tried = page::enter(None, &pin).await;
+    if let Tried::In(_) = tried {
+        // Show the application's own page.
+        is_in.set(true);
+    }
+    tried.refused()
+};
+// Without `digits` there is a key ENTER, for PINs of different lengths.
+view! { <PinPage name="Example" under="Engineer PIN" version digits=4 enter /> }
+```
+
+[pages/login](pages/login/src/main.rs) is such a page.
 
 The icon beside the clock is a program of its own in the user's session, with the words and the picture of the application: [its example](crates/wstack-tray/examples/tray.rs). Its menu is given anew with each look at the application, and only what is different in it is changed.
 

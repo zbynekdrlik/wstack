@@ -3,6 +3,8 @@
 //! Each takes the value as a signal and gives a new one to a function; it keeps none itself. For a
 //! value that a server keeps there is [`Asked`] between the two.
 //!
+//! [`PinPage`] is a whole page, the one on which somebody logs in.
+//!
 //! Call [`look`] first: it brings the colours, the letters and the shapes. The classes begin with
 //! `ws-`; `ws-key` is for the application's own buttons, with `ws-on` for one that is on.
 
@@ -10,6 +12,7 @@ mod asked;
 mod fader;
 mod keys;
 mod level;
+mod pin;
 mod sheet;
 mod turn;
 
@@ -17,6 +20,7 @@ pub use asked::{Answer, Asked};
 pub use fader::{Fader, FaderProps};
 pub use keys::{Careful, CarefulProps, Stepper, StepperProps};
 pub use level::{Level, LevelProps};
+pub use pin::{PinPage, PinPageProps};
 pub use sheet::look;
 pub use turn::{Turn, TurnProps};
 

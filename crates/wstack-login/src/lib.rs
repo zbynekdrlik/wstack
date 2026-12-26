@@ -5,7 +5,7 @@
 //!
 //! - `serve` (server): the PINs, kept as argon2id hashes; the logins, which outlive a new version
 //!   of the server; and a guard that makes guessing slow.
-//! - `page` (browser): logs in and out, and asks who is in. The application draws the form.
+//! - `page` (browser): logs in and out, and asks who is in. `PinPage` of `wstack-look` draws the page.
 //!
 //! Without a feature there is what the two say to each other.
 
@@ -63,11 +63,38 @@ impl Tried {
             _ => Self::NoServer,
         }
     }
+
+    /// What a page says of it, and for how many seconds nobody needs to try; nothing when somebody
+    /// is in. It is what `PinPage` of `wstack-look` wants to know, which counts the seconds itself.
+    #[must_use]
+    pub fn refused(&self) -> Option<(String, u64)> {
+        let (words, wait) = match self {
+            Self::In(_) => return None,
+            Self::Wrong => ("That is not the PIN.", 0),
+            Self::Nobody => ("Nobody has this name.", 0),
+            Self::NoPin => ("No PIN was set yet.", 0),
+            Self::Wait(seconds) => ("Too many tries.", *seconds),
+            Self::NoServer => ("The server does not answer.", 0),
+        };
+        Some((words.into(), wait))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_refusal_has_its_words() {
+        let words = |tried: Tried| tried.refused().unwrap();
+        assert_eq!(Tried::In("a".into()).refused(), None);
+        assert_eq!(words(Tried::Wrong), ("That is not the PIN.".into(), 0));
+        assert_eq!(words(Tried::Nobody), ("Nobody has this name.".into(), 0));
+        assert_eq!(words(Tried::NoPin), ("No PIN was set yet.".into(), 0));
+        assert_eq!(words(Tried::Wait(7)), ("Too many tries.".into(), 7));
+        let gone = "The server does not answer.";
+        assert_eq!(words(Tried::NoServer), (gone.into(), 0));
+    }
 
     #[test]
     fn an_answer_is_told_apart() {
