@@ -211,10 +211,10 @@ mod tests {
             };
             one.leads_to(ISRG_ROOT_X1, &name, now())
         };
-        assert_eq!(read(include_str!("testing/chains/to-x1.pem"), "ye"), Ok(()));
-        let error = read(include_str!("testing/chains/to-x2.pem"), "x2").unwrap_err();
+        assert_eq!(read(include_str!("testing/chains/to-x1.crt"), "ye"), Ok(()));
+        let error = read(include_str!("testing/chains/to-x2.crt"), "x2").unwrap_err();
         assert!(error.contains("UnknownIssuer"), "{error}");
-        let error = read(include_str!("testing/chains/to-x1.pem"), "x1").unwrap_err();
+        let error = read(include_str!("testing/chains/to-x1.crt"), "x1").unwrap_err();
         assert!(error.contains("not valid for name"), "{error}");
     }
 }

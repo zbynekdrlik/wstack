@@ -22,7 +22,7 @@ const ACCOUNT: &str = "account.sealed";
 const ORDER: &str = "order.sealed";
 const TOKEN: &str = "cloudflare-token.sealed";
 /// The newest root that iOS 12 knows; it ends in 2035.
-pub(crate) const ISRG_ROOT_X1: &str = include_str!("isrg-root-x1.pem");
+pub(crate) const ISRG_ROOT_X1: &str = include_str!("isrg-root-x1.crt");
 
 /// A certificate that was ordered, until it is here.
 #[derive(Serialize, Deserialize)]
