@@ -204,14 +204,8 @@ impl Pace {
         }
         let line = bytes as f64 * 8.0 / took.as_secs_f64().max(0.001);
         let fits = |bits: &u32| f64::from(*bits) <= line * SHARE;
-        match bytes {
-            0 => 0,
-            _ => self
-                .steps
-                .iter()
-                .position(fits)
-                .unwrap_or(self.steps.len() - 1),
-        }
+        let all = self.steps.iter();
+        all.clone().position(fits).unwrap_or(all.len() - 1)
     }
 
     fn late(&mut self, now: Instant) {
@@ -489,5 +483,90 @@ mod tests {
         assert_eq!(line.pace.step(), 0);
         assert!(late < Duration::from_secs(1), "{late:?}");
         assert!((3.0..15.0).contains(&rate), "{rate}");
+    }
+
+    fn answering(now: Instant) -> Pace {
+        let mut pace = Pace::new(steps(), now);
+        pace.seen(0, now);
+        pace
+    }
+
+    const SECOND: Duration = Duration::from_secs(1);
+
+    #[test]
+    fn a_picture_is_late_after_the_limit_and_not_at_it() {
+        let start = Instant::now();
+        let mut pace = answering(start);
+        pace.sent(1, 1000, start);
+        assert_eq!(pace.next(start + FIRST), Now::Send);
+        let after = start + FIRST + Duration::from_nanos(1);
+        assert_eq!(pace.next(after), Now::Wait);
+    }
+
+    /// Nothing shows then how much the line carries, so it goes down by one step.
+    #[test]
+    fn who_is_late_again_and_again_gets_the_next_smaller_stream() {
+        for (at, step) in [([0, 3, 6, 9], 1), ([0, 3, 6, 10], 0), ([0, 4, 8, 12], 0)] {
+            let start = Instant::now();
+            let mut pace = answering(start);
+            for (number, at) in (1..).zip(at) {
+                let sent = start + SECOND * at;
+                assert_eq!(pace.next(sent), Now::Send);
+                pace.sent(number, 1000, sent);
+                let late = sent + SECOND / 2;
+                assert_eq!(pace.next(late), Now::Wait);
+                pace.seen(number, late);
+                assert_eq!(pace.next(late), Now::Anew);
+            }
+            assert_eq!(pace.step(), step, "{at:?}");
+        }
+    }
+
+    #[test]
+    fn the_line_is_what_it_carried_while_it_was_emptied() {
+        let start = Instant::now();
+        for (mbit, step) in [(70, 0), (60, 1), (20, 2), (12, 3), (7, 4), (1, 4)] {
+            let mut pace = answering(start);
+            pace.drained = Some(Drained {
+                sent: (start, start),
+                answered: (start, start + SECOND),
+                bytes: mbit * 1_000_000 / 8,
+            });
+            assert_eq!(pace.carried(), step, "{mbit}");
+        }
+    }
+
+    #[test]
+    fn narrow_is_who_was_late_again_soon_after_it_was_measured() {
+        let start = Instant::now();
+        for (late, step) in [(AGAIN - SECOND, 2), (AGAIN, 0)] {
+            let mut pace = answering(start);
+            pace.narrow = Some((start, 2));
+            pace.late.push_back(start + late);
+            pace.measured(3, start + late);
+            assert_eq!(pace.step(), step, "{late:?}");
+        }
+    }
+
+    #[test]
+    fn each_try_that_failed_is_waited_for_longer_until_one_is_proven() {
+        let start = Instant::now();
+        let mut pace = answering(start);
+        pace.tried = true;
+        pace.lower(1, start);
+        assert_eq!(pace.patience, TRY * 2);
+        pace.patience = TRY * 4;
+        // It is no try that is proven here, only a time without one.
+        assert_eq!(pace.next(start + PROVEN), Now::Send);
+        assert_eq!((pace.step(), pace.patience), (1, TRY * 4));
+        pace.tried = true;
+        assert_eq!(pace.next(start + PROVEN - SECOND), Now::Send);
+        assert_eq!((pace.step(), pace.patience), (1, TRY * 4));
+        assert_eq!(pace.next(start + PROVEN), Now::Send);
+        assert_eq!((pace.step(), pace.patience), (0, TRY));
+        pace.tried = true;
+        pace.patience = LONGEST_TRY / 2 + SECOND;
+        pace.lower(1, start);
+        assert_eq!(pace.patience, Duration::from_secs(1800));
     }
 }

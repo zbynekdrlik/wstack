@@ -18,6 +18,8 @@ use wstack_view::socket::{Client, Server};
 use wstack_view::{Rates, Upgrade, View, unix_ns};
 
 const LIMIT: Duration = Duration::from_secs(20);
+/// Longer than the pause before the program is looked for again.
+const AGAIN: Duration = Duration::from_millis(1300);
 
 struct Place {
     _dir: tempfile::TempDir,
@@ -196,8 +198,20 @@ async fn the_program_works_only_while_a_page_is_open() {
 #[tokio::test]
 async fn a_page_is_told_what_is_wrong_and_goes_on_by_itself() {
     let place = Place::new();
-    let url = place.serve().await;
+    let view = place.view();
+    let url = serve(view.clone(), never()).await;
     let mut page = Page::open(&url).await;
+    page.state(State::NoProgram).await;
+    drop(page);
+    until("the view is idle", || view.viewers() == 0).await;
+    tokio::time::sleep(AGAIN).await;
+    // Whoever comes now does not hear why the last connection ended.
+    let mut page = Page::open(&url).await;
+    let first = page.next().await;
+    assert_eq!(
+        Message::decode(&first),
+        Ok(Message::Status(State::Starting, ""))
+    );
     page.state(State::NoProgram).await;
 
     let server = Arc::new(Server::bind(&place.socket, None).unwrap());

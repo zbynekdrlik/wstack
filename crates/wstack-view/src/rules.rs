@@ -469,6 +469,9 @@ mod tests {
         for n in 1..=CLOCK_ANSWERS {
             let asked = 1000.0 * n as f64;
             clock.answered(asked, asked + 4.0, (asked as i64 + 1012) * 1_000_000);
+            if n < CLOCK_ANSWERS {
+                assert_eq!(clock.error_ms(), Some(1.0), "{n}");
+            }
         }
         assert_eq!(clock.unix_ms(0.0), Some(1010.0));
     }
@@ -666,6 +669,7 @@ mod tests {
 
         let mut recent = Recent::default();
         assert_eq!(recent.numbers(), None);
+        assert_eq!(recent.last_at(), None);
         for n in 0..200 {
             let late = if n == 150 { 40.0 } else { 0.0 };
             recent.drew(Drawn {
@@ -674,10 +678,55 @@ mod tests {
                 ..drawn
             });
         }
+        assert_eq!(recent.last_at(), Some(199.0 * 40.0));
         let n = recent.numbers().unwrap();
         assert_eq!(n.delay, Some((18.0, 58.0)));
         assert_eq!((n.card_ms, n.way_ms, n.decode_ms), (10.0, Some(3.0), 5.0));
         assert!((n.per_second - 25.0).abs() < 1e-9 && (n.mbit - 25.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_numbers_are_those_in_the_middle() {
+        let mut recent = Recent::default();
+        for n in 0..5 {
+            let n = f64::from(n);
+            recent.drew(Drawn {
+                card_ms: n * 100.0,
+                way_ms: Some(n * 10.0),
+                decode_ms: n,
+                bytes: 1000,
+                at: n * 40.0,
+            });
+        }
+        let n = recent.numbers().unwrap();
+        assert_eq!(n.delay, Some((222.0, 444.0)));
+        assert_eq!((n.card_ms, n.way_ms, n.decode_ms), (200.0, Some(20.0), 2.0));
+    }
+
+    #[test]
+    fn a_decoder_that_is_behind_gives_back_what_it_has_first() {
+        let mut flow = Flow::default();
+        // It has some of a time before, and a new beginning can be decoded all the same.
+        assert_eq!(flow.came(&head(1, true), 5, 0.0), Step::Decode);
+        assert!(!flow.gave_back(0), "it is not behind");
+        assert_eq!(flow.came(&head(2, false), MOST_AT_START, 1.0), Step::Drain);
+        assert_eq!(flow.lost(), 1);
+        assert_eq!(flow.came(&head(3, true), 5, 2.0), Step::Skip);
+        assert_eq!(flow.lost(), 2);
+        assert!(!flow.gave_back(DRAINED + 1));
+        assert!(flow.gave_back(DRAINED), "now a key picture helps");
+        assert_eq!(flow.came(&head(4, true), DRAINED, 3.0), Step::Decode);
+    }
+
+    #[test]
+    fn a_decoder_works_when_it_has_given_enough_back() {
+        let mut flow = Flow::default();
+        for _ in 1..WORKS_AFTER {
+            flow.gave_back(0);
+        }
+        assert!(!flow.works());
+        flow.gave_back(0);
+        assert!(flow.works());
     }
 
     #[test]

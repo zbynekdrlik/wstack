@@ -113,6 +113,8 @@ async fn refused(bytes: &[u8]) -> ErrorKind {
 async fn what_is_no_message_ends_the_connection() {
     let long = (MAX_MESSAGE as u32 + 1).to_le_bytes();
     assert_eq!(refused(&long).await, ErrorKind::InvalidData);
+    let longest = (MAX_MESSAGE as u32).to_le_bytes();
+    assert_eq!(refused(&longest).await, ErrorKind::UnexpectedEof);
     let other_release = [2, 0, 0, 0, 2, 200];
     assert_eq!(refused(&other_release).await, ErrorKind::InvalidData);
     assert_eq!(

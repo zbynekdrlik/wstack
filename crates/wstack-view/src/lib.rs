@@ -121,4 +121,11 @@ mod tests {
         assert_eq!(small("/run/a.b/one"), Path::new("/run/a.b/one-small"));
         assert_eq!(small("x.y.sock"), Path::new("x.y-small.sock"));
     }
+
+    #[test]
+    fn the_time_is_unix_time() {
+        let now = || std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos() as i64;
+        let before = now();
+        assert!((before..=before + 10_000_000_000).contains(&unix_ns()));
+    }
 }

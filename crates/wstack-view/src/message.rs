@@ -369,6 +369,7 @@ mod tests {
             &[2, FORMAT, 77],
             &[2, FORMAT, 5, 0xff],
             &[3, FORMAT, 1, 2],
+            &[&[3, FORMAT][..], &[0; 17]].concat(),
             &[9, FORMAT],
         ] {
             let read = Message::decode(bad);
@@ -389,8 +390,25 @@ mod tests {
             assert_eq!(Ask::bytes_after(bytes[0]), Some(bytes.len() - 1));
             assert_eq!(Ask::decode(&ask.encode()), Ok(ask));
         }
-        for bad in [&b""[..], b"X", b"KK", b"C", b"C1234567", b"C123456789"] {
+        for bad in [
+            &b""[..],
+            b"X",
+            b"KK",
+            b"C",
+            b"C1234567",
+            b"C123456789",
+            b"S1234567",
+            b"S123456789",
+        ] {
             assert!(Ask::decode(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn an_error_says_what_is_wrong() {
+        let words = |error: WireError| error.to_string();
+        assert!(words(WireError::OtherFormat(7)).contains("format 7"));
+        assert!(words(WireError::Malformed("an unknown kind")).ends_with("an unknown kind"));
+        assert!(words(WireError::TooLong(99)).contains("99"));
     }
 }

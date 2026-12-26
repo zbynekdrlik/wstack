@@ -139,13 +139,21 @@ async fn a_line_that_is_too_narrow_gets_a_smaller_stream_in_time() {
     let place = Place::new();
     program(&place.socket);
     program(&small_socket(&place.socket));
-    let url = place.serve().await;
+    let view = place.view();
+    let url = super::serve(view.clone(), super::never()).await;
     let server: SocketAddr = url.split('/').nth(2).unwrap().parse().unwrap();
     let narrow = line(server, 20e6 / 8.0).await;
-    let (outside, hall) = tokio::join!(
+    let both = async {
+        // By now one of them has the other stream.
+        tokio::time::sleep(Duration::from_secs(7)).await;
+        view.viewers()
+    };
+    let (outside, hall, viewers) = tokio::join!(
         watch(narrow, Duration::from_secs(5), Duration::from_secs(4)),
         watch(server, Duration::from_secs(1), Duration::from_secs(8)),
+        both,
     );
+    assert_eq!(viewers, 2);
     let late = p95(&outside);
     assert!(late < Duration::from_millis(200), "{late:?} late");
     assert!(outside.len() >= 25 * 4, "{} in 4 s", outside.len());

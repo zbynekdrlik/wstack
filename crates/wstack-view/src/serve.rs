@@ -426,3 +426,25 @@ async fn session(streams: &Streams, mut page: WebSocket) -> &'static str {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_view_that_goes_leaves_no_task() {
+        let tasks = || {
+            tokio::runtime::Handle::current()
+                .metrics()
+                .num_alive_tasks()
+        };
+        let view = View::new(Path::new("/nowhere/picture.sock"), &Rates::default());
+        let other = view.clone();
+        drop(view);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert_eq!(tasks(), 2);
+        drop(other);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert_eq!(tasks(), 0);
+    }
+}

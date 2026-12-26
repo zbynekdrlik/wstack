@@ -50,7 +50,8 @@ impl Messages {
             return Err(bad(WireError::TooLong(length)));
         }
         if self.buffer.len() < 4 + length {
-            self.buffer.reserve(4 + length - self.buffer.len());
+            // For large pictures: else it grows in many steps.
+            self.buffer.reserve(length);
             return Ok(None);
         }
         self.buffer.advance(4);
