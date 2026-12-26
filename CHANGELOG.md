@@ -4,6 +4,7 @@ What an application has to do is said with each breaking change.
 
 ## 0.13.0
 
+- `wstack-view`: when the card has one encoder left, the whole stream gets it. The one in fewer bits lets go of it while the whole one is refused and somebody watches it, and its pages get the whole one with pictures left out. Before, whichever came first had it, and the pages on a good line could stay without a picture. Nothing to do for an application, and the program at the card is as before.
 - `wstack-look`: `PinPage` brings our look and takes it away again when it goes. What to do in an application with a look of its own: do not call `look()` for its sake, and delete what took our sheet off. Where `look()` is called all is as before.
 - `wstack-look`: a browser that makes no style sheets (Safari before 16.4) has the look too, in `<style>` elements. A content security policy has to allow them there, with `style-src 'unsafe-inline'`.
 - `wstack-look`: `PinPage` gives each key an attribute of the application, such as `mark=|key| ("data-control", format!("pin {key:?}"))`.
