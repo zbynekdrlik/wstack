@@ -6,6 +6,7 @@
 use crate::serve::certificate::Certificate;
 use crate::serve::file::replace_private;
 use crate::serve::sealed;
+use crate::serve::seconds;
 use crate::serve::token::Token;
 use instant_acme::AccountCredentials;
 use serde::de::DeserializeOwned;
@@ -13,11 +14,15 @@ use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{BufReader, ErrorKind};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 const CERTIFICATE: &str = "certificate.sealed";
+const WAITING: &str = "waiting.sealed";
 const ACCOUNT: &str = "account.sealed";
 const ORDER: &str = "order.sealed";
 const TOKEN: &str = "cloudflare-token.sealed";
+/// The newest root that iOS 12 knows; it ends in 2035.
+pub(crate) const ISRG_ROOT_X1: &str = include_str!("isrg-root-x1.crt");
 
 /// A certificate that was ordered, until it is here.
 #[derive(Serialize, Deserialize)]
@@ -38,6 +43,8 @@ pub struct Store {
     token: Option<PathBuf>,
     /// The store that has the token, when this one is for a further name.
     first: Option<Box<Store>>,
+    /// The root that a certificate has to lead to, when that matters, as PEM.
+    root: Option<Arc<str>>,
 }
 
 impl Store {
@@ -48,7 +55,30 @@ impl Store {
             folder: folder.into(),
             token: None,
             first: None,
+            root: None,
         }
+    }
+
+    /// For a page that has to open on old devices too, such as an iPad with iOS 12, which know no
+    /// newer root of Let's Encrypt than ISRG Root X1. A new certificate that does not lead there
+    /// waits while the one before is good, and is shown only when that one ends;
+    /// [`Https::error`](crate::Https::error) says so meanwhile.
+    #[must_use]
+    pub fn for_old_devices(self) -> Store {
+        self.only_from(ISRG_ROOT_X1)
+    }
+
+    pub(crate) fn only_from(mut self, root: &str) -> Store {
+        self.root = Some(root.into());
+        self
+    }
+
+    /// Whether everybody trusts it who has to.
+    pub(crate) fn check(&self, certificate: &Certificate, name: &str) -> Result<(), String> {
+        let Some(root) = &self.root else {
+            return Ok(());
+        };
+        certificate.leads_to(root, name, seconds())
     }
 
     /// With a token that somebody else keeps, as the first line of `file`: a credential of systemd,
@@ -67,6 +97,7 @@ impl Store {
             folder: self.folder.join(name.to_ascii_lowercase()),
             token: None,
             first: Some(Box::new(self.clone())),
+            root: self.root.clone(),
         }
     }
 
@@ -114,15 +145,31 @@ impl Store {
 
     /// The certificate for `name`; an error when there is one that cannot be shown for it.
     pub fn certificate(&self, name: &str) -> Result<Option<Certificate>, String> {
-        let Some(pem) = self.text(CERTIFICATE)? else {
+        self.certificate_in(CERTIFICATE, name)
+    }
+
+    /// One that waits for the end of the other one.
+    pub(crate) fn waiting(&self, name: &str) -> Result<Option<Certificate>, String> {
+        self.certificate_in(WAITING, name)
+    }
+
+    fn certificate_in(&self, file: &str, name: &str) -> Result<Option<Certificate>, String> {
+        let Some(pem) = self.text(file)? else {
             return Ok(None);
         };
-        let read = Certificate::read(pem, name).map_err(|e| self.told(CERTIFICATE, &e))?;
+        let read = Certificate::read(pem, name).map_err(|e| self.told(file, &e))?;
         Ok(Some(read))
     }
 
     pub fn keep_certificate(&self, certificate: &Certificate) -> Result<(), String> {
         self.write(CERTIFICATE, &certificate.pem)?;
+        self.forget_order();
+        self.forget(WAITING);
+        Ok(())
+    }
+
+    pub(crate) fn keep_waiting(&self, certificate: &Certificate) -> Result<(), String> {
+        self.write(WAITING, &certificate.pem)?;
         self.forget_order();
         Ok(())
     }
@@ -139,11 +186,12 @@ impl Store {
 
     /// One that stays is too old by the time when the next certificate is due.
     pub(crate) fn forget_order(&self) {
-        if let Err(e) = std::fs::remove_file(self.folder.join(ORDER)) {
-            tracing::debug!(
-                why = self.told(ORDER, &e),
-                "no order was there, or it stays"
-            );
+        self.forget(ORDER);
+    }
+
+    fn forget(&self, name: &str) {
+        if let Err(e) = std::fs::remove_file(self.folder.join(name)) {
+            tracing::debug!(why = self.told(name, &e), "it was not there, or it stays");
         }
     }
 
@@ -273,6 +321,9 @@ mod tests {
         for store in [&store, &further] {
             assert_eq!(store.token(), Ok(Some(token())));
         }
+        assert!(further.root.is_none());
+        let further_old = store.clone().for_old_devices().also("other.example.org");
+        assert_eq!(further_old.root.as_deref(), Some(ISRG_ROOT_X1));
         further.forget_token().unwrap();
         assert_eq!(store.token(), Ok(None));
         store.forget_token().unwrap();

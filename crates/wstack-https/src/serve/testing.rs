@@ -53,7 +53,7 @@ pub fn token() -> Token {
 pub fn certificate(names: &[&str], until: u64) -> String {
     let names: Vec<String> = names.iter().map(|name| name.to_string()).collect();
     let mut wanted = CertificateParams::new(names).unwrap();
-    wanted.not_before = date(now() - 100 * DAY);
+    wanted.not_before = date(until - 90 * DAY);
     wanted.not_after = date(until);
     let key = KeyPair::generate().unwrap();
     let made = wanted.self_signed(&key).unwrap();

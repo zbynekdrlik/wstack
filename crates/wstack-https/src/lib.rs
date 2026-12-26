@@ -20,6 +20,7 @@ pub struct Https {
     /// Until when the certificate is good, in seconds since 1970. While there is none, nobody gets
     /// in.
     pub until: Option<u64>,
-    /// Why nobody gets in, or why there is no newer certificate.
+    /// Why nobody gets in, why there is no newer certificate, or, for a page that has to open on
+    /// old devices, why they do not trust it.
     pub error: Option<String>,
 }

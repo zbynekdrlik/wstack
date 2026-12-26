@@ -2,6 +2,11 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.8.0
+
+- `wstack-https`: `Store::for_old_devices` is for a page that has to open on an iPad with iOS 12 too, which knows no newer root of Let's Encrypt than ISRG Root X1. A new certificate that does not lead there waits, and the one before is shown until an hour before its end. `Https::error` says so. Only who calls it has it.
+- `wstack-https`: a certificate is renewed when Let's Encrypt suggests it (ARI), which is at once when it is about to be revoked, and else with a third of its life left. For 90 days that is a month, as before; for the shorter ones that are announced it is less often than until now. Nothing to do for an application.
+
 ## 0.7.0
 
 - Breaking, `wstack-login`: `Door::over` takes the name that `who` answered when the WebSocket was opened, `door.over(&headers, &name)`. Until now a socket went on after its own login had ended, when the browser had a second one that was still good: that of HTTPS and a plain one. An application with a way of its own around this can delete it.

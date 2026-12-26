@@ -17,6 +17,7 @@ use ring::{digest, signature};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
+use time::format_description::well_known::Rfc3339;
 
 struct Order {
     name: String,
@@ -48,6 +49,10 @@ pub struct Authority {
     pub spoils: bool,
     /// It does not know any order any more.
     pub forgetful: bool,
+    /// For so many seconds a certificate is good from now on.
+    pub lasts: u64,
+    /// From when to when it wants a certificate to be renewed, in seconds since 1970.
+    pub renews: Option<(u64, u64)>,
     /// What else happens just before it gives a certificate.
     pub meanwhile: Option<Box<dyn FnOnce() + Send>>,
     /// The address of an account, its key and the fingerprint of the key.
@@ -65,14 +70,11 @@ pub struct Double(Arc<Mutex<Authority>>);
 impl Double {
     /// Returns the address of its directory too.
     pub async fn start(cloudflare: Cloudflare) -> (String, Double) {
-        let mut own = CertificateParams::new(Vec::new()).unwrap();
-        own.is_ca = IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
-        let key = KeyPair::generate().unwrap();
-        let trust = own.self_signed(&key).unwrap().pem();
+        let (issuer, trust) = root();
         let double = Double(Arc::new(Mutex::new(Authority {
             address: String::new(),
             cloudflare,
-            issuer: Issuer::new(own, key),
+            issuer,
             trust,
             asked: Vec::new(),
             strict: false,
@@ -81,6 +83,8 @@ impl Double {
             lost: None,
             spoils: false,
             forgetful: false,
+            lasts: 90 * DAY,
+            renews: None,
             meanwhile: None,
             accounts: BTreeMap::new(),
             proved: Vec::new(),
@@ -91,6 +95,7 @@ impl Double {
         let web = Router::new()
             .route("/directory", get(directory))
             .route("/nonce", get(nonce))
+            .route("/renewal/{certificate}", get(renewal))
             .route("/{kind}", post(answer))
             .route("/{kind}/{order}", post(answer_about))
             .with_state(double.clone());
@@ -113,6 +118,15 @@ impl Double {
     }
 }
 
+/// Somebody who signs, and their own certificate.
+fn root() -> (Issuer<'static, KeyPair>, String) {
+    let mut own = CertificateParams::new(Vec::new()).unwrap();
+    own.is_ca = IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+    let key = KeyPair::generate().unwrap();
+    let trust = own.self_signed(&key).unwrap().pem();
+    (Issuer::new(own, key), trust)
+}
+
 /// Who asks, what, and the key of an account that is new.
 struct Question {
     account: String,
@@ -120,6 +134,11 @@ struct Question {
 }
 
 impl Authority {
+    /// From now on another root signs, which nobody knows who knows only the one before.
+    pub fn change(&mut self) {
+        (self.issuer, self.trust) = root();
+    }
+
     fn nonce(&mut self) -> String {
         self.given += 1;
         let nonce = format!("nonce-{}", self.given);
@@ -212,8 +231,9 @@ impl Authority {
             matches!(&names[..], [SanType::DnsName(name)] if name.as_str() == order.name),
             "{names:?}"
         );
+        request.params.use_authority_key_identifier_extension = true;
         request.params.not_before = date(now() - DAY);
-        request.params.not_after = date(now() + 90 * DAY);
+        request.params.not_after = date(now() + self.lasts);
         let signed = request.signed_by(&self.issuer).map_err(|e| e.to_string())?;
         order.certificate = Some(format!("{}{}", signed.pem(), self.trust));
         order.status = "valid";
@@ -277,7 +297,21 @@ async fn directory(State(double): State<Double>) -> Json<Value> {
         "newNonce": at("nonce"),
         "newAccount": at("new-account"),
         "newOrder": at("new-order"),
+        "renewalInfo": at("renewal"),
     }))
+}
+
+async fn renewal(State(double): State<Double>, Path(certificate): Path<String>) -> Response {
+    let mut authority = double.get();
+    authority.asked.push("renewal".into());
+    assert!(certificate.contains('.'), "{certificate}");
+    let Some((start, end)) = authority.renews else {
+        return problem(StatusCode::NOT_FOUND, "no such certificate");
+    };
+    let written = |time| date(time).format(&Rfc3339).unwrap();
+    let window = json!({ "start": written(start), "end": written(end) });
+    let told = json!({ "suggestedWindow": window });
+    ([(header::RETRY_AFTER, "21600")], Json(told)).into_response()
 }
 
 async fn nonce(State(double): State<Double>) -> Response {

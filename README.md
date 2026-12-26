@@ -6,9 +6,9 @@ An application takes a part by a tag, and of the part only the half that it need
 
 ```toml
 # the server
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.7.0", features = ["serve"] }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.8.0", features = ["serve"] }
 # the page, compiled to WebAssembly
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.7.0" }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.8.0" }
 ```
 
 | Part | Without a feature | Features |
@@ -46,6 +46,8 @@ let names = vec![of("page.example.org", store.clone()), of("old.example.org", st
 // rustls's own configuration, for any listener.
 let config = wstack_https::config(Arc::new(wstack_https::ByName(names)))?;
 ```
+
+A page that has to open on an iPad with iOS 12 too takes `store.for_old_devices()`: a certificate that such a device would not trust is then shown only when the one before ends.
 
 The login is a router beside the application's own, and a `Door` that says whose request it is:
 
