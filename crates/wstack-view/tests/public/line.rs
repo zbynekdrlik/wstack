@@ -23,10 +23,19 @@ const SMALL: usize = 16_000_000 / 8 / 30;
 /// The program's end of one socket: thirty pictures a second in the bit rate it is asked for, a key picture
 /// first and when one is asked for.
 fn program(socket: &Path) {
+    program_after(socket, Duration::ZERO);
+}
+
+/// The same, but each time it is refused an encoder for so long.
+fn program_after(socket: &Path, refused: Duration) {
     let server = Server::bind(socket, None).unwrap();
     std::thread::spawn(move || {
         loop {
             let client = server.accept().unwrap();
+            if !refused.is_zero() {
+                client.send(&Message::Status(State::Refused, "no more encoders"));
+                std::thread::sleep(refused);
+            }
             client.send(&Message::Status(State::Live, ""));
             let start = Instant::now();
             for n in 0u32.. {
@@ -171,28 +180,55 @@ async fn a_line_that_is_too_narrow_gets_a_smaller_stream_in_time() {
     assert!(p95(&hall) < Duration::from_millis(100));
 }
 
+/// A page on a line of 20 Mbit/s, of a program whose whole stream is there: what came to it in five
+/// seconds, when all is settled.
+async fn on_a_narrow_line(place: &Place) -> Vec<Came> {
+    program(&place.socket);
+    let url = super::serve(place.view(), super::never()).await;
+    let server: SocketAddr = url.split('/').nth(2).unwrap().parse().unwrap();
+    let narrow = line(server, 20e6 / 8.0).await;
+    watch(narrow, Duration::from_secs(8), Duration::from_secs(5)).await
+}
+
+fn is_the_whole_one(came: &[Came]) {
+    assert!(came.len() >= 5 * 3, "{} in 5 s", came.len());
+    assert!(came.iter().all(|c| c.size == WHOLE && c.fits));
+}
+
 /// The driver gives only so many encoders to all programs of the machine together.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_narrow_line_keeps_the_whole_stream_when_the_small_one_is_refused() {
     let place = Place::new();
-    program(&place.socket);
     let small = Server::bind(&small_socket(&place.socket), None).unwrap();
     let (tell, tried) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         loop {
             let client = small.accept().unwrap();
-            client.send(&Message::Status(State::Refused, "no more encoders"));
             let _ = tell.send(());
+            // The program begins anew each time, and that is no sign of a picture.
             while !client.gone() {
-                std::thread::sleep(Duration::from_millis(10));
+                client.send(&Message::Status(State::Refused, "no more encoders"));
+                std::thread::sleep(Duration::from_millis(250));
+                client.send(&Message::Status(State::Starting, ""));
+                std::thread::sleep(Duration::from_millis(250));
             }
         }
     });
-    let url = super::serve(place.view(), super::never()).await;
-    let server: SocketAddr = url.split('/').nth(2).unwrap().parse().unwrap();
-    let narrow = line(server, 20e6 / 8.0).await;
-    let came = watch(narrow, Duration::from_secs(8), Duration::from_secs(5)).await;
+    is_the_whole_one(&on_a_narrow_line(&place).await);
     assert_eq!(tried.try_iter().count(), 1, "the small one was tried once");
-    assert!(came.len() >= 5 * 3, "{} in 5 s", came.len());
-    assert!(came.iter().all(|c| c.size == WHOLE && c.fits));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_narrow_line_keeps_the_whole_stream_when_there_is_no_small_one() {
+    is_the_whole_one(&on_a_narrow_line(&Place::new()).await);
+}
+
+/// A page that was alone has only just let go of the encoder that the small stream needs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_small_stream_that_is_refused_for_a_moment_is_waited_for() {
+    let place = Place::new();
+    program_after(&small_socket(&place.socket), Duration::from_millis(700));
+    let came = on_a_narrow_line(&place).await;
+    assert!(came.len() >= 25 * 5, "{} in 5 s", came.len());
+    assert!(came.iter().all(|c| c.size == SMALL && c.fits));
 }

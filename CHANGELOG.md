@@ -2,6 +2,12 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.12.0
+
+- `wstack-view`: a page on a narrow line keeps its picture when the program cannot make the stream in fewer bits, such as when the driver gives no more encoders. It gets the whole stream with pictures left out, and the smaller one is tried again after a minute. Before, it had no picture for as long as that was so. Nothing to do for an application.
+- `wstack-view`: `card::run` tells systemd when it is ready, and that it works, for as long as neither a thread nor the encoder is stuck. What to do: `Type=notify` and `WatchdogSec=30` in the program's unit, beside `Restart=always`. Without them all is as before, and a driver that hangs leaves the page without a picture until somebody restarts the program.
+- The messages are those of 0.11.0: program, server and page may change over one after another.
+
 ## 0.11.0
 
 - New: `wstack-view`, a picture that a program has on the graphics card, live in a page, out of shading 1.3.0. How old the picture is that somebody sees is measured all the time and told. New against shading's: the share, the sockets with their group, the bit rates, the codec and the address of the WebSocket are settings; a page that nobody sees for ten seconds lets go of the picture, so that the card does not encode for it; a page whose WebSocket is refused knows whether nobody is logged in or no picture is there; `View::only_while` is an application's own switch; the words are the application's, from `Why`. What to do in shading: the messages without the raw previews are the same bytes, so its program, its server and an open page may change over one after another; the raw previews stay its own, and `card::Gpu` is public for them.

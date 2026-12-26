@@ -121,7 +121,7 @@ view! {
 
 All of them are on [pages/look](pages/look/src/main.rs). Without `page` nothing needs Leptos, so an application with another version of it, or with faders of its own, takes `finger` and the rest alone.
 
-A live picture has three programs. The one at the graphics card is a few lines around the part, with a unit of its own (`Restart=always`), because the card's driver may take it down:
+A live picture has three programs. The one at the graphics card is a few lines around the part, with a unit of its own, because the card's driver may take it down:
 
 ```rust
 fn main() -> Result<Infallible, Box<dyn Error>> {
@@ -130,6 +130,15 @@ fn main() -> Result<Infallible, Box<dyn Error>> {
     source.group = Some(985);
     wstack_view::card::run(&source).map_err(Into::into)
 }
+```
+
+A driver that hangs ends no program, so systemd does it: `run` tells it when the sockets are there, and that it works for as long as nothing is stuck.
+
+```ini
+[Service]
+Type=notify
+WatchdogSec=30
+Restart=always
 ```
 
 The web server gives it to every page that may see it. The program encodes only while a page watches:

@@ -13,6 +13,7 @@ use card_encode::{FrameRate, Profile, Settings, Use};
 use card_share::vulkan::{CardDevice, CardError, CardPictures, ash::vk};
 use card_share::{Event, Reconnecting, ShareSpec};
 
+use super::alive::Work;
 use super::{Error, Gpu, Source, because};
 use crate::message::{Codec, Message, PictureHead, State};
 use crate::socket::{Client, Server};
@@ -47,12 +48,15 @@ fn settings(source: &Source, rate: u32, share: &ShareSpec) -> Settings {
 }
 
 /// Serves the share on `socket` for good, in at most `rate` bits a second. An error is the card's, or
-/// the socket's. A share that is not there is no error.
+/// the socket's. A share that is not there is no error. `work` has begun, and is owed whenever this
+/// does not wait for a server; `ready` is called when it listens.
 pub(super) fn serve(
     gpu: &Gpu,
     source: &Source,
     socket: &Path,
     rate: u32,
+    work: &Work,
+    ready: impl FnOnce(),
 ) -> Result<Infallible, Error> {
     let card = gpu.card()?;
     // SAFETY: the device was made with what `Requirements` says, is never destroyed, and this is its
@@ -63,8 +67,11 @@ pub(super) fn serve(
         .map_err(because(format!("cannot listen at {}", socket.display())))?;
     tracing::info!(card = %gpu.name, share = source.share.as_str(), socket = %socket.display(), rate,
         "ready, waiting for the web server");
+    ready();
     loop {
+        work.done();
         let client = server.accept().map_err(because("the socket"))?;
+        work.begin();
         tracing::info!("somebody watches");
         let watched = Watch {
             card: &card,
@@ -72,6 +79,7 @@ pub(super) fn serve(
             source,
             rate,
             client: &client,
+            work,
         }
         .run()?;
         tracing::info!(pictures = watched, "nobody watches any more");
@@ -85,6 +93,7 @@ struct Watch<'a> {
     source: &'a Source,
     rate: u32,
     client: &'a Client,
+    work: &'a Work,
 }
 
 impl Watch<'_> {
@@ -96,6 +105,7 @@ impl Watch<'_> {
         // each reason is said once, not twice a second
         let mut said = None;
         while !self.client.gone() {
+            self.work.goes_on();
             match share.wait(Duration::from_millis(100)) {
                 Event::Connected => {
                     // the pictures of the connection before are gone
@@ -173,6 +183,8 @@ struct Stream {
     numbers: Sender<u64>,
     /// Sends the packets. It ends after the encoder has.
     sender: Option<JoinHandle<Result<(), EncodeError>>>,
+    /// The pictures handed over whose packets are not sent yet.
+    packets: Work,
     last: u64,
     key_wanted: bool,
     last_key: Instant,
@@ -204,15 +216,18 @@ impl Stream {
         };
         let client = watch.client.clone();
         let (numbers, theirs) = channel();
+        let work = Work::new("the encoder");
+        let owed = work.clone();
         let sender = std::thread::Builder::new()
             .name("packets".into())
-            .spawn(move || send(packets, &theirs, head, &client))
+            .spawn(move || send(packets, &theirs, head, &client, &owed))
             .map_err(|e| Refusal::Fatal(because("no thread")(e)))?;
         Ok(Self {
             pictures,
             encoder: Some(encoder),
             numbers,
             sender: Some(sender),
+            packets: work,
             last: 0,
             key_wanted: false,
             last_key: Instant::now(),
@@ -242,11 +257,16 @@ impl Stream {
             set.map_err(because(FAILED))?;
             tracing::info!(bits, "another bit rate");
         }
+        // Before the packet can come.
+        self.packets.begin();
         // SAFETY: the pictures were opened on the encoder's device, each is handed over once and to
         // this encoder alone, and nothing else here acquires one.
         let taken =
             unsafe { encoder.encode_shared(&self.pictures, share, &picture, self.key_wanted) };
         self.last = picture.number;
+        if !matches!(taken, Ok(Some(_))) {
+            self.packets.not_begun();
+        }
         match taken {
             Ok(Some(_)) => {
                 // when the thread has ended, the next picture's error says why
@@ -287,6 +307,7 @@ fn send(
     numbers: &Receiver<u64>,
     head: PictureHead,
     client: &Client,
+    work: &Work,
 ) -> Result<(), EncodeError> {
     loop {
         let packet = match packets.next_packet(Duration::from_secs(1)) {
@@ -307,5 +328,6 @@ fn send(
             ..head
         };
         client.send(&Message::Picture(head, &packet.data));
+        work.done();
     }
 }

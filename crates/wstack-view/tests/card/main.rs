@@ -300,6 +300,47 @@ async fn a_killed_encoder_leaves_nothing_that_stops_the_next() {
     place.watch().await.pictures(5).await;
 }
 
+/// All programs of the machine share them, so that is a usual case and ends nobody.
+#[tokio::test]
+async fn an_encoder_too_many_is_refused_until_another_is_free() {
+    let place = Place::new();
+    let _drawing = place.drawing(1280, 720);
+    let mut programs = Vec::new();
+    let mut others = Vec::new();
+    let mut refused = loop {
+        let folder = place.0.path().join(programs.len().to_string());
+        std::fs::create_dir(&folder).expect("a folder");
+        let share = (place.0.path().join("example"), folder.join("example"));
+        std::os::unix::fs::symlink(share.0, share.1).expect("the same share");
+        let args = ["serve", folder.to_str().expect("a path")];
+        programs.push(Program(program(&args).spawn().expect("start it")));
+        let whole = folder.join("picture.sock");
+        let mut watching = Vec::new();
+        for socket in [wstack_view::small_socket(&whole), whole] {
+            watching.push(place.watch_at(socket).await);
+        }
+        let mut no_more = None;
+        for mut watching in watching {
+            let mut state = watching.next().await;
+            while state == Err(State::NoWriter) {
+                state = watching.next().await;
+            }
+            match state {
+                Err(State::Live) => others.push(watching),
+                Err(State::Refused) => no_more = Some(watching),
+                other => panic!("{other:?}"),
+            }
+        }
+        println!("{} encoders", others.len());
+        if let Some(watching) = no_more {
+            break watching;
+        }
+    };
+    drop(others);
+    refused.state(State::Live).await;
+    assert!(refused.pictures(1).await[0].0.key);
+}
+
 /// What systemd hears from the program, and when.
 struct Systemd(tokio::net::UnixDatagram);
 
