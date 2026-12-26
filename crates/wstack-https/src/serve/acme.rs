@@ -24,6 +24,8 @@ const PATIENCE: Duration = Duration::from_secs(120);
 const WHY: Duration = Duration::from_secs(10);
 /// Let's Encrypt keeps an order for a week, in seconds.
 const WEEK: u64 = 7 * 24 * 60 * 60;
+/// An order that is not done after so many seconds may hang there for good.
+const HANGS: u64 = 60 * 60;
 
 pub struct Acme {
     name: String,
@@ -51,23 +53,32 @@ impl Acme {
     /// Asks for a new certificate, or fetches the one that was ordered before: each that is ordered
     /// is one of the few that Let's Encrypt gives in a week. It is not kept yet.
     pub async fn order(&self, token: &Token) -> Result<Certificate, String> {
-        let (mut order, key) = match self.ordered().await {
-            Some((ordered, key)) => (self.open(ordered.order).await?, key),
+        let (mut order, key, made) = match self.ordered().await {
+            Some((ordered, key)) => (self.open(ordered.order).await?, key, ordered.made),
             None => self.prepare(token).await?,
         };
-        if order.state().status == OrderStatus::Ready {
-            let asked = order.finalize_csr(&request(&self.name, &key)?).await;
-            asked.map_err(|e| told("the request for the certificate", &e))?;
+        let fetched = self.fetch(&mut order, &key).await;
+        let status = order.state().status;
+        if fetched.is_err() && is_over(status, seconds().saturating_sub(made)) {
+            self.forget_order().await?;
         }
-        let chain = match order.poll_certificate(&self.patience).await {
-            Ok(chain) => chain,
-            Err(e) => {
-                if order.state().status == OrderStatus::Invalid {
-                    self.forget_order().await?;
+        fetched
+    }
+
+    /// Has the certificate signed when nobody has yet.
+    async fn fetch(&self, order: &mut Order, key: &KeyPair) -> Result<Certificate, String> {
+        if order.state().status == OrderStatus::Ready {
+            let asked = order.finalize_csr(&request(&self.name, key)?).await;
+            if let Err(e) = asked {
+                // What it says now decides whether it is tried again; without an answer it is.
+                if let Err(e) = order.refresh().await {
+                    warn!(why = reason(&e), "the order does not say how it is");
                 }
-                return Err(told("the certificate", &e));
+                return Err(told("the request for the certificate", &e));
             }
-        };
+        }
+        let chain = order.poll_certificate(&self.patience).await;
+        let chain = chain.map_err(|e| told("the certificate", &e))?;
         let key = key.serialize_pem();
         Certificate::read(format!("{chain}\n{key}"), &self.name)
     }
@@ -110,7 +121,7 @@ impl Acme {
     }
 
     /// An order whose proof is good, and the key for its certificate, both kept.
-    async fn prepare(&self, token: &Token) -> Result<(Order, KeyPair), String> {
+    async fn prepare(&self, token: &Token) -> Result<(Order, KeyPair, u64), String> {
         let dns = Cloudflare::new(&self.cloudflare, &self.app, token)?;
         let zone = dns.zone(&self.name).await?;
         let place = format!("_acme-challenge.{}", self.name);
@@ -130,15 +141,16 @@ impl Acme {
 
         let key = KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384);
         let key = key.map_err(|e| format!("a new key: {e}"))?;
+        let made = seconds();
         let ordered = Ordered {
             name: self.name.clone(),
             order: order.url().into(),
             key: key.serialize_pem(),
-            made: seconds(),
+            made,
         };
         let store = self.store.clone();
         aside(move || store.keep_order(&ordered)).await?;
-        Ok((order, key))
+        Ok((order, key, made))
     }
 
     /// Shows the proof. `records` has every record that was written, also after an error.
@@ -201,6 +213,12 @@ impl Acme {
         }
         Ok(account)
     }
+}
+
+/// Whether nothing comes of an order any more that has failed once more, so many seconds after it
+/// was made. Another one costs one of the few certificates of a week.
+fn is_over(status: OrderStatus, age: u64) -> bool {
+    status == OrderStatus::Invalid || age >= HANGS
 }
 
 /// What Let's Encrypt signs.

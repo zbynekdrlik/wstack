@@ -44,6 +44,8 @@ pub struct Authority {
     pub deaf: Option<&'static str>,
     /// The same, but it has done what it was asked.
     pub lost: Option<&'static str>,
+    /// An order is worth nothing after its certificate was asked for.
+    pub spoils: bool,
     /// It does not know any order any more.
     pub forgetful: bool,
     /// What else happens just before it gives a certificate.
@@ -77,6 +79,7 @@ impl Double {
             silent: false,
             deaf: None,
             lost: None,
+            spoils: false,
             forgetful: false,
             meanwhile: None,
             accounts: BTreeMap::new(),
@@ -352,6 +355,9 @@ async fn answer_about(
             }
             if let Err(why) = authority.sign(number, body["csr"].as_str().unwrap()) {
                 return refused(&why);
+            }
+            if authority.spoils {
+                authority.spoil();
             }
             authority.told(number)
         }

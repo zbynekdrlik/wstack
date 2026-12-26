@@ -121,8 +121,12 @@ impl Listen {
         acts
     }
 
+    /// Something came, be it only that the server is there.
     pub fn opened(&mut self) {
         self.has_opened = true;
+        if self.phase == Phase::Lost {
+            self.phase = Phase::Opening;
+        }
     }
 
     /// A packet came, and so it stands with the player.
@@ -286,6 +290,11 @@ mod tests {
             assert!(listen.is_due(turn));
             assert!(!listen.is_due(turn - 1));
         }
+        listen.opened();
+        assert_eq!(*listen.phase(), Phase::Opening, "it is there again");
+        listen.packet(Player::Sounds);
+        listen.opened();
+        assert_eq!(*listen.phase(), Phase::Playing);
     }
 
     #[test]

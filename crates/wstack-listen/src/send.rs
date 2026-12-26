@@ -110,6 +110,8 @@ pub struct Line {
     fed: Option<Instant>,
     /// How long a ping needs there and back when nothing is before it.
     way: Duration,
+    /// It was behind, and has not shown yet that nothing is on its way any more.
+    is_behind: bool,
     /// How long the last one that was answered needed.
     took: Option<Duration>,
 }
@@ -145,6 +147,7 @@ impl Line {
             fed: None,
             way: FAR,
             took: None,
+            is_behind: false,
         }
     }
 
@@ -196,6 +199,10 @@ impl Line {
                 }
                 self.way = self.way.min(took);
                 self.took = Some(took);
+                // Not one that much was sent after.
+                if ping.is_alone && self.fed.is_none_or(|fed| fed < ping.sent) {
+                    self.is_behind = false;
+                }
             }
         }
     }
@@ -208,11 +215,11 @@ impl Line {
     pub fn takes(&mut self) -> bool {
         let most = self.way + LATE;
         let oldest = self.pings.front();
-        let takes = oldest.is_none_or(|ping| ping.sent.elapsed() <= most);
-        if takes {
+        self.is_behind |= oldest.is_some_and(|ping| ping.sent.elapsed() > most);
+        if !self.is_behind {
             self.fed = Some(Instant::now());
         }
-        takes
+        !self.is_behind
     }
 }
 
@@ -378,17 +385,18 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_page_that_goes_far_away_hears_it_again() {
-        let mut way = Way::new(50, 1_000);
-        assert_eq!(way.sends(20).await.0, 100);
-        way.back = Duration::from_millis(2_500);
-        let (out, _) = way.sends(20).await;
-        assert!((60..100).contains(&out), "a hole of some seconds: {out}");
-        assert_eq!(way.sends(60).await.0, 100);
-        // And near again it is as before: late is what is late here.
-        way.back = Duration::from_millis(50);
-        way.sends(5).await;
-        assert_eq!(way.line.way, way.back.max(way.line.way));
-        assert!(way.line.way < Duration::from_millis(100));
+        for back in [1_100, 1_200, 1_500, 1_800, 2_000, 2_500, 5_000] {
+            let mut way = Way::new(50, 1_000);
+            assert_eq!(way.sends(20).await.0, 100);
+            way.back = Duration::from_millis(back);
+            let (out, _) = way.sends(20).await;
+            assert!((40..100).contains(&out), "a hole of some seconds: {out}");
+            assert_eq!(way.sends(60).await.0, 100, "{back} ms there and back");
+            // And near again it is as before: late is what is late here.
+            way.back = Duration::from_millis(50);
+            way.sends(20).await;
+            assert!(way.line.way < Duration::from_millis(100));
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -405,25 +413,28 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_page_that_is_behind_gets_nothing_until_it_is_not() {
+    async fn a_page_that_is_behind_gets_nothing_until_nothing_is_on_its_way() {
         let mut line = Line::new();
-        assert!(line.takes(), "nothing is on its way");
         assert_eq!(line.beat().await, ping(1));
         advance(FAR + LATE).await;
         assert!(line.takes());
         advance(Duration::from_millis(1)).await;
         assert!(!line.takes());
-        line.beat().await;
-        assert_eq!(line.beat().await, ping(2));
-        // One that answers the second has got the first.
+        let next = async |line: &mut Line, number| while line.beat().await != ping(number) {};
+        // Packets went out just before this one.
+        next(&mut line, 2).await;
+        line.pong(&1u64.to_be_bytes());
         line.pong(&2u64.to_be_bytes());
+        assert!(!line.takes());
+        next(&mut line, 3).await;
+        line.pong(&2u64.to_be_bytes());
+        assert!(!line.takes(), "that was the one before");
+        line.pong(&3u64.to_be_bytes());
         assert!(line.takes());
-        line.beat().await;
-        assert_eq!(line.beat().await, ping(3));
+        next(&mut line, 4).await;
         advance(LATE).await;
         assert!(line.takes(), "the last answer came at once");
         advance(Duration::from_millis(1)).await;
-        line.pong(&2u64.to_be_bytes());
-        assert!(!line.takes(), "that was the one before");
+        assert!(!line.takes());
     }
 }

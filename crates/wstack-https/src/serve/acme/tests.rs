@@ -126,6 +126,58 @@ async fn an_order_that_is_worth_nothing_makes_room_for_a_new_one() {
 }
 
 #[tokio::test]
+async fn an_order_that_fails_when_it_is_finalized_is_forgotten_at_once() {
+    let site = Bench::new("spoiled").await;
+    let authority = site.authority.clone();
+    site.authority.get().lost = Some("finish");
+    site.authority.get().spoils = true;
+    site.acme().order(&token()).await.unwrap_err();
+    authority.get().spoils = false;
+    site.acme().order(&token()).await.unwrap();
+    assert_eq!(site.authority.asked("new-order"), 2);
+}
+
+#[tokio::test]
+async fn an_order_is_not_waited_for_when_it_is_old_or_of_another_name() {
+    let hour = 60 * 60;
+    let other = "other.example.org";
+    for (number, name, age, orders, finished) in [
+        // Within the first hour it is only slow.
+        (0, NAME, hour - 60, 1, 2),
+        // After it the order is tried once more, and then it is given up.
+        (1, NAME, hour, 2, 3),
+        (2, NAME, 7 * 24 * hour - 60, 2, 3),
+        (3, NAME, 7 * 24 * hour, 2, 2),
+        (4, other, 0, 2, 2),
+    ] {
+        let site = Bench::new(&format!("age-{number}")).await;
+        site.authority.get().deaf = Some("finish");
+        site.acme().order(&token()).await.unwrap_err();
+        let mut ordered = site.store.order().unwrap().unwrap();
+        (ordered.name, ordered.made) = (name.into(), now() - age);
+        site.store.keep_order(&ordered).unwrap();
+        site.authority.get().deaf = Some("certificate");
+        assert!(site.acme().order(&token()).await.is_err());
+        site.acme().order(&token()).await.unwrap();
+        assert_eq!(site.authority.asked("new-order"), orders, "{number}");
+        assert_eq!(site.authority.asked("finish"), finished, "{number}");
+    }
+    assert!(is_over(OrderStatus::Processing, HANGS));
+    assert!(!is_over(OrderStatus::Processing, HANGS - 1));
+    assert!(is_over(OrderStatus::Invalid, 0));
+}
+
+#[tokio::test]
+async fn what_was_ordered_and_cannot_be_read_makes_room() {
+    let site = Bench::new("order-unreadable").await;
+    site.store.keep_token(&token()).unwrap();
+    let file = site.root.0.join("tls/order.sealed");
+    crate::serve::sealed::write(&file, b"{").unwrap();
+    site.acme().order(&token()).await.unwrap();
+    assert_eq!(site.authority.asked("new-order"), 1);
+}
+
+#[tokio::test]
 async fn nothing_is_asked_for_that_could_not_be_fetched_later() {
     let site = Bench::new("order-unkept").await;
     std::fs::create_dir_all(site.root.0.join("tls/order.sealed")).unwrap();
