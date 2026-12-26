@@ -10,6 +10,8 @@ const DB: Scale = Scale::even(-60.0, 12.0);
 const GAIN: Setting = Setting::new(DB, Unit::Db);
 const TONE: Setting = Setting::new(Scale::octaves(20.0, 20_000.0), Unit::Hz);
 const DELAY: Setting = Setting::new(Scale::even(0.0, 50.0), Unit::Ms).within(0.0, 200.0);
+const LATE: Setting = Setting::new(Scale::even(-1_000.0, 5_000.0), Unit::Ms).decimals(1);
+const POINT: Setting = Setting::new(Scale::even(-40.0, 0.0), Unit::Lufs);
 /// How long the server of the second fader takes.
 const SERVER: Duration = Duration::from_millis(300);
 
@@ -18,6 +20,8 @@ fn Page() -> impl IntoView {
     let voice = RwSignal::new(-20.0);
     let tone = RwSignal::new(440.0);
     let delay = RwSignal::new(12.0);
+    let late = RwSignal::new(-1_000.0);
+    let point = RwSignal::new(-23.0);
     let level = RwSignal::new(-60.0);
     let pressed = RwSignal::new(0);
     let is_there = RwSignal::new(true);
@@ -58,6 +62,8 @@ fn Page() -> impl IntoView {
                     ", at most " <b aria-label="At once">{most}</b> " at once"</p>
                 <Turn label="Tone" setting=TONE value=tone set=move |new| tone.set(new) />
                 <Stepper label="Delay" setting=DELAY value=delay set=move |new| delay.set(new) by=0.5 />
+                <Stepper label="Late" setting=LATE value=late set=move |new| late.set(new) by=0.1 />
+                <Stepper label="Point" setting=POINT value=point set=move |new| point.set(new) by=0.5 />
                 {move || is_there.get().then(|| view! { <Level scale=DB value=level lying=true top=true /> })}
                 <p>
                     <button class="ws-key" on:click=move |_| level.set(-6.0)>"LOUD"</button>

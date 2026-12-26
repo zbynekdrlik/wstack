@@ -3,13 +3,13 @@ use leptos::html::Span;
 use leptos::prelude::*;
 
 use super::{arrow, each_picture, now};
+use crate::Setting;
 use crate::finger::{Down, Finger, Pointer};
-use crate::{Setting, Unit};
 
 /// A fader, as high as the place it is given.
 ///
 /// It goes with the finger, or the mouse, from wherever it is touched; the arrow keys go in small
-/// steps. In dB the beginning of a move is fine. Several can be moved at once.
+/// steps. In dB and LUFS the beginning of a move is fine. Several can be moved at once.
 #[component]
 pub fn Fader(
     #[prop(into)] label: String,
@@ -28,7 +28,7 @@ pub fn Fader(
 ) -> impl IntoView {
     let scale = setting.scale;
     let home = home.map(|home| scale.part(home));
-    let finger = StoredValue::new(Finger::new(scale, setting.unit == Unit::Db, home));
+    let finger = StoredValue::new(Finger::new(scale, setting.unit.is_loudness(), home));
     // Its own position, while it is not the value's.
     let own = RwSignal::new(None::<f64>);
     let moves = StoredValue::new(false);

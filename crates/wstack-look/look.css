@@ -24,7 +24,7 @@
 .ws-careful.ws-on, .ws-careful.ws-on:hover { background: var(--mute); border-color: var(--mute); box-shadow: none; color: #fff; }
 
 .ws-typed { width: 100%; min-width: 0; height: 34px; padding: 0 6px; border: 1px solid var(--line); border-radius: 7px; background: var(--track); color: var(--text); text-align: right; font: 600 14px var(--mono); }
-.ws-stepper { display: grid; grid-template-columns: 44px 92px 44px; gap: 6px; }
+.ws-stepper { display: grid; grid-template-columns: 44px 104px 44px; gap: 6px; }
 .ws-stepper .ws-typed { height: 38px; text-align: center; }
 .ws-stepper .ws-key { padding: 0; font-size: 20px; }
 
