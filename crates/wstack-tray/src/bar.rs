@@ -181,12 +181,16 @@ impl Bar {
             return;
         }
         self.line.set_text(plain(&shown.line));
+        // A bar of Linux keeps the place of each picture that it was ever given.
+        let last = self.shown.as_ref().map(|last| &last.picture);
+        let is_same = last == Some(&shown.picture) && !self.is_refused;
         let change = |shown: &Shown| {
-            let icon = icon_of(&shown.picture)?;
-            let changed = self.icon.set_icon(Some(icon));
-            changed
-                .and_then(|()| self.icon.set_tooltip(Some(short(&shown.line))))
-                .map_err(io::Error::other)
+            if !is_same {
+                let icon = icon_of(&shown.picture)?;
+                self.icon.set_icon(Some(icon)).map_err(io::Error::other)?;
+            }
+            let changed = self.icon.set_tooltip(Some(short(&shown.line)));
+            changed.map_err(io::Error::other)
         };
         // There is no bar while the desktop starts again. The next answer tries it again.
         let changed = change(&shown);

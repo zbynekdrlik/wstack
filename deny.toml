@@ -1,0 +1,4 @@
+# Whether anything that is used here has a known fault, also deep in the tree.
+[advisories]
+unmaintained = "workspace"
+unsound = "all"

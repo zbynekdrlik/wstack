@@ -2,7 +2,7 @@
 
 use crate::bar::{Bar, TURN};
 use crate::{Ended, Shown, Tray};
-use glib::ControlFlow;
+use gtk::glib::{self, ControlFlow};
 use std::cell::Cell;
 use std::ffi::OsStr;
 use std::fs::{File, TryLockError};
@@ -72,6 +72,8 @@ pub fn open(url: &str) {
     } else {
         Command::new(&program)
     };
+    // When it starts anew it ends with the browser, perhaps hours later.
+    tracing::info!(url, program = %program.display(), "opening");
     match command.args(before).arg(url).spawn() {
         Ok(mut child) => {
             let url = url.to_owned();

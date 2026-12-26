@@ -43,6 +43,16 @@ jobs:
       - name: The version is higher than on main
         run: python3 scripts/check_version.py origin/main
 
+  # Nothing that has a known fault, also deep in the tree.
+  advisories:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@v2
+        with: { tool: cargo-deny }
+      - run: cargo deny --locked check advisories
+
   # Each half as an application takes it: with nothing of the other one. A line for each.
   halves:
     runs-on: ubuntu-latest
@@ -161,7 +171,7 @@ jobs:
 
   all-pass:
     if: always()
-    needs: [fmt, version, halves, test, coverage, e2e, mutants]
+    needs: [fmt, version, advisories, halves, test, coverage, e2e, mutants]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
