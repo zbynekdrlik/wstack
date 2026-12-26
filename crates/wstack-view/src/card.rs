@@ -7,8 +7,8 @@
 //!
 //! Its unit has `Restart=always`, because every error ends the program. A driver that hangs is no
 //! error, and only systemd can end the program then, so the unit has `Type=notify` and
-//! `WatchdogSec=30` too: [`run`] tells systemd that it is ready, and that it works for as long as
-//! nothing is stuck.
+//! `WatchdogSec=30` too: [`run`] tells systemd when it listens (of several pictures the first that
+//! does), and that the program works for as long as nothing is stuck.
 //!
 //! What such a unit needs besides: the devices `/dev/nvidia*`, a group that may read the share and
 //! one that the web server is in, and no `MemoryDenyWriteExecute=`, which the driver does not bear.
@@ -115,6 +115,7 @@ fn beside(
             Ok(Err(error)) => error,
             Err(_) => Error("a thread of the picture panicked".into()),
         };
+        alive::ends();
         // When the other one was first, nobody waits any more.
         let _ = tell.send(error);
     };

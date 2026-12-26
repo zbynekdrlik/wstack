@@ -380,6 +380,8 @@ async fn session(streams: &Streams, mut page: WebSocket) -> &'static str {
             },
             picture = pictures.recv() => match picture {
                 Ok(picture) => {
+                    // It is there, so it is not refused, whatever its last word was.
+                    back = None;
                     let now = pace.next(Instant::now());
                     if pace.step() != seat.step {
                         // The new seat before the old one goes: somebody watches all the time.
@@ -390,7 +392,6 @@ async fn session(streams: &Streams, mut page: WebSocket) -> &'static str {
                             continue;
                         }
                     }
-                    back = None;
                     match now {
                         Now::Send => {}
                         Now::Wait => continue,
@@ -437,6 +438,9 @@ async fn session(streams: &Streams, mut page: WebSocket) -> &'static str {
                         continue;
                     }
                     back = None;
+                    if state == Some(State::NoProgram) {
+                        pace.program_gone();
+                    }
                     hide_start = false;
                     said
                 }

@@ -4,6 +4,7 @@
 //! What is owed is watched, not the threads. An idle program owes nothing. An encoder that hangs
 //! leaves every thread here going round, but the packets of its pictures do not come.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
@@ -13,6 +14,8 @@ use sd_notify::NotifyState;
 /// others.
 static ALL: Mutex<Vec<Weak<Mutex<Owed>>>> = Mutex::new(Vec::new());
 static WATCHED: Once = Once::new();
+/// The program has to end now, and the driver may hang in that too.
+static ENDS: AtomicBool = AtomicBool::new(false);
 
 /// One kind of work. When the last clone goes, nothing of it is owed any more.
 #[derive(Debug, Clone)]
@@ -86,7 +89,7 @@ fn stuck(all: &mut Vec<Weak<Mutex<Owed>>>, now: Instant, limit: Duration) -> Opt
     })
 }
 
-/// The sockets are there. Tells systemd, and from now on that the program works, if the unit asks
+/// The sockets are there, of several pictures those of the first. Tells systemd, and from now on that the program works, if the unit asks
 /// for it (`WatchdogSec=`).
 pub(super) fn ready() {
     tell(NotifyState::Ready);
@@ -105,11 +108,16 @@ pub(super) fn ready() {
     });
 }
 
+/// From now on systemd hears no more that the program works, and ends it if it does not end itself.
+pub(super) fn ends() {
+    ENDS.store(true, Ordering::Release);
+}
+
 /// Stuck for half the time that systemd waits is stuck, so it ends the program after at most one and
 /// a half of it.
 fn watch(within: Duration) {
     let mut said = None;
-    loop {
+    while !ENDS.load(Ordering::Acquire) {
         let now = stuck(&mut hold(&ALL), Instant::now(), within / 2);
         if now.is_none() {
             tell(NotifyState::Watchdog);

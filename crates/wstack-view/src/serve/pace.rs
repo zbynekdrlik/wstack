@@ -128,6 +128,11 @@ impl Pace {
         self.refused = Some(now + REFUSED);
     }
 
+    /// The whole program is gone. The next one may have both streams.
+    pub fn program_gone(&mut self) {
+        self.refused = None;
+    }
+
     /// A picture was given to the socket.
     pub fn sent(&mut self, number: u64, bytes: usize, now: Instant) {
         if !self.answers && self.on_way.len() == MUTE {
@@ -524,6 +529,10 @@ mod tests {
         assert_eq!(pace.step(), 0);
         pace.lower(3, start + REFUSED);
         assert_eq!(pace.step(), 3, "and then it is tried again");
+        pace.refused(start);
+        pace.program_gone();
+        pace.lower(3, start);
+        assert_eq!(pace.step(), 3, "another program");
     }
 
     #[test]
