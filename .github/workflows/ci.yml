@@ -60,6 +60,7 @@ jobs:
       - run: cargo clippy --locked -p wstack-listen --target wasm32-unknown-unknown -- -D warnings
       - run: cargo clippy --locked -p wstack-listen --target wasm32-unknown-unknown --features play -- -D warnings
       - run: cargo clippy --locked -p wstack-listen --features encode -- -D warnings
+      - run: cargo clippy --locked -p wstack-listen --features send -- -D warnings
       - run: cargo clippy --locked -p wstack-login --target wasm32-unknown-unknown -- -D warnings
       - run: cargo clippy --locked -p wstack-login --target wasm32-unknown-unknown --features page -- -D warnings
       - run: cargo clippy --locked -p wstack-login --features serve -- -D warnings

@@ -27,6 +27,7 @@ pub fn run(tray: Tray, look: Box<dyn FnMut() -> Shown + Send>) -> io::Result<End
         Err(TryLockError::Error(error)) => return Err(error),
     }
     glib::set_prgname(Some(&tray.name));
+    glib::set_application_name(tray.title.as_ref().unwrap_or(&tray.name));
     gtk::init().map_err(io::Error::other)?;
     // The usual one is shared by all icons of the library, and each would write over the others.
     let folder = folder.join(format!("{}-pictures", tray.name));

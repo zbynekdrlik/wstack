@@ -205,6 +205,11 @@ impl Desk {
             block_on(proxy).unwrap()
         };
         let item = proxy(path.into(), "org.kde.StatusNotifierItem");
+        // A bar keeps by it which icons are shown, so it is the same after each start.
+        let id: String = block_on(item.get_property("Id")).unwrap();
+        assert_eq!(id, "tray-icon tray app wstack-tray-example");
+        let title: String = block_on(item.get_property("Title")).unwrap();
+        assert_eq!(title, "The example");
         let menu: OwnedObjectPath = block_on(item.get_property("Menu")).unwrap();
         let pictures = block_on(item.get_property("IconThemePath")).unwrap();
         (proxy(menu.to_string(), "com.canonical.dbusmenu"), pictures)

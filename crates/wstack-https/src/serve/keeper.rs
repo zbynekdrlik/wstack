@@ -3,15 +3,17 @@
 
 use crate::Https;
 use crate::serve::acme::Acme;
-use crate::serve::aside;
 use crate::serve::certificate::Certificate;
 use crate::serve::door::Shown;
 use crate::serve::state::State;
 use crate::serve::store::Store;
 use crate::serve::token::Token;
+use crate::serve::{aside, seconds};
 use std::convert::Infallible;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::task::{Context, Poll};
+use std::time::Duration;
 use tokio::sync::oneshot;
 use tracing::{info, warn};
 
@@ -113,7 +115,7 @@ impl<T: Fn(Https)> Keeper<T> {
             Ok(None) => return self.wait_for_token(self.no_token.clone()),
             Err(why) => return self.wait_for_token(why),
         };
-        let done = tokio::time::timeout(ATTEMPT, self.renew(&token)).await;
+        let done = tokio::time::timeout(ATTEMPT, caught(self.renew(&token))).await;
         match done.unwrap_or_else(|_| Err("the attempt took too long".into())) {
             Ok(()) => self.is_well(),
             Err(why) => {
@@ -182,10 +184,19 @@ fn pause(failed: u32) -> Duration {
     FIRST.saturating_mul(1 << doubled).min(LAST)
 }
 
-/// Since 1970.
-fn seconds() -> u64 {
-    let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
-    since.unwrap_or_default().as_secs()
+/// A panic would end the thread, and nobody would hear why the certificate runs out.
+async fn caught<T>(work: impl Future<Output = Result<T, String>>) -> Result<T, String> {
+    let mut work = std::pin::pin!(work);
+    let turn = |context: &mut Context<'_>| {
+        let turn = AssertUnwindSafe(|| work.as_mut().poll(context));
+        catch_unwind(turn).unwrap_or_else(|panic| {
+            let why = panic.downcast_ref::<String>().map(String::as_str);
+            let why = why.or_else(|| panic.downcast_ref().copied());
+            let why = why.unwrap_or("it does not say why");
+            Poll::Ready(Err(format!("the attempt has panicked: {why}")))
+        })
+    };
+    std::future::poll_fn(turn).await
 }
 
 #[cfg(test)]

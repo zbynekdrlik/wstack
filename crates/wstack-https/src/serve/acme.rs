@@ -3,13 +3,14 @@
 
 use crate::serve::certificate::Certificate;
 use crate::serve::cloudflare::{self, Cloudflare};
-use crate::serve::store::Store;
+use crate::serve::store::{Ordered, Store};
 use crate::serve::token::Token;
-use crate::serve::{aside, http, reason};
+use crate::serve::{aside, http, reason, seconds};
 use instant_acme::{
-    Account, AuthorizationStatus, ChallengeType, Identifier, LetsEncrypt, NewAccount, NewOrder,
-    Order, OrderStatus, RetryPolicy,
+    Account, AuthorizationStatus, ChallengeType, Error, Identifier, LetsEncrypt, NewAccount,
+    NewOrder, Order, OrderStatus, RetryPolicy,
 };
+use rcgen::{CertificateParams, DistinguishedName, KeyPair, PKCS_ECDSA_P384_SHA384};
 use std::time::Duration;
 use tracing::{info, warn};
 
@@ -21,6 +22,10 @@ const SETTLES: Duration = Duration::from_secs(20);
 const PATIENCE: Duration = Duration::from_secs(120);
 /// For the reason of a refusal. Without an answer there is still something to say.
 const WHY: Duration = Duration::from_secs(10);
+/// Let's Encrypt keeps an order for a week, in seconds.
+const WEEK: u64 = 7 * 24 * 60 * 60;
+/// An order that is not done after so many seconds may hang there for good.
+const HANGS: u64 = 60 * 60;
 
 pub struct Acme {
     name: String,
@@ -45,8 +50,78 @@ impl Acme {
         }
     }
 
-    /// Asks for a new certificate. It is not kept yet.
+    /// Asks for a new certificate, or fetches the one that was ordered before: each that is ordered
+    /// is one of the few that Let's Encrypt gives in a week. It is not kept yet.
     pub async fn order(&self, token: &Token) -> Result<Certificate, String> {
+        let (mut order, key, made) = match self.ordered().await {
+            Some((ordered, key)) => (self.open(ordered.order).await?, key, ordered.made),
+            None => self.prepare(token).await?,
+        };
+        let fetched = self.fetch(&mut order, &key).await;
+        let status = order.state().status;
+        if fetched.is_err() && is_over(status, seconds().saturating_sub(made)) {
+            self.forget_order().await?;
+        }
+        fetched
+    }
+
+    /// Has the certificate signed when nobody has yet.
+    async fn fetch(&self, order: &mut Order, key: &KeyPair) -> Result<Certificate, String> {
+        if order.state().status == OrderStatus::Ready {
+            let asked = order.finalize_csr(&request(&self.name, key)?).await;
+            if let Err(e) = asked {
+                // What it says now decides whether it is tried again; without an answer it is.
+                if let Err(e) = order.refresh().await {
+                    warn!(why = reason(&e), "the order does not say how it is");
+                }
+                return Err(told("the request for the certificate", &e));
+            }
+        }
+        let chain = order.poll_certificate(&self.patience).await;
+        let chain = chain.map_err(|e| told("the certificate", &e))?;
+        let key = key.serialize_pem();
+        Certificate::read(format!("{chain}\n{key}"), &self.name)
+    }
+
+    /// What was ordered before and is not here yet, with its key.
+    async fn ordered(&self) -> Option<(Ordered, KeyPair)> {
+        let store = self.store.clone();
+        let ordered = match aside(move || store.order()).await {
+            Ok(ordered) => ordered?,
+            Err(why) => {
+                warn!(why, "what was ordered is lost");
+                return None;
+            }
+        };
+        if ordered.name != self.name || seconds().saturating_sub(ordered.made) >= WEEK {
+            return None;
+        }
+        let key = KeyPair::from_pem(&ordered.key).ok()?;
+        Some((ordered, key))
+    }
+
+    async fn open(&self, order: String) -> Result<Order, String> {
+        info!(name = %self.name, "fetching the certificate that was ordered before");
+        let opened = self.account().await?.order(order).await;
+        if let Err(Error::Api(why)) = &opened
+            && matches!(why.status, Some(403 | 404 | 410))
+        {
+            self.forget_order().await?;
+        }
+        opened.map_err(|e| told("the certificate that was ordered before", &e))
+    }
+
+    async fn forget_order(&self) -> Result<(), String> {
+        let store = self.store.clone();
+        aside(move || {
+            store.forget_order();
+            Ok(())
+        })
+        .await
+    }
+
+    /// An order whose proof is good, and the key for its certificate, both kept.
+    async fn prepare(&self, token: &Token) -> Result<(Order, KeyPair, u64), String> {
         let dns = Cloudflare::new(&self.cloudflare, &self.app, token)?;
         let zone = dns.zone(&self.name).await?;
         let place = format!("_acme-challenge.{}", self.name);
@@ -64,11 +139,18 @@ impl Acme {
         remove(&dns, &zone, &records).await;
         proved?;
 
-        let key = order.finalize().await;
-        let key = key.map_err(|e| told("the request for the certificate", &e))?;
-        let chain = order.poll_certificate(&self.patience).await;
-        let chain = chain.map_err(|e| told("the certificate", &e))?;
-        Certificate::read(format!("{chain}\n{key}"), &self.name)
+        let key = KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384);
+        let key = key.map_err(|e| format!("a new key: {e}"))?;
+        let made = seconds();
+        let ordered = Ordered {
+            name: self.name.clone(),
+            order: order.url().into(),
+            key: key.serialize_pem(),
+            made,
+        };
+        let store = self.store.clone();
+        aside(move || store.keep_order(&ordered)).await?;
+        Ok((order, key, made))
     }
 
     /// Shows the proof. `records` has every record that was written, also after an error.
@@ -131,6 +213,20 @@ impl Acme {
         }
         Ok(account)
     }
+}
+
+/// Whether nothing comes of an order any more that has failed once more, so many seconds after it
+/// was made. Another one costs one of the few certificates of a week.
+fn is_over(status: OrderStatus, age: u64) -> bool {
+    status == OrderStatus::Invalid || age >= HANGS
+}
+
+/// What Let's Encrypt signs.
+fn request(name: &str, key: &KeyPair) -> Result<Vec<u8>, String> {
+    let mut wanted = CertificateParams::new([name.into()]).map_err(|e| e.to_string())?;
+    wanted.distinguished_name = DistinguishedName::new();
+    let request = wanted.serialize_request(key).map_err(|e| e.to_string())?;
+    Ok(request.der().to_vec())
 }
 
 /// A proof that stays harms nobody, so it is no reason to go without a certificate.
