@@ -11,6 +11,8 @@ repository = "https://github.com/zbynekdrlik/wstack"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
+# The test against Pebble, which `scripts/pebble.sh` runs.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(pebble)"] }
 
 # cargo-mutants builds with this profile.
 [profile.mutants]

@@ -83,6 +83,31 @@ pub async fn serve(
     serve_by(acme, site, store, web, tell).await
 }
 
+/// Has Let's Encrypt sign the request of another computer, which has the key itself, and gives the
+/// certificate and those above it as PEM. For an application that has the token of Cloudflare and
+/// gives out certificates to others.
+///
+/// `csr` is the request as DER, for exactly `name`; Let's Encrypt refuses one with other names. Who
+/// may have a certificate is the application's to decide. `app` is that of [`Site`], `store` has the
+/// account.
+///
+/// It takes half a minute, and at worst about five. It may be dropped at any time, such as by a
+/// `timeout`: a proof that is left at Cloudflare is removed by the next call for the same name. Two
+/// at once for one name would remove each other's.
+///
+/// # Errors
+///
+/// Fails with what a person can read, when Cloudflare or Let's Encrypt refuses or does not answer.
+pub async fn sign(
+    name: &str,
+    csr: &[u8],
+    app: &str,
+    token: &Token,
+    store: Store,
+) -> Result<String, String> {
+    Acme::new(name, app, store).sign(token, csr).await
+}
+
 async fn serve_by(
     acme: Acme,
     site: Site,
