@@ -1,5 +1,6 @@
 //! A page that wants a PIN, as an application has it. `?who=anna` is the name that logs in, and
-//! with `&digits=4` a PIN is tried with its last digit.
+//! with `&digits=4` a PIN is tried with its last digit. `&own` is an application with a look of its
+//! own.
 
 use leptos::prelude::*;
 use wasm_bindgen_futures::spawn_local;
@@ -60,6 +61,8 @@ fn Page() -> impl IntoView {
 }
 
 fn main() {
-    look();
+    if asked("own").is_none() {
+        look();
+    }
     mount_to_body(Page);
 }

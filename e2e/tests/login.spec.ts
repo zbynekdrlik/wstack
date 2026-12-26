@@ -156,6 +156,73 @@ test('a server that is gone is told', async ({ page }) => {
   said = [];
 });
 
+const looks = (page: Page) => page.evaluate(() => {
+  const { fontFamily, backgroundColor, color } = getComputedStyle(document.body);
+  return { fontFamily, backgroundColor, color, fonts: document.fonts.size };
+});
+
+test('an application with a look of its own has ours only while somebody logs in', async ({ page }) => {
+  await page.goto('/login/?who=anna&digits=4&own');
+  await expect(key(page, '1')).toHaveCSS('background-color', 'rgb(32, 32, 58)');
+  const ours = await looks(page);
+  expect(ours.fontFamily).toContain('Barlow');
+  await press(page, '1234');
+  await expect(inside(page)).toHaveText('anna');
+  const own = await looks(page);
+  expect(own).toEqual({ fontFamily: expect.not.stringContaining('Barlow'), backgroundColor: 'rgba(0, 0, 0, 0)', color: 'rgb(0, 0, 0)', fonts: 0 });
+  await page.getByRole('button', { name: 'LEAVE' }).click();
+  await typed(page, 0);
+  expect(await looks(page)).toEqual(ours);
+});
+
+test('who has our look for good keeps it after the login', async ({ page }) => {
+  await open(page, 'anna');
+  await typed(page, 0);
+  const ours = await looks(page);
+  await press(page, '1234');
+  await expect(inside(page)).toHaveText('anna');
+  expect(await looks(page)).toEqual(ours);
+});
+
+/** Safari before 16.4. */
+test('a browser that makes no style sheets has the same look', async ({ page }) => {
+  await open(page, 'anna');
+  await typed(page, 0);
+  const all = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('html, body, body *')].map((one) => {
+        const style = getComputedStyle(one);
+        return [...style].map((name) => `${name}: ${style.getPropertyValue(name)}`).join('; ');
+      }),
+    );
+  const ours = await all();
+  // The policy that our applications have. Without 'unsafe-inline' for styles there is no second way.
+  await page.route('**/login/?*', async (route) => {
+    const response = await route.fetch();
+    const policy = `${response.headers()['content-security-policy']}; style-src 'self' 'unsafe-inline'`;
+    await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': policy } });
+  });
+  await page.addInitScript(() => {
+    class CSSStyleSheet {
+      constructor() {
+        throw new TypeError('Illegal constructor');
+      }
+    }
+    Object.assign(window, { CSSStyleSheet });
+    delete (Document.prototype as Partial<Document>).adoptedStyleSheets;
+    // The page's own rules, which ours give way to.
+    addEventListener('DOMContentLoaded', () => document.head.insertAdjacentHTML('beforeend', '<style>body { margin: 7px }</style>'));
+  });
+  await page.goto('/login/?who=anna&digits=4&own');
+  await typed(page, 0);
+  await expect(page.locator('body')).toHaveCSS('margin', '7px');
+  await page.addStyleTag({ content: 'body { margin: 0 }' });
+  expect(await all()).toEqual(ours);
+  await press(page, '1234');
+  await expect(inside(page)).toHaveText('anna');
+  expect((await looks(page)).fontFamily).not.toContain('Barlow');
+});
+
 for (const [name, width, height] of [
   ['a PC', 1280, 720],
   ['a tablet', 768, 1024],
