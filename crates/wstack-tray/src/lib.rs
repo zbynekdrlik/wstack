@@ -320,15 +320,22 @@ fn asked<A: Send + 'static>(
     Ok(news)
 }
 
-/// What `look` has answered since the last time.
+/// The newest that `look` has answered since the last time: while a menu is open on Windows, its
+/// answers wait.
 fn answer<A>(news: &Receiver<Shown<A>>) -> io::Result<Option<Shown<A>>> {
-    match news.try_recv() {
-        Ok(shown) => Ok(Some(shown)),
-        Err(TryRecvError::Empty) => Ok(None),
-        // It would say for good what was true once.
-        Err(TryRecvError::Disconnected) => Err(io::Error::other(
-            "the application is not asked any more: `look` has panicked",
-        )),
+    let mut newest = None;
+    loop {
+        match news.try_recv() {
+            Ok(shown) => newest = Some(shown),
+            // The last word of a `look` that is gone is still heard, and next time it is an error:
+            // it would say for good what was true once.
+            Err(TryRecvError::Disconnected) if newest.is_none() => {
+                return Err(io::Error::other(
+                    "the application is not asked any more: `look` has panicked",
+                ));
+            }
+            Err(_) => return Ok(newest),
+        }
     }
 }
 
@@ -359,6 +366,22 @@ mod tests {
             over: over.into(),
             menu: Vec::new(),
         }
+    }
+
+    /// While a menu is open on Windows nobody takes them.
+    #[test]
+    fn of_several_answers_only_the_newest_counts() {
+        let (tell, news) = channel();
+        for over in ["well", "late", "gone"] {
+            tell.send(shown(over)).unwrap();
+        }
+        assert_eq!(answer(&news).unwrap(), Some(shown("gone")));
+        assert_eq!(answer(&news).unwrap(), None);
+        tell.send(shown("well")).unwrap();
+        tell.send(shown("late")).unwrap();
+        drop(tell);
+        assert_eq!(answer(&news).unwrap(), Some(shown("late")));
+        assert!(answer(&news).is_err());
     }
 
     #[test]
