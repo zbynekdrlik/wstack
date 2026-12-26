@@ -1,14 +1,14 @@
 # wstack
 
-Shared Rust parts around a web page: HTTPS, login, listening in the browser, the tray icon, look and controls.
+Shared Rust parts around a web page: HTTPS, login, listening in the browser, a live picture in a page, the tray icon, look and controls.
 
 An application takes a part by a tag, and of the part only the half that it needs:
 
 ```toml
 # the server
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.10.1", features = ["serve"] }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.11.0", features = ["serve"] }
 # the page, compiled to WebAssembly
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.10.1" }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.11.0" }
 ```
 
 | Part | Without a feature | Features |
@@ -18,6 +18,7 @@ wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.10.1" 
 | `wstack-login` | what the two halves say to each other | `serve`: the PINs, the logins, and a guard that makes guessing slow; `page`: logs in and out, and asks who is in |
 | `wstack-tray` | the icon beside the clock with its menu, on Windows and on Linux | |
 | `wstack-look` | how a control's way is shared among its values, how a finger moves a fader, how a level falls, what is asked for and not answered yet, what is typed on a keypad | `page`: our colours, letters and controls, and the page that wants a PIN, for Leptos 0.8 |
+| `wstack-view` | what a page decides about a live picture, what the three say to each other, and the program's end of the socket | `card` (Linux with an NVIDIA card): takes a picture from the card and encodes it there; `serve` (server): gives it to every page, and in fewer bits to a narrow line; `page`: decodes it into a canvas |
 
 The server serves the page that it has on its own port under the public name too:
 
@@ -119,6 +120,40 @@ view! {
 ```
 
 All of them are on [pages/look](pages/look/src/main.rs). Without `page` nothing needs Leptos, so an application with another version of it, or with faders of its own, takes `finger` and the rest alone.
+
+A live picture has three programs. The one at the graphics card is a few lines around the part, with a unit of its own (`Restart=always`), because the card's driver may take it down:
+
+```rust
+fn main() -> Result<Infallible, Box<dyn Error>> {
+    let mut source = Source::new(ShareName::new("example/picture")?, "/run/example/picture.sock");
+    // The web server has to be in this group.
+    source.group = Some(985);
+    wstack_view::card::run(&source).map_err(Into::into)
+}
+```
+
+The web server gives it to every page that may see it. The program encodes only while a page watches:
+
+```rust
+let view = View::new(Path::new("/run/example/picture.sock"), &Rates::default());
+// The route is the application's. It takes an `Upgrade` and looks at the login first, so that a page
+// can tell a login that has ended from a server that is gone.
+let picture = async move |headers: HeaderMap, page: wstack_view::Upgrade| {
+    let name = door.who(&headers)?;
+    // The page is let go when this returns.
+    let until = async move { door.over(&headers, &name).await };
+    Ok::<_, StatusCode>(view.answer(page, until))
+};
+```
+
+The page gives a canvas and says in its own words why there is no picture:
+
+```rust
+// It plays until it is dropped.
+let player = Player::new(canvas, "/ws/picture", move |now: &Shown| shown.set(now.clone()));
+```
+
+The picture is the size it has on the card; on the page the canvas is as large as CSS says, and what the application draws over it, or does with a click, is its own. A browser decodes only on `https://` or on its own computer. [pages/view](pages/view/src/main.rs) is such a page, [pages/serve](pages/serve/src/picture.rs) the server's side, and [examples/card](crates/wstack-view/examples/card/main.rs) the program, which can also draw a picture to try it with.
 
 The letters are Barlow and JetBrains Mono, under the [SIL Open Font License](crates/wstack-look/fonts).
 

@@ -1,0 +1,65 @@
+[package]
+name = "wstack-view"
+description = "A picture on the graphics card, live in a page: encoded there, sent to who watches, decoded and drawn"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+autoexamples = false
+repository.workspace = true
+
+# Without a feature there is what the three say to each other, the program's end of the socket, and
+# what the page decides.
+[features]
+card = ["dep:card-encode", "dep:card-share", "dep:tracing"]
+page = ["dep:gloo-net", "dep:gloo-timers", "dep:js-sys", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sys"]
+serve = ["dep:axum", "dep:bytes", "dep:tokio", "dep:tracing"]
+
+[dependencies]
+axum = { version = "0.8.9", features = ["ws"], optional = true }
+bytes = { version = "1", optional = true }
+gloo-net = { version = "0.6", default-features = false, features = ["http"], optional = true }
+gloo-timers = { version = "0.3", optional = true }
+js-sys = { version = "0.3", optional = true }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"], optional = true }
+tracing = { version = "0.1", optional = true }
+wasm-bindgen = { version = "0.2", optional = true }
+wasm-bindgen-futures = { version = "0.4", optional = true }
+
+[dependencies.web-sys]
+version = "0.3"
+optional = true
+features = [
+  "AbortSignal", "BinaryType", "console", "Document", "HtmlCanvasElement", "Location", "MessageEvent",
+  "Performance", "RequestCache", "WebSocket", "Window",
+]
+
+# Both by one tag. An application that writes the share takes it by the same one, or has it twice.
+[target.'cfg(target_os = "linux")'.dependencies]
+card-encode = { git = "https://github.com/zbynekdrlik/vstack", tag = "v2.3.0", features = ["vulkan"], optional = true }
+card-share = { git = "https://github.com/zbynekdrlik/vstack", tag = "v2.3.0", features = ["vulkan"], optional = true }
+
+[dev-dependencies]
+futures-util = { version = "0.3", features = ["sink"] }
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio-tungstenite = "0.29"
+
+# As an application has it.
+[[test]]
+name = "public"
+required-features = ["serve"]
+
+# On a real card: `scripts/card.sh`.
+[[test]]
+name = "card"
+required-features = ["card", "serve"]
+
+# The program at the card, as an application has it, and a picture to try it with.
+[[bin]]
+name = "wstack-view-example"
+path = "examples/card/main.rs"
+required-features = ["card"]
+
+[lints]
+workspace = true

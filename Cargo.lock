@@ -82,6 +82,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ash"
+version = "0.38.0+1.3.281"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0bb44936d800fea8f016d7f2311c6a4f97aebd5dc86f09906139ec848cf3a46f"
+dependencies = [
+ "libloading 0.8.9",
+]
+
+[[package]]
 name = "asn1-rs"
 version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -401,6 +410,29 @@ name = "camino"
 version = "1.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bbbad30e4b4c14a39e3cc8aed085a12a327257c316619c93581e017bc52be591"
+
+[[package]]
+name = "card-encode"
+version = "2.3.0"
+source = "git+https://github.com/zbynekdrlik/vstack?tag=v2.3.0#c9606f676bb5c740248b2e831ce3f5f77fb8e922"
+dependencies = [
+ "card-share",
+ "pixelforge",
+ "pixelforge-ash",
+ "rustix",
+ "tracing",
+]
+
+[[package]]
+name = "card-share"
+version = "2.3.0"
+source = "git+https://github.com/zbynekdrlik/vstack?tag=v2.3.0#c9606f676bb5c740248b2e831ce3f5f77fb8e922"
+dependencies = [
+ "ash",
+ "libc",
+ "rustix",
+ "tracing",
+]
 
 [[package]]
 name = "cc"
@@ -1922,7 +1954,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b76d3d67eb285f611b14654cd097f52eb7e83acc2b59913147f8ac695b61149"
 dependencies = [
  "gtk-sys",
- "libloading",
+ "libloading 0.9.1",
 ]
 
 [[package]]
@@ -1930,6 +1962,16 @@ name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
+
+[[package]]
+name = "libloading"
+version = "0.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d7c4b02199fee7c5d21a5ae7d8cfa79a6ef5bb2fc834d6e9058e89c825efdc55"
+dependencies = [
+ "cfg-if",
+ "windows-link 0.2.1",
+]
 
 [[package]]
 name = "libloading"
@@ -1958,7 +2000,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "listen-page"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "futures-util",
  "gloo-net",
@@ -2009,7 +2051,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "login-page"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "leptos",
  "wasm-bindgen-futures",
@@ -2020,7 +2062,7 @@ dependencies = [
 
 [[package]]
 name = "look-page"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "leptos",
  "wstack-look",
@@ -2510,6 +2552,27 @@ name = "pin-project-lite"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
+
+[[package]]
+name = "pixelforge"
+version = "0.16.0"
+source = "git+https://github.com/zbynekdrlik/vstack?tag=v2.3.0#c9606f676bb5c740248b2e831ce3f5f77fb8e922"
+dependencies = [
+ "futures-channel",
+ "futures-core",
+ "pixelforge-ash",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "pixelforge-ash"
+version = "0.38.1+1.4.352.f4c2ca3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2d81c4ac49b6f49a334783c30092ad10953deb6345f6e0fc287ed49f47675232"
+dependencies = [
+ "libloading 0.8.9",
+]
 
 [[package]]
 name = "pkg-config"
@@ -3115,7 +3178,7 @@ dependencies = [
 
 [[package]]
 name = "serve-pages"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "axum",
  "tempfile",
@@ -3123,6 +3186,7 @@ dependencies = [
  "tower-http",
  "wstack-listen",
  "wstack-login",
+ "wstack-view",
 ]
 
 [[package]]
@@ -3938,6 +4002,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
+name = "view-page"
+version = "0.11.0"
+dependencies = [
+ "leptos",
+ "web-sys",
+ "wstack-view",
+]
+
+[[package]]
 name = "walkdir"
 version = "2.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4334,7 +4407,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "wstack-https"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "axum",
  "axum-server",
@@ -4359,7 +4432,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-listen"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "js-sys",
  "opus",
@@ -4370,7 +4443,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-login"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "argon2",
  "axum",
@@ -4390,7 +4463,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-look"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "js-sys",
  "leptos",
@@ -4400,7 +4473,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-tray"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "arboard",
  "gtk",
@@ -4415,6 +4488,27 @@ dependencies = [
  "winreg",
  "x11rb",
  "zbus",
+]
+
+[[package]]
+name = "wstack-view"
+version = "0.11.0"
+dependencies = [
+ "axum",
+ "bytes",
+ "card-encode",
+ "card-share",
+ "futures-util",
+ "gloo-net",
+ "gloo-timers",
+ "js-sys",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite",
+ "tracing",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]

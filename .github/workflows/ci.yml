@@ -76,6 +76,13 @@ jobs:
       - run: cargo clippy --locked -p wstack-login --features serve -- -D warnings
       - run: cargo clippy --locked -p wstack-look --target wasm32-unknown-unknown -- -D warnings
       - run: cargo clippy --locked -p wstack-look --target wasm32-unknown-unknown --features page -- -D warnings
+      - run: cargo clippy --locked -p wstack-view --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo clippy --locked -p wstack-view --target wasm32-unknown-unknown --features page -- -D warnings
+      - run: cargo clippy --locked -p wstack-view --features serve -- -D warnings
+      - run: cargo clippy --locked -p wstack-view --features card --bin wstack-view-example -- -D warnings
+      # Its tests need a card, which CI has not: scripts/card.sh.
+      - run: cargo clippy --locked -p wstack-view --all-features --test card -- -D warnings
+        env: { RUSTFLAGS: --cfg on_card }
 
   test:
     strategy:
@@ -96,6 +103,7 @@ jobs:
         with: { tool: cargo-nextest }
       - run: cargo clippy --locked --workspace --all-features --all-targets -- -D warnings
       - run: cargo nextest run --locked --workspace --all-features
+      - run: cargo test --locked --workspace --all-features --doc
       - run: cargo doc --locked --workspace --all-features --no-deps
         env: { RUSTDOCFLAGS: -D warnings }
 
@@ -123,9 +131,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with: { tool: "cargo-nextest,cargo-llvm-cov" }
-      # What runs in a browser alone cannot be counted here: Playwright checks it.
+      # What runs in a browser alone cannot be counted here, Playwright checks it, and neither can what
+      # needs a graphics card: scripts/card.sh.
       - name: Lines covered, not under the floor
-        run: cargo llvm-cov nextest --locked --workspace --exclude listen-page --exclude login-page --exclude look-page --exclude serve-pages --all-features --ignore-filename-regex 'wstack-(listen/src/play|login/src/page|look/src/page)(\.rs|/)' --fail-under-lines "$(cat .github/coverage-floor)"
+        run: cargo llvm-cov nextest --locked --workspace --exclude listen-page --exclude login-page --exclude look-page --exclude serve-pages --exclude view-page --all-features --ignore-filename-regex 'wstack-(listen/src/play|login/src/page|look/src/page|view/(src/(card|page)|examples))(\.rs|/)' --fail-under-lines "$(cat .github/coverage-floor)"
 
   # The parts that a person sees or hears, each on its small page in a real browser.
   e2e:
@@ -142,7 +151,7 @@ jobs:
         with: { tool: "trunk@0.22.2" }
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
-      - run: for page in listen login look; do (cd pages/$page && trunk build --release --locked); done
+      - run: for page in listen login look view; do (cd pages/$page && trunk build --release --locked); done
       - run: cargo build --locked -p serve-pages
       - name: Playwright
         working-directory: e2e

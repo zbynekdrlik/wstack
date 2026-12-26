@@ -1,4 +1,9 @@
-//! `serve-pages PORT`: the pages of the browser tests, on this computer alone.
+//! `serve-pages PORT`: the pages of the browser tests, on this computer alone. `serve-pages film
+//! SOCKET` is what it starts itself for a live picture.
+
+#[cfg(unix)]
+mod film;
+mod picture;
 
 use axum::Router;
 use axum::body::Bytes;
@@ -26,7 +31,14 @@ const POLICY: &str =
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
-    let port: u16 = std::env::args().nth(1).ok_or("which port?")?.parse()?;
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let port: u16 = match words[..] {
+        #[cfg(unix)]
+        ["film", socket] => return film::play(socket.as_ref()),
+        [port] => port.parse()?,
+        _ => return Err("which port?".into()),
+    };
     let policy = SetResponseHeaderLayer::overriding(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(POLICY),
@@ -53,8 +65,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
             }),
         )
         .merge(door.routes())
+        .merge(picture::routes())
         .nest_service("/login", page("login"))
         .nest_service("/look", page("look"))
+        .nest_service("/view", page("view"))
         .fallback_service(page("listen"))
         .layer(policy);
     let listener = TcpListener::bind(("127.0.0.1", port)).await?;
