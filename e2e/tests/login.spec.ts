@@ -158,7 +158,7 @@ test('a server that is gone is told', async ({ page }) => {
 
 test('an application finds the keys by an attribute of its own', async ({ page }) => {
   await open(page, 'anna');
-  await page.locator('[data-control="pin Digit(\'7\')"]').click();
+  await page.locator('[data-control="pin digit"]').nth(6).click();
   await typed(page, 1);
   await page.locator('[data-control="pin Back"]').click();
   await typed(page, 0);
@@ -196,8 +196,10 @@ test('who has our look for good keeps it after the login', async ({ page }) => {
   expect(await looks(page)).toEqual(ours);
 });
 
-/** Safari before 16.4. */
-test('a browser that makes no style sheets has the same look', async ({ page }) => {
+for (const [safari, layers] of [
+  ['before 16.4', true],
+  ['before 15.4', false],
+] as const) test(`Safari ${safari}, which makes no style sheets, has the same look`, async ({ page }) => {
   await open(page, 'anna');
   await typed(page, 0);
   const all = () =>
@@ -214,17 +216,18 @@ test('a browser that makes no style sheets has the same look', async ({ page }) 
     const policy = `${response.headers()['content-security-policy']}; style-src 'self' 'unsafe-inline'`;
     await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': policy } });
   });
-  await page.addInitScript(() => {
+  await page.addInitScript((layers) => {
     class CSSStyleSheet {
       constructor() {
         throw new TypeError('Illegal constructor');
       }
     }
     Object.assign(window, { CSSStyleSheet });
+    if (!layers) delete (window as { CSSLayerBlockRule?: unknown }).CSSLayerBlockRule;
     delete (Document.prototype as Partial<Document>).adoptedStyleSheets;
     // The page's own rules, which ours give way to.
-    addEventListener('DOMContentLoaded', () => document.head.insertAdjacentHTML('beforeend', '<style>body { margin: 7px }</style>'));
-  });
+    addEventListener('DOMContentLoaded', () => document.head.insertAdjacentHTML('beforeend', `<style>${layers ? '@layer ws, app; @layer app { body { margin: 7px } }' : 'body { margin: 7px }'}</style>`));
+  }, layers);
   await page.goto('/login/?who=anna&digits=4&own');
   await typed(page, 0);
   await expect(page.locator('body')).toHaveCSS('margin', '7px');

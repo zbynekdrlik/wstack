@@ -27,7 +27,8 @@ const KEYS: [(&str, Key, Option<&str>); 12] = [
     ("⌫", Key::Back, Some("Back")),
 ];
 
-/// Gives a key of [`PinPage`] an attribute: its name and its value.
+/// Gives a key of [`PinPage`] an attribute: its name and its value. Where what is pressed is written
+/// down, all digits get the same one, or the PIN is written down too.
 pub type Mark = fn(Key) -> (&'static str, String);
 
 /// How many dots there are at least when nobody knows how long the PIN is: none of ours is shorter.

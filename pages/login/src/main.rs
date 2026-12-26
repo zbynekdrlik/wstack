@@ -6,6 +6,7 @@ use leptos::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 use web_sys::UrlSearchParams;
 use wstack_login::{Tried, page};
+use wstack_look::Key;
 use wstack_look::page::{PinPage, look};
 
 /// Who is in, when the server has said it.
@@ -33,7 +34,11 @@ fn Door(there: There) -> impl IntoView {
     let version = concat!("v", env!("CARGO_PKG_VERSION"));
     match asked("digits").and_then(|digits| digits.parse::<usize>().ok()) {
         Some(digits) => {
-            let mark = |key| ("data-control", format!("pin {key:?}"));
+            // All digits alike: what is counted by it shall not say the PIN.
+            let mark = |key| match key {
+                Key::Digit(_) => ("data-control", "pin digit".into()),
+                key => ("data-control", format!("pin {key:?}")),
+            };
             view! { <PinPage name="Example" under version digits enter mark /> }.into_any()
         }
         None => view! { <PinPage name="Example" under version enter /> }.into_any(),

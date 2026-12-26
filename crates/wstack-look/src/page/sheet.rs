@@ -38,6 +38,10 @@ const FONTS: [Font; 6] = [
 const PAGE: &str = include_str!("../../page.css");
 const CONTROLS: &str = include_str!("../../look.css");
 
+fn in_layer() -> String {
+    format!("@layer ws {{{PAGE}}}")
+}
+
 /// Our look, as it is on the page.
 #[derive(Default)]
 struct Look {
@@ -102,7 +106,7 @@ impl Look {
         // Safari has had both since 16.4.
         match CssStyleSheet::new() {
             Ok(sheet) => {
-                sheet.replace_sync(&format!("@layer ws {{{PAGE}}}\n{CONTROLS}"))?;
+                sheet.replace_sync(&format!("{}\n{CONTROLS}", in_layer()))?;
                 // A new list: some browsers do not let the old one be changed.
                 let sheets = document().adopted_style_sheets().slice(0, u32::MAX);
                 sheets.push(&sheet);
@@ -124,11 +128,13 @@ impl Look {
         Ok(())
     }
 
-    /// Without a layer, which Safari has only since 15.4: the page's own look is before all rules of
-    /// the application then, and the controls are after them.
+    /// Safari has layers only since 15.4. Before that the page's own look can only be in front of the
+    /// application's rules, and gives way to those that say as much as ours.
     fn styles(&mut self) -> Result<(), JsValue> {
         let head = document().head().ok_or("the page has no head")?;
-        for (css, before) in [(PAGE, head.first_child()), (CONTROLS, None)] {
+        let has_layers = js_sys::Reflect::has(&window(), &"CSSLayerBlockRule".into())?;
+        let page = if has_layers { in_layer() } else { PAGE.into() };
+        for (css, before) in [(&*page, head.first_child()), (CONTROLS, None)] {
             let style = document().create_element("style")?;
             style.set_text_content(Some(css));
             head.insert_before(&style, before.as_ref())?;

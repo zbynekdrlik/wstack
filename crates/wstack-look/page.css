@@ -1,6 +1,6 @@
 /* What the whole page looks like. It is in the layer `ws`, which gives way to every rule of the
-   application; one with layers of its own names `ws` first. A browser that is too old for that has it
-   as the first rules of the page instead. */
+   application; one with layers of its own names `ws` first. Only a browser that is too old for
+   layers has it as the first rules of the page instead. */
 :root {
   color-scheme: dark;
   --bg: #07070c; --page: #0b0b12; --bar: #11111b; --section: #151522; --panel: #1a1a28; --hi: #20203a;
