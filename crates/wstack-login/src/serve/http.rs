@@ -3,7 +3,7 @@
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, HeaderName, StatusCode, header};
@@ -135,10 +135,13 @@ impl Door {
         self.name(headers).ok_or(StatusCode::UNAUTHORIZED)
     }
 
-    /// Waits until the login in `headers` is over. A WebSocket stays open longer than that, so
-    /// whoever serves one waits for this as well and closes it then.
-    pub async fn over(&self, headers: &HeaderMap) {
-        while self.who(headers).is_ok() {
+    /// Waits until the login of `name` in `headers` is over: the name that [`who`](Self::who)
+    /// answered when the WebSocket was opened. That one stays open longer than the login, so whoever
+    /// serves one waits for this as well and closes it then. A second login that the browser has, of
+    /// somebody else, does not count.
+    pub async fn over(&self, headers: &HeaderMap, name: &str) {
+        let is_theirs = |value| self.login.who(value).as_deref() == Some(name);
+        while is_from_our_page(headers) && self.values(headers).any(is_theirs) {
             tokio::time::sleep(LOOK).await;
         }
     }
@@ -302,7 +305,9 @@ async fn leave(
         }
         let mut status = StatusCode::NO_CONTENT;
         if let Err(error) = left.unwrap_or_else(|error| Err(error.into())) {
-            tracing::error!(%error, "a login that was ended would be back after a restart");
+            if let Some(left_out) = door.login.lines.unwritten.next(Instant::now()) {
+                tracing::error!(%error, left_out, "a login that was ended would be back after a restart");
+            }
             status = StatusCode::INTERNAL_SERVER_ERROR;
         }
         let gone = [false, true].map(|https| door.set(https, "", 0));

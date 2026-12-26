@@ -7,6 +7,7 @@ mod http;
 mod logins;
 mod pass;
 mod pins;
+mod seldom;
 
 use std::collections::HashMap;
 use std::io;
@@ -24,6 +25,8 @@ pub use pins::{PEPPER, PinError, Pins};
 
 use guard::Guard;
 use logins::Logins;
+use pins::Hashes;
+use seldom::Seldom;
 
 /// Tries of everybody at the same time; more are told to come later.
 const AT_ONCE: usize = 32;
@@ -64,6 +67,16 @@ pub struct Login {
     turn: Arc<Semaphore>,
     /// Who has tries that are not answered yet.
     trying: Mutex<HashMap<Client, usize>>,
+    /// The lines of the log that anybody can cause.
+    lines: Lines,
+}
+
+#[derive(Default)]
+struct Lines {
+    crowd: Seldom,
+    wait: Seldom,
+    unread: Seldom,
+    unwritten: Seldom,
 }
 
 /// One try that is not answered yet.
@@ -106,6 +119,7 @@ impl Login {
             key: None,
             turn: Arc::new(Semaphore::new(1)),
             trying: Mutex::default(),
+            lines: Lines::default(),
         })
     }
 
@@ -174,7 +188,9 @@ impl Login {
         // Whoever has to wait takes no place from the others.
         self.may_try(from, first)?;
         let place = self.place(from).ok_or_else(|| {
-            tracing::warn!(?from, "too many log in at once");
+            if let Some(left_out) = self.lines.crowd.next(Instant::now()) {
+                tracing::warn!(?from, left_out, "too many log in at once");
+            }
             Refusal::Wait(Duration::from_secs(1))
         })?;
         let turn = Arc::clone(&self.turn).acquire_owned().await;
@@ -203,11 +219,20 @@ impl Login {
     }
 
     fn may_try(&self, from: Client, name: &str) -> Result<(), Refusal> {
-        let rest = lock(&self.guard).rest(from, name, Instant::now());
+        let now = Instant::now();
+        let rest = lock(&self.guard).rest(from, name, now);
         if rest.is_zero() {
             Ok(())
         } else {
-            tracing::info!(?from, name, ?rest, "has to wait before the next PIN");
+            if let Some(left_out) = self.lines.wait.next(now) {
+                tracing::info!(
+                    ?from,
+                    name,
+                    ?rest,
+                    left_out,
+                    "has to wait before the next PIN"
+                );
+            }
             Err(Refusal::Wait(rest))
         }
     }
@@ -222,10 +247,7 @@ impl Login {
         let first = names.first().ok_or(Refusal::NoPin)?;
         // Again: somebody may have been wrong while this one waited for its turn.
         self.may_try(from, first)?;
-        let hashes = self.pins.hashes().map_err(|error| {
-            tracing::error!(%error, "the PINs cannot be read");
-            Refusal::Fault
-        })?;
+        let hashes = self.hashes().ok_or(Refusal::Fault)?;
         if !names.iter().any(|name| hashes.contains_key(name)) {
             return Err(Refusal::NoPin);
         }
@@ -250,12 +272,20 @@ impl Login {
         self.login_of(value)
     }
 
+    /// What the PINs are kept as. The log says why there are none.
+    fn hashes(&self) -> Option<Arc<Hashes>> {
+        let read = self.pins.hashes();
+        read.inspect_err(|error| {
+            if let Some(left_out) = self.lines.unread.next(Instant::now()) {
+                tracing::error!(%error, left_out, "the PINs cannot be read, so nobody is in");
+            }
+        })
+        .ok()
+    }
+
     /// The same without a pass.
     fn login_of(&self, value: &str) -> Option<String> {
-        let hashes = self.pins.hashes().map_err(|error| {
-            tracing::error!(%error, "the PINs cannot be read, so nobody is in");
-        });
-        let hashes = hashes.ok()?;
+        let hashes = self.hashes()?;
         let (name, is_to_save) = self.logins.who(value, &hashes, logins::today())?;
         if is_to_save {
             let logins = Arc::clone(&self.logins);

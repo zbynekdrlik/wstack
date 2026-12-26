@@ -5,12 +5,13 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use argon2::password_hash::rand_core::OsRng;
 use argon2::password_hash::{self, PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::{Algorithm, Argon2, Params, Version};
 
+use super::seldom::Seldom;
 use super::{file, lock};
 
 /// Bytes of a pepper.
@@ -46,6 +47,8 @@ pub struct Pins {
     pepper: Option<[u8; PEPPER]>,
     /// What was read last, as every request asks for it; without a mark it is read again.
     read: Mutex<Option<(Option<Mark>, Arc<Hashes>)>>,
+    /// The line of the log that says so when it cannot be.
+    line: Seldom,
 }
 
 /// Never the pepper.
@@ -65,6 +68,7 @@ impl Pins {
             file: folder.join("pins.json"),
             pepper,
             read: Mutex::default(),
+            line: Seldom::default(),
         }
     }
 
@@ -160,7 +164,9 @@ impl Pins {
         let Some((_, hashes)) = &*read else {
             return Err(error);
         };
-        tracing::warn!(%error, "the PINs cannot be read now, those of before count");
+        if let Some(left_out) = self.line.next(Instant::now()) {
+            tracing::warn!(%error, left_out, "the PINs cannot be read now, those of before count");
+        }
         Ok(Arc::clone(hashes))
     }
 

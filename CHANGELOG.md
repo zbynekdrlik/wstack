@@ -2,6 +2,11 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.7.0
+
+- Breaking, `wstack-login`: `Door::over` takes the name that `who` answered when the WebSocket was opened, `door.over(&headers, &name)`. Until now a socket went on after its own login had ended, when the browser had a second one that was still good: that of HTTPS and a plain one. An application with a way of its own around this can delete it.
+- `wstack-login`: the lines of the log that anybody can cause who reaches the page, such as "has to wait before the next PIN", come at most once a minute, with the number left out before in `left_out`. A test that counts them has to change. A wrong PIN is still told each time.
+
 ## 0.6.2
 
 - `wstack-listen`: the limiter of `play` makes nothing in the memory for a sample, where it made about 300 bytes, and takes about a sixth of the time. Every sample comes out as before. Nothing to do for an application.

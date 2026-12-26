@@ -211,7 +211,7 @@ async fn a_socket_is_for_our_page_and_only_as_long_as_the_login() {
     assert_eq!(door.who(&headers(&[host])), Err(StatusCode::UNAUTHORIZED));
 
     let wait = Duration::from_millis(300);
-    let over = door.over(&program);
+    let over = door.over(&program, "engineer");
     tokio::pin!(over);
     assert!(tokio::time::timeout(wait, &mut over).await.is_err());
     assert!(pins.remove("engineer").unwrap());
@@ -235,7 +235,7 @@ async fn a_socket_ends_with_its_own_login_when_the_browser_has_a_second_one() {
     headers.insert(header::COOKIE, HeaderValue::from_str(&both).unwrap());
     assert_eq!(door.who(&headers).as_deref(), Ok("engineer"));
 
-    let over = door.over(&headers);
+    let over = door.over(&headers, "engineer");
     tokio::pin!(over);
     let wait = Duration::from_millis(1_500);
     assert!(tokio::time::timeout(wait, &mut over).await.is_err());
@@ -426,7 +426,7 @@ async fn a_pass_lets_a_check_in_without_a_pin_and_ends() {
     assert!(!folder.path().join("logins.json").exists());
     let mut headers = HeaderMap::new();
     headers.insert(header::COOKIE, HeaderValue::from_str(&made(2)).unwrap());
-    let over = tokio::time::timeout(Duration::from_secs(10), door.over(&headers));
+    let over = tokio::time::timeout(Duration::from_secs(10), door.over(&headers, "anna"));
     over.await.expect("its socket ends with it");
 }
 
