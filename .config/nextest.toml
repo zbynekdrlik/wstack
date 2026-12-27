@@ -1,3 +1,12 @@
+# The tests of the icon on Windows open menus, and only one can be open on a desktop.
+[test-groups]
+desktop = { max-threads = 1 }
+
+[[profile.default.overrides]]
+platform = "cfg(windows)"
+filter = "binary_id(wstack-tray::windows)"
+test-group = "desktop"
+
 # For the mutation gate: a changed program often hangs. That is a failed test like any other,
 # and one failed test is enough.
 [profile.mutants]

@@ -5,12 +5,20 @@ use std::io::Write;
 use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{LPARAM, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{GetDC, GetPixel, ReleaseDC};
+use windows::Win32::UI::HiDpi::{
+    AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    GetThreadDpiAwarenessContext, GetWindowDpiAwarenessContext,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, FindWindowW, GetWindowThreadProcessId, PostMessageW, RegisterWindowMessageW,
-    WM_CLOSE, WM_RBUTTONDOWN, WM_RBUTTONUP,
+    FindWindowExW, GetWindowRect, GetWindowThreadProcessId, HWND_BROADCAST, PostMessageW,
+    RegisterWindowMessageW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_CANCELMODE, WM_CLOSE,
+    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETTINGCHANGE,
 };
 use windows::core::{PCWSTR, w};
+use winreg::RegKey;
+use winreg::enums::HKEY_CURRENT_USER;
 use wstack_tray::{Ended, Next, Picture, Shown, Tray, copy};
 
 fn example() -> Command {
@@ -30,39 +38,159 @@ impl Drop for Process {
 /// What the library is told of the mouse with.
 const OF_THE_MOUSE: u32 = 6002;
 
-/// Sends the message to the icon of this process.
+const ICON: PCWSTR = w!("tray_icon_app");
+/// Every menu of Windows.
+const MENU: PCWSTR = w!("#32768");
+
+/// The window of this kind that the process has, once it has one.
 #[allow(unsafe_code)] // Windows' own functions
-fn tell(process: u32, message: u32, what: u32) {
+fn window(process: u32, kind: PCWSTR) -> HWND {
     let start = Instant::now();
-    // SAFETY: plain calls; the names are there for good, and `owner` lives over the call.
-    unsafe {
-        let mut icon = None;
-        while icon.is_none() {
-            assert!(start.elapsed() < Duration::from_secs(10), "no icon");
-            let mut last = None;
-            while let Ok(next) = FindWindowExW(None, last, w!("tray_icon_app"), PCWSTR::null()) {
-                let mut owner = 0;
-                GetWindowThreadProcessId(next, Some(&mut owner));
-                if owner == process {
-                    icon = Some(next);
-                }
-                last = Some(next);
+    loop {
+        let mut last = None;
+        // SAFETY: plain calls; the names are there for good, and `owner` lives over the call.
+        while let Ok(next) = unsafe { FindWindowExW(None, last, kind, PCWSTR::null()) } {
+            let mut owner = 0;
+            unsafe { GetWindowThreadProcessId(next, Some(&mut owner)) };
+            if owner == process {
+                return next;
             }
+            last = Some(next);
         }
-        PostMessageW(icon, message, WPARAM(0), LPARAM(what as isize)).unwrap();
+        assert!(start.elapsed() < Duration::from_secs(10), "no window");
+        std::thread::sleep(Duration::from_millis(20));
     }
 }
 
-/// As a click with the right button does. While the menu is open the icon hears nothing else.
+/// Sends the message to the icon of this process.
 #[allow(unsafe_code)] // Windows' own functions
-fn open_menu(process: u32) {
-    let start = Instant::now();
+fn tell(process: u32, message: u32, what: u32) {
+    let icon = window(process, ICON);
+    // SAFETY: a plain call.
+    unsafe { PostMessageW(Some(icon), message, WPARAM(0), LPARAM(what as isize)) }.unwrap();
+}
+
+/// As a click with the right button does. While the menu is open the icon hears nothing else.
+fn open_menu(process: u32) -> HWND {
     tell(process, OF_THE_MOUSE, WM_RBUTTONDOWN);
     tell(process, OF_THE_MOUSE, WM_RBUTTONUP);
-    // SAFETY: a plain call; the names are there for good.
-    while unsafe { FindWindowW(w!("#32768"), PCWSTR::null()) }.is_err() {
-        assert!(start.elapsed() < Duration::from_secs(10), "no menu");
-        std::thread::sleep(Duration::from_millis(50));
+    window(process, MENU)
+}
+
+/// Whether Windows leaves it as it is on a display of any scale, and does not stretch it.
+#[allow(unsafe_code)] // Windows' own functions
+fn is_sharp(window: HWND) -> bool {
+    let best = DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2;
+    // SAFETY: plain calls.
+    unsafe { AreDpiAwarenessContextsEqual(GetWindowDpiAwarenessContext(window), best) }.as_bool()
+}
+
+#[test]
+fn the_icon_and_its_menu_are_sharp_on_a_scaled_display() {
+    let icon = Process(example().arg("http://127.0.0.1:9/").spawn().unwrap());
+    let menu = open_menu(icon.0.id());
+    assert!(is_sharp(window(icon.0.id(), ICON)), "the icon's window");
+    assert!(is_sharp(menu), "the menu");
+}
+
+/// Its own windows may be laid out for a display that is not scaled.
+#[test]
+#[allow(unsafe_code)] // Windows' own functions
+fn the_applications_own_windows_are_scaled_as_before() {
+    // SAFETY: a plain call.
+    let own = || unsafe { GetThreadDpiAwarenessContext() };
+    // SAFETY: a plain call.
+    let is_best = |of| unsafe {
+        AreDpiAwarenessContextsEqual(of, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2).as_bool()
+    };
+    assert!(!is_best(own()), "the test would show nothing");
+    let shown = Shown::<u8> {
+        picture: Picture::draw(16, |_, _| Some([0, 160, 80])),
+        over: "scaled".into(),
+        menu: Vec::new(),
+    };
+    let ended = Tray::new("wstack-tray-scaled", shown).drive(move |_| {
+        assert!(!is_best(own()), "while the icon is there");
+        assert!(is_sharp(window(std::process::id(), ICON)));
+        Next::End
+    });
+    assert_eq!(ended.unwrap(), Ended::ByHand);
+    assert!(!is_best(own()), "after it");
+}
+
+/// The user's choice of light or dark programs; the one of before comes back in the end.
+struct Programs(RegKey, Option<u32>);
+
+impl Programs {
+    const LIGHT: &str = "AppsUseLightTheme";
+
+    fn new() -> Self {
+        let themes = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+        let user = RegKey::predef(HKEY_CURRENT_USER);
+        let (themes, _) = user.create_subkey(themes).unwrap();
+        let before = themes.get_value(Self::LIGHT).ok();
+        Self(themes, before)
+    }
+
+    /// As Windows' settings do.
+    #[allow(unsafe_code)] // Windows' own function
+    fn are_light(&self, light: bool) {
+        self.0.set_value(Self::LIGHT, &u32::from(light)).unwrap();
+        let what = LPARAM(w!("ImmersiveColorSet").as_ptr() as isize);
+        // SAFETY: the name is there for good.
+        unsafe {
+            let to = (HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), what);
+            SendMessageTimeoutW(to.0, to.1, to.2, to.3, SMTO_ABORTIFHUNG, 1000, None);
+        }
+    }
+}
+
+impl Drop for Programs {
+    fn drop(&mut self) {
+        let _ = match self.1 {
+            Some(before) => self.0.set_value(Self::LIGHT, &before),
+            None => self.0.delete_value(Self::LIGHT),
+        };
+    }
+}
+
+/// How light the menu is on the screen, from 0 to 255: its middle one of many points, so that the
+/// letters do not count.
+#[allow(unsafe_code)] // Windows' own functions
+fn light(menu: HWND) -> u32 {
+    let mut at = RECT::default();
+    let mut points = Vec::new();
+    // SAFETY: `at` lives over the call, and what was taken is given back.
+    unsafe {
+        GetWindowRect(menu, &mut at).unwrap();
+        let screen = GetDC(None);
+        for y in (at.top + 4..at.bottom - 4).step_by(5) {
+            for x in (at.left + 4..at.right - 4).step_by(5) {
+                points.push(GetPixel(screen, x, y).0 & 0xff);
+            }
+        }
+        ReleaseDC(None, screen);
+    }
+    points.sort_unstable();
+    points[points.len() / 2]
+}
+
+/// Also when it is chosen while the icon is there.
+#[test]
+fn the_menu_is_dark_where_the_user_has_dark_programs() {
+    let programs = Programs::new();
+    programs.are_light(false);
+    let icon = Process(example().arg("http://127.0.0.1:9/").spawn().unwrap());
+    for (is_light, name) in [(false, "dark"), (true, "light"), (false, "dark again")] {
+        programs.are_light(is_light);
+        let menu = open_menu(icon.0.id());
+        // It comes up slowly.
+        std::thread::sleep(Duration::from_secs(1));
+        let seen = light(menu);
+        println!("{name}: {seen}");
+        assert_eq!(seen > 128, is_light, "{name}: {seen}");
+        tell(icon.0.id(), WM_CANCELMODE, 0);
+        std::thread::sleep(Duration::from_millis(500));
     }
 }
 
