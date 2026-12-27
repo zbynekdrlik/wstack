@@ -33,7 +33,9 @@ version = "0.62"
 features = [
   "Win32_Foundation",
   "Win32_Security",
+  "Win32_System_LibraryLoader",
   "Win32_System_Threading",
+  "Win32_UI_HiDpi",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ]
@@ -42,6 +44,9 @@ features = [
 serde = { version = "1", features = ["derive"] }
 tempfile = "3"
 tracing-subscriber = "0.3"
+
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62", features = ["Win32_Graphics_Gdi"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 pollster = "0.4"
