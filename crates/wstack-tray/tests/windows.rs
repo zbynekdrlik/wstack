@@ -145,8 +145,8 @@ impl Drop for Programs {
     }
 }
 
-/// How light the menu is on the screen, from 0 to 255: its middle one of many points, so that the
-/// letters do not count.
+/// How light the menu is on the screen, from 0 to 255: the middle one of some points, so that the
+/// letters do not count. Windows takes a picture's time for each.
 #[allow(unsafe_code)] // Windows' own functions
 fn light(menu: HWND) -> u32 {
     let mut at = RECT::default();
@@ -155,10 +155,11 @@ fn light(menu: HWND) -> u32 {
     unsafe {
         GetWindowRect(menu, &mut at).unwrap();
         let screen = GetDC(None);
-        for y in (at.top + 4..at.bottom - 4).step_by(5) {
-            for x in (at.left + 4..at.right - 4).step_by(5) {
-                points.push(GetPixel(screen, x, y).0 & 0xff);
-            }
+        for part in 1..32 {
+            // Down once, and across several times.
+            let y = at.top + (at.bottom - at.top) * part / 32;
+            let x = at.left + (at.right - at.left) * (part * 7 % 32).max(2) / 32;
+            points.push(GetPixel(screen, x, y).0 & 0xff);
         }
         ReleaseDC(None, screen);
     }
