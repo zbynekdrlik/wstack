@@ -2,6 +2,11 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.13.1
+
+- `wstack-tray` on Windows: the menu is sharp on a scaled display, where Windows drew it small and stretched it. Only the icon's window and its menu know about scaling, so the application's own windows on the same thread are as before. What an application may delete: a manifest, or a `SetThreadDpiAwarenessContext`, that is there for the icon's sake alone. `Place` is in real pixels now also where the application did neither.
+- `wstack-tray` on Windows: the menu is dark where the user has chosen dark programs, from Windows 10 1809 on. A new choice counts from the next time it opens. Nothing to do for an application.
+
 ## 0.13.0
 
 - `wstack-view`: when the card has one encoder left, the whole stream gets it. The one in fewer bits lets go of it while the whole one is refused and somebody watches it, and its pages get the whole one with pictures left out. Before, whichever came first had it, and the pages on a good line could stay without a picture. Nothing to do for an application, and the program at the card is as before.

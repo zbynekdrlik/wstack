@@ -5,12 +5,15 @@ use crate::bar::{Bar, TURN};
 use crate::choice::{Choice, Known, choice};
 use crate::{Ended, Tray, Turn};
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_FILE_NOT_FOUND, HANDLE, HWND, LPARAM, LRESULT, WAIT_ABANDONED,
     WAIT_OBJECT_0, WPARAM,
+};
+use windows::Win32::System::LibraryLoader::{
+    GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
 };
 use windows::Win32::System::Threading::{
     CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, INFINITE, MUTEX_MODIFY_STATE, OpenEventW,
@@ -26,16 +29,19 @@ pub use windows::Win32::UI::WindowsAndMessaging::MSG as Message;
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, IsWindow, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, PostMessageW,
     QS_ALLINPUT, RegisterWindowMessageW, SW_SHOWNORMAL, TranslateMessage, WM_CANCELMODE,
+    WM_INITMENU,
 };
-use windows::core::{HSTRING, w};
+use windows::core::{HSTRING, PCSTR, w};
 use winreg::RegKey;
-use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE};
+use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE};
 
 /// Takes a message, or leaves it to Windows.
 pub type Before = Box<dyn FnMut(&Message) -> bool>;
 
 /// Where Windows keeps which icons are shown.
 const ICONS: &str = r"Control Panel\NotifyIconSettings";
+/// Where Windows says which one it is.
+const WINDOWS: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
 /// How often it is looked whether Windows knows the icon: often at first, and then for as long as it
 /// takes, since the bar may come late.
 const LOOK: Duration = Duration::from_millis(500);
@@ -43,6 +49,9 @@ const LOOKS: u32 = 120;
 const LATER: Duration = Duration::from_secs(10);
 /// How long [`end`] waits for the icon to be gone.
 const GONE: Duration = Duration::from_secs(5);
+
+/// A function of a library, before it is known what it takes.
+type Function = unsafe extern "system" fn() -> isize;
 
 /// Of the session of the user, and closed when it is dropped.
 struct Handle(HANDLE);
@@ -104,8 +113,8 @@ pub fn run<A: Clone + PartialEq + 'static>(mut tray: Tray<A>, turn: Turn<A>) -> 
     let window = HWND(bar.icon().window_handle().cast());
     let end = End::hear(&end, window)?;
     // SAFETY: the window is of this thread, and the function is there for good.
-    if !unsafe { SetWindowSubclass(window, Some(hear_bar), 1, new_bar() as usize) }.as_bool() {
-        tracing::warn!("the log is not told of a new bar");
+    if !unsafe { SetWindowSubclass(window, Some(hear), 1, new_bar() as usize) }.as_bool() {
+        tracing::warn!("the log is not told of a new bar, and the menu is light");
     }
     let own = std::env::current_exe()?.display().to_string();
     let (mut looks, mut looked) = (0, Instant::now());
@@ -313,8 +322,9 @@ fn new_bar() -> u32 {
     unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) }
 }
 
-/// Tells the log of a new bar, for which the library adds the icon again. `bar` is its message.
-unsafe extern "system" fn hear_bar(
+/// Tells the log of a new bar, for which the library adds the icon again, and has a menu that is
+/// about to open in the user's colours. `bar` is the message of the bar.
+unsafe extern "system" fn hear(
     window: HWND,
     message: u32,
     what: WPARAM,
@@ -325,8 +335,51 @@ unsafe extern "system" fn hear_bar(
     if message != 0 && message as usize == bar && what != OURS {
         tracing::info!("the bar is new, and the icon is added again");
     }
+    if message == WM_INITMENU {
+        colour_menus();
+    }
     // SAFETY: what Windows gave to this function.
     unsafe { DefSubclassProc(window, message, what, more) }
+}
+
+/// Has the menus of this program dark where the user has chosen dark programs, and light otherwise.
+/// Done for each menu, so that the choice of now counts, and only in a program that has a menu here.
+fn colour_menus() {
+    /// `RefreshImmersiveColorPolicyState`: reads the user's choice.
+    type Read = unsafe extern "system" fn();
+    /// `SetPreferredAppMode`, which Windows 10 1809 has as `AllowDarkModeForApp`: 1 allows it in both.
+    type Allow = unsafe extern "system" fn(i32) -> i32;
+    /// `FlushMenuThemes`: the next menu is drawn anew.
+    type Flush = unsafe extern "system" fn();
+    /// Windows has no name for them, and before 1809 these numbers were something else.
+    static THEIRS: LazyLock<Option<(Read, Allow, Flush)>> = LazyLock::new(|| {
+        let windows = RegKey::predef(HKEY_LOCAL_MACHINE)
+            .open_subkey_with_flags(WINDOWS, KEY_READ)
+            .and_then(|windows| windows.get_value::<String, _>("CurrentBuildNumber"));
+        if !windows.is_ok_and(|build| build.parse().is_ok_and(|build: u32| build >= 17_763)) {
+            return None;
+        }
+        // SAFETY: the library is Windows' own and stays, and the functions are of these types since
+        // that build.
+        unsafe {
+            let library = LoadLibraryExW(w!("uxtheme.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32);
+            let library = library.ok()?;
+            let numbered = |number: usize| GetProcAddress(library, PCSTR(number as *const u8));
+            Some((
+                std::mem::transmute::<Function, Read>(numbered(104)?),
+                std::mem::transmute::<Function, Allow>(numbered(135)?),
+                std::mem::transmute::<Function, Flush>(numbered(136)?),
+            ))
+        }
+    });
+    if let Some((read, allow, flush)) = *THEIRS {
+        // SAFETY: as above.
+        unsafe {
+            read();
+            allow(1);
+            flush();
+        }
+    }
 }
 
 /// Puts `text` where the next paste takes it from.
