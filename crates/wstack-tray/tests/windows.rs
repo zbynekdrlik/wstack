@@ -12,9 +12,8 @@ use windows::Win32::UI::HiDpi::{
     GetThreadDpiAwarenessContext, GetWindowDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, GetWindowRect, GetWindowThreadProcessId, HWND_BROADCAST, PostMessageW,
-    RegisterWindowMessageW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_CANCELMODE, WM_CLOSE,
-    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETTINGCHANGE,
+    FindWindowExW, GetWindowRect, GetWindowThreadProcessId, PostMessageW, RegisterWindowMessageW,
+    WM_CANCELMODE, WM_CLOSE, WM_RBUTTONDOWN, WM_RBUTTONUP,
 };
 use windows::core::{PCWSTR, w};
 use winreg::RegKey;
@@ -132,16 +131,8 @@ impl Programs {
         Self(themes, before)
     }
 
-    /// As Windows' settings do.
-    #[allow(unsafe_code)] // Windows' own function
     fn are_light(&self, light: bool) {
         self.0.set_value(Self::LIGHT, &u32::from(light)).unwrap();
-        let what = LPARAM(w!("ImmersiveColorSet").as_ptr() as isize);
-        // SAFETY: the name is there for good.
-        unsafe {
-            let to = (HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), what);
-            SendMessageTimeoutW(to.0, to.1, to.2, to.3, SMTO_ABORTIFHUNG, 1000, None);
-        }
     }
 }
 
