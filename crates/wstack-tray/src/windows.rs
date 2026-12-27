@@ -343,7 +343,8 @@ unsafe extern "system" fn hear(
 }
 
 /// Has the menus of this program dark where the user has chosen dark programs, and light otherwise.
-/// Done for each menu, so that the choice of now counts, and only in a program that has a menu here.
+/// Done for each menu, so that the choice of now counts, and only in a program that has a menu here:
+/// Windows knows it for the whole program alone.
 fn colour_menus() {
     /// `RefreshImmersiveColorPolicyState`: reads the user's choice.
     type Read = unsafe extern "system" fn();

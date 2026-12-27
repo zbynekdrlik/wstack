@@ -4,8 +4,9 @@ What an application has to do is said with each breaking change.
 
 ## 0.13.1
 
-- `wstack-tray` on Windows: the menu is sharp on a scaled display, where Windows drew it small and stretched it. Only the icon's window and its menu know about scaling, so the application's own windows on the same thread are as before. What an application may delete: a manifest, or a `SetThreadDpiAwarenessContext`, that is there for the icon's sake alone. `Place` is in real pixels now also where the application did neither.
-- `wstack-tray` on Windows: the menu is dark where the user has chosen dark programs, from Windows 10 1809 on. A new choice counts from the next time it opens. Nothing to do for an application.
+- `wstack-tray` on Windows: the menu is sharp on a scaled display, from Windows 10 1703 on. Before, Windows drew it small and stretched it. Only the icon's window and its menu know about scaling, so the application's own windows on the same thread are as before. What an application may delete: a manifest that is there for the menu's sake alone. It needs Windows 10 1607 or newer to start at all.
+- `wstack-tray` on Windows: `Place` is in the display's real pixels, also in an application that knows nothing of scaling. What to do there: make the window that is put beside the icon in the context `DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2`, as dtray does.
+- `wstack-tray` on Windows: the menu is dark where the user has chosen dark programs, from Windows 10 1809 on. A new choice counts from the next time it opens. Windows knows this only for a whole program, so once the menu has been open, other classic menus of the program follow the user's choice too, also where the application had forced one colour.
 
 ## 0.13.0
 

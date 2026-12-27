@@ -41,20 +41,28 @@ const ICON: PCWSTR = w!("tray_icon_app");
 /// Every menu of Windows.
 const MENU: PCWSTR = w!("#32768");
 
-/// The window of this kind that the process has, once it has one.
+/// The window of this kind that the process has, if it has one.
 #[allow(unsafe_code)] // Windows' own functions
+fn find(process: u32, kind: PCWSTR) -> Option<HWND> {
+    let mut last = None;
+    // SAFETY: plain calls; the names are there for good, and `owner` lives over the call.
+    while let Ok(next) = unsafe { FindWindowExW(None, last, kind, PCWSTR::null()) } {
+        let mut owner = 0;
+        unsafe { GetWindowThreadProcessId(next, Some(&mut owner)) };
+        if owner == process {
+            return Some(next);
+        }
+        last = Some(next);
+    }
+    None
+}
+
+/// The same, once it has one.
 fn window(process: u32, kind: PCWSTR) -> HWND {
     let start = Instant::now();
     loop {
-        let mut last = None;
-        // SAFETY: plain calls; the names are there for good, and `owner` lives over the call.
-        while let Ok(next) = unsafe { FindWindowExW(None, last, kind, PCWSTR::null()) } {
-            let mut owner = 0;
-            unsafe { GetWindowThreadProcessId(next, Some(&mut owner)) };
-            if owner == process {
-                return next;
-            }
-            last = Some(next);
+        if let Some(window) = find(process, kind) {
+            return window;
         }
         assert!(start.elapsed() < Duration::from_secs(10), "no window");
         std::thread::sleep(Duration::from_millis(20));
@@ -71,9 +79,20 @@ fn tell(process: u32, message: u32, what: u32) {
 
 /// As a click with the right button does. While the menu is open the icon hears nothing else.
 fn open_menu(process: u32) -> HWND {
-    tell(process, OF_THE_MOUSE, WM_RBUTTONDOWN);
-    tell(process, OF_THE_MOUSE, WM_RBUTTONUP);
-    window(process, MENU)
+    let start = Instant::now();
+    loop {
+        // One that comes before the bar has the icon is lost.
+        let clicked = Instant::now();
+        tell(process, OF_THE_MOUSE, WM_RBUTTONDOWN);
+        tell(process, OF_THE_MOUSE, WM_RBUTTONUP);
+        while clicked.elapsed() < Duration::from_secs(2) {
+            if let Some(menu) = find(process, MENU) {
+                return menu;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(start.elapsed() < Duration::from_secs(10), "no menu");
+    }
 }
 
 /// Whether Windows leaves it as it is on a display of any scale, and does not stretch it.
