@@ -16,6 +16,9 @@ use windows::Win32::System::Threading::{
     CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, INFINITE, MUTEX_MODIFY_STATE, OpenEventW,
     OpenMutexW, ReleaseMutex, SYNCHRONIZATION_SYNCHRONIZE, SetEvent, WaitForSingleObject,
 };
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
+};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass, ShellExecuteW};
 /// A message as Windows has it, of the crate `windows` 0.62; `windows-sys` has the same behind a
 /// pointer.
@@ -94,7 +97,10 @@ pub fn run<A: Clone + PartialEq + 'static>(mut tray: Tray<A>, turn: Turn<A>) -> 
     };
     let end = end_of(&tray.name);
     let mut before = tray.before.take().unwrap_or_else(|| Box::new(|_| false));
-    let mut bar = Bar::new(tray, turn, None)?;
+    let mut bar = {
+        let _sharp = Sharp::new();
+        Bar::new(tray, turn, None)?
+    };
     let window = HWND(bar.icon().window_handle().cast());
     let end = End::hear(&end, window)?;
     // SAFETY: the window is of this thread, and the function is there for good.
@@ -134,6 +140,28 @@ pub fn run<A: Clone + PartialEq + 'static>(mut tray: Tray<A>, turn: Turn<A>) -> 
         if woken == WAIT_OBJECT_0 {
             tracing::info!("another program ended the icon");
             return Ok(Ended::ByProgram);
+        }
+    }
+}
+
+/// While it lives, a window that this thread makes is one that Windows does not stretch on a scaled
+/// display. Such a window stays so, and so does the menu that the library opens from it. The windows
+/// of the application are made after it, as the application wants them.
+struct Sharp(DPI_AWARENESS_CONTEXT);
+
+impl Sharp {
+    fn new() -> Self {
+        // SAFETY: a plain call.
+        Self(unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) })
+    }
+}
+
+impl Drop for Sharp {
+    fn drop(&mut self) {
+        // It is nothing where Windows did not know the new one, before Windows 10 1703.
+        if !self.0.is_invalid() {
+            // SAFETY: it is what the thread had.
+            unsafe { SetThreadDpiAwarenessContext(self.0) };
         }
     }
 }
