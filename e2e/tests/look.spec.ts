@@ -222,14 +222,14 @@ test('a level rises at once and falls slowly, its top last', async ({ page }) =>
 test('the letters are ours, and the page may choose its own colours', async ({ page }) => {
   await page.evaluate(() => document.fonts.ready);
   const fonts = await page.evaluate(() => [...document.fonts].map((font) => `${font.family} ${font.status}`));
-  expect(fonts).toHaveLength(6);
+  expect(fonts).toHaveLength(4);
   expect(fonts.every((font) => font.endsWith(' loaded'))).toBe(true);
   expect(await page.evaluate(() => document.adoptedStyleSheets.length)).toBe(1);
   const colours = await page.evaluate(() => {
     const of = getComputedStyle(document.documentElement);
     return [of.getPropertyValue('--accent'), of.getPropertyValue('--text')];
   });
-  expect(colours).toEqual(['#ff9f5a', '#eaeaf0']);
+  expect(colours).toEqual(['#ff9f5a', '#efeff5']);
 });
 
 test('what goes away while it moves is no fault', async ({ page }) => {

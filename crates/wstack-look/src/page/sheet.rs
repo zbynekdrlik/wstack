@@ -4,14 +4,14 @@ use leptos::prelude::*;
 use wasm_bindgen::JsValue;
 use web_sys::{CssStyleSheet, Element, FontFace, FontFaceDescriptors};
 
-#[cfg(feature = "barlow")]
+#[cfg(feature = "letters")]
 const LATIN: &str = "U+0000-00FF, U+2000-206F, U+2212, U+221E";
-#[cfg(feature = "barlow")]
+#[cfg(feature = "letters")]
 const LATIN_MORE: &str = "U+0100-02FF, U+1E00-1EFF, U+20A0-20CF";
 /// Its files are made by `scripts/inter.sh`, with these letters.
-#[cfg(feature = "inter")]
+#[cfg(feature = "letters")]
 const INTER: &str = "U+0020-00FF, U+0152-0153, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212";
-#[cfg(feature = "inter")]
+#[cfg(feature = "letters")]
 const INTER_MORE: &str = "U+0100-0151, U+0154-017F, U+0218-021B, U+1E9E";
 
 struct Font {
@@ -21,7 +21,7 @@ struct Font {
     file: &'static [u8],
 }
 
-#[cfg(any(feature = "barlow", feature = "inter"))]
+#[cfg(feature = "letters")]
 macro_rules! font {
     ($family:literal, $weight:literal, $letters:ident, $file:literal) => {
         Font {
@@ -35,21 +35,13 @@ macro_rules! font {
 
 #[rustfmt::skip]
 const FONTS: &[Font] = &[
-    #[cfg(feature = "barlow")]
-    font!("Barlow", "600", LATIN, "barlow-latin-600-normal.woff2"),
-    #[cfg(feature = "barlow")]
-    font!("Barlow", "600", LATIN_MORE, "barlow-latin-ext-600-normal.woff2"),
-    #[cfg(feature = "barlow")]
-    font!("Barlow Condensed", "700", LATIN, "barlow-condensed-latin-700-normal.woff2"),
-    #[cfg(feature = "barlow")]
-    font!("Barlow Condensed", "700", LATIN_MORE, "barlow-condensed-latin-ext-700-normal.woff2"),
-    #[cfg(feature = "barlow")]
+    #[cfg(feature = "letters")]
     font!("JetBrains Mono", "600", LATIN, "jetbrains-mono-latin-600-normal.woff2"),
-    #[cfg(feature = "barlow")]
+    #[cfg(feature = "letters")]
     font!("JetBrains Mono", "600", LATIN_MORE, "jetbrains-mono-latin-ext-600-normal.woff2"),
-    #[cfg(feature = "inter")]
+    #[cfg(feature = "letters")]
     font!("Inter", "400 700", INTER, "inter-latin-400-700.woff2"),
-    #[cfg(feature = "inter")]
+    #[cfg(feature = "letters")]
     font!("Inter", "400 700", INTER_MORE, "inter-latin-ext-400-700.woff2"),
 ];
 
@@ -87,10 +79,9 @@ thread_local! {
 /// that has layers of its own names ours before them: `@layer ws, app;`. The
 /// `ws-` classes do not, unless its rule says more, as `.mixer .ws-fader` does.
 ///
-/// A theme is chosen by the attribute `data-ws-theme` of `<html>`, `turquoise` or `blue`, also while
-/// the page is open. Without it the page has the look that was there before the themes. The letters
-/// of the themes come with the feature `inter`, those of the look without a theme with `barlow`, which
-/// is on by default. Without either the page has the letters that the application gives it.
+/// The look is turquoise. The attribute `data-ws-theme` of `<html>` chooses another theme, `blue`,
+/// also while the page is open. The letters are in the program with the feature `letters`, which is on
+/// by default; without it the page has those that the application gives it.
 ///
 /// An application with a look of its own that takes only [`PinPage`](super::PinPage) does not call
 /// this.
@@ -204,10 +195,8 @@ mod tests {
         named.collect()
     }
 
-    const THEMES: [&str; 2] = [
-        r#"[data-ws-theme="turquoise"]"#,
-        r#"[data-ws-theme="blue"]"#,
-    ];
+    const FIRST: &str = r#":root, [data-ws-theme="turquoise"]"#;
+    const BLUE: &str = r#"[data-ws-theme="blue"]"#;
     /// These mean something, and that is the same everywhere.
     const SAME: [&str; 9] = [
         "--mute",
@@ -223,11 +212,9 @@ mod tests {
 
     #[test]
     fn a_theme_has_every_tone() {
-        let all: BTreeSet<_> = tones(":root").into_keys().collect();
-        for theme in THEMES {
-            let own: BTreeSet<_> = tones(theme).into_keys().chain(SAME).collect();
-            assert_eq!(own, all, "{theme}");
-        }
+        let all: BTreeSet<_> = tones(FIRST).into_keys().collect();
+        let own: BTreeSet<_> = tones(BLUE).into_keys().chain(SAME).collect();
+        assert_eq!(own, all);
     }
 
     /// How bright it is to an eye, by WCAG 2.
@@ -279,8 +266,8 @@ mod tests {
             ("--warn", &["--bg", "--bar", "--panel"]),
             ("--ok", &["--bg", "--bar", "--panel"]),
         ];
-        let root = tones(":root");
-        for theme in [":root", THEMES[0], THEMES[1]] {
+        let root = tones(FIRST);
+        for theme in [FIRST, BLUE] {
             let mut own = root.clone();
             own.extend(tones(theme));
             for (text, grounds) in PAIRS {

@@ -6,12 +6,8 @@ use wstack_look::page::{Careful, Fader, Turn, look};
 use wstack_look::{Scale, Setting, Unit};
 
 const GAIN: Setting = Setting::new(Scale::even(-60.0, 12.0), Unit::Db);
-/// What they are called here, and the value of the attribute; without it, it is the old look.
-const THEMES: [(&str, Option<&str>); 3] = [
-    ("Modrá", Some("blue")),
-    ("Tyrkysová", Some("turquoise")),
-    ("Dnešná", None),
-];
+/// What they are called here, and the value of the attribute.
+const THEMES: [(&str, &str); 2] = [("Modrá", "blue"), ("Tyrkysová", "turquoise")];
 const SONGS: [(&str, usize); 4] = [
     ("Ranné svetlo", 7),
     ("Nad mestom svitá", 11),
@@ -19,15 +15,12 @@ const SONGS: [(&str, usize); 4] = [
     ("Ticho pred tebou", 3),
 ];
 
-fn wear(theme: Option<&str>) {
+fn wear(theme: &str) {
     let page = document()
         .document_element()
         .expect("a page has its element");
-    let done = match theme {
-        Some(theme) => page.set_attribute("data-ws-theme", theme),
-        None => page.remove_attribute("data-ws-theme"),
-    };
-    done.expect("the name of the attribute is a good one");
+    page.set_attribute("data-ws-theme", theme)
+        .expect("the name of the attribute is a good one");
 }
 
 #[component]

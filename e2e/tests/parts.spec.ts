@@ -24,9 +24,8 @@ const dot = (of: Locator, side: string) =>
 
 const LIVE = 'rgb(227, 29, 45)';
 const THEMES = {
-  Modrá: { bg: 'rgb(8, 16, 31)', chosen: 'rgb(26, 49, 79)', field: 'rgb(52, 81, 119)', cap: 'rgb(98, 115, 145)', letters: 'Inter', weight: '400' },
-  Tyrkysová: { bg: 'rgb(9, 9, 19)', chosen: 'rgb(12, 54, 52)', field: 'rgb(36, 90, 85)', cap: 'rgb(105, 105, 128)', letters: 'Inter', weight: '400' },
-  Dnešná: { bg: 'rgb(7, 7, 12)', chosen: 'rgb(12, 54, 52)', field: 'rgb(36, 90, 85)', cap: 'rgb(106, 106, 136)', letters: 'Barlow', weight: '600' },
+  Modrá: { bg: 'rgb(8, 16, 31)', chosen: 'rgb(26, 49, 79)', field: 'rgb(52, 81, 119)', cap: 'rgb(98, 115, 145)' },
+  Tyrkysová: { bg: 'rgb(9, 9, 19)', chosen: 'rgb(12, 54, 52)', field: 'rgb(36, 90, 85)', cap: 'rgb(105, 105, 128)' },
 };
 
 test('the page opens in its theme, and the user may take another', async ({ page }) => {
@@ -36,17 +35,22 @@ test('the page opens in its theme, and the user may take another', async ({ page
     await button(page, name).click();
     await expect(button(page, name)).toHaveAttribute('aria-pressed', 'true');
     await ground(body, theme.bg);
-    await expect(body).toHaveCSS('font-family', new RegExp(`^"?${theme.letters}`));
-    await expect(body).toHaveCSS('font-weight', theme.weight);
+    await expect(body).toHaveCSS('font-family', /^Inter/);
+    await expect(body).toHaveCSS('font-weight', '400');
     await ground(row(page, 'Nad mestom svitá'), theme.chosen);
     // The controls are of the theme too.
     await expect(page.locator('.ws-cap')).toHaveCSS('border-color', theme.cap);
     await button(page, 'Úprava').click();
     await ground(button(page, 'Úprava'), theme.field);
   }
+  // A page that names no theme is turquoise.
+  await button(page, 'Modrá').click();
+  await ground(body, THEMES.Modrá.bg);
+  await page.evaluate(() => document.documentElement.removeAttribute('data-ws-theme'));
+  await ground(body, THEMES.Tyrkysová.bg);
 });
 
-test('a space after a Slovak ď is seen in the letters of the themes', async ({ page }) => {
+test('a space after a Slovak ď is seen in our letters', async ({ page }) => {
   const gap = () =>
     page.evaluate(() => {
       const paint = document.createElement('canvas').getContext('2d')!;
@@ -56,8 +60,7 @@ test('a space after a Slovak ď is seen in the letters of the themes', async ({ 
     });
   await page.evaluate(() => document.fonts.ready);
   const fonts = await page.evaluate(() => [...document.fonts].map((font) => `${font.family} ${font.status}`));
-  // And no others are in the program: the page takes the look without its default letters.
-  expect(fonts).toEqual(['Inter loaded', 'Inter loaded']);
+  expect(fonts.filter((font) => font === 'Inter loaded')).toHaveLength(2);
   expect(await gap()).toBeGreaterThan(20);
 });
 

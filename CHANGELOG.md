@@ -2,6 +2,11 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.16.0
+
+- `wstack-look`: the approved turquoise is the look of a page that names no theme, so there is one turquoise in place of two. The tones are a little different, the letters are Inter in place of Barlow and Barlow Condensed, with a space that is seen after "ď", and the page's text has the weight 400 in place of 600. A key (`ws-key`) has letters of 14 px and weight 600. `data-ws-theme="turquoise"` says the same as no attribute; `blue` is as before. What to do in an application that wears the look: go through the pages on a computer and on a phone, because Inter is wider than Barlow Condensed and what was narrow may not fit; delete the application's own files of Barlow and its own tones where they repeat ours; and change its tests that name the old letters or colours.
+- `wstack-look`: the features `barlow` and `inter` are one, `letters`, on by default: Inter, and JetBrains Mono for numbers, 90 kB. What to do: take `inter` or `barlow` out of `features`. `default-features = false, features = ["page"]` is as before.
+
 ## 0.15.0
 
 - `wstack-look`: the letters of the look without a theme (Barlow, Barlow Condensed and JetBrains Mono, 104 kB in the page's program) are a feature, `barlow`, on by default. Nothing to do for an application that wears that look, unless it already takes the crate with `default-features = false`: then it names `barlow` too. What to do for a page in a theme, or with letters of its own: `default-features = false, features = ["page"]`, or `["inter"]` for the letters of the themes.

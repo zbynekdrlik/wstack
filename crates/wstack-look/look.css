@@ -1,5 +1,5 @@
 /* Our controls. */
-.ws-key { min-height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); font: 700 15px/1 var(--display); letter-spacing: .4px; white-space: nowrap; touch-action: manipulation; }
+.ws-key { min-height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); font: 600 14px/1 var(--display); white-space: nowrap; touch-action: manipulation; }
 .ws-key:hover:enabled { background: var(--hi); }
 .ws-key.ws-on { background: var(--hi); box-shadow: inset 0 -2px 0 var(--accent); }
 .ws-careful.ws-on, .ws-careful.ws-on:hover { background: var(--mute); border-color: var(--mute); box-shadow: none; color: var(--on-mute); }
