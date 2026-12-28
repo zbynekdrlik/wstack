@@ -9,6 +9,8 @@ repository.workspace = true
 
 # Without a feature there is only how a control behaves, with no browser and no Leptos.
 [features]
+# The letters of the themes, 60 kB.
+inter = ["page"]
 page = ["dep:js-sys", "dep:leptos", "dep:wasm-bindgen", "dep:web-sys"]
 
 [dependencies]

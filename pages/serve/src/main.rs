@@ -68,6 +68,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .merge(picture::routes())
         .nest_service("/login", page("login"))
         .nest_service("/look", page("look"))
+        .nest_service("/parts", page("parts"))
         .nest_service("/view", page("view"))
         .fallback_service(page("listen"))
         .layer(policy);

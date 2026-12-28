@@ -6,6 +6,11 @@ use web_sys::{CssStyleSheet, Element, FontFace, FontFaceDescriptors};
 
 const LATIN: &str = "U+0000-00FF, U+2000-206F, U+2212, U+221E";
 const LATIN_MORE: &str = "U+0100-02FF, U+1E00-1EFF, U+20A0-20CF";
+/// Its files are made by `scripts/inter.sh`, with these letters.
+#[cfg(feature = "inter")]
+const INTER: &str = "U+0020-00FF, U+0152-0153, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212";
+#[cfg(feature = "inter")]
+const INTER_MORE: &str = "U+0100-0151, U+0154-017F, U+0218-021B, U+1E9E";
 
 struct Font {
     family: &'static str,
@@ -26,17 +31,24 @@ macro_rules! font {
 }
 
 #[rustfmt::skip]
-const FONTS: [Font; 6] = [
+const FONTS: &[Font] = &[
     font!("Barlow", "600", LATIN, "barlow-latin-600-normal.woff2"),
     font!("Barlow", "600", LATIN_MORE, "barlow-latin-ext-600-normal.woff2"),
     font!("Barlow Condensed", "700", LATIN, "barlow-condensed-latin-700-normal.woff2"),
     font!("Barlow Condensed", "700", LATIN_MORE, "barlow-condensed-latin-ext-700-normal.woff2"),
     font!("JetBrains Mono", "600", LATIN, "jetbrains-mono-latin-600-normal.woff2"),
     font!("JetBrains Mono", "600", LATIN_MORE, "jetbrains-mono-latin-ext-600-normal.woff2"),
+    #[cfg(feature = "inter")]
+    font!("Inter", "400 700", INTER, "inter-latin-400-700.woff2"),
+    #[cfg(feature = "inter")]
+    font!("Inter", "400 700", INTER_MORE, "inter-latin-ext-400-700.woff2"),
 ];
 
 const PAGE: &str = include_str!("../../page.css");
-const CONTROLS: &str = include_str!("../../look.css");
+const CONTROLS: &str = concat!(
+    include_str!("../../look.css"),
+    include_str!("../../parts.css")
+);
 
 fn in_layer() -> String {
     format!("@layer ws {{{PAGE}}}")
@@ -65,6 +77,10 @@ thread_local! {
 /// The variables and what the page itself looks like give way to the application's own rules; one
 /// that has layers of its own names ours before them: `@layer ws, app;`. The
 /// `ws-` classes do not, unless its rule says more, as `.mixer .ws-fader` does.
+///
+/// A theme is chosen by the attribute `data-ws-theme` of `<html>`, `turquoise` or `blue`, also while
+/// the page is open. Without it the page has the look that was there before the themes. The letters
+/// of the themes come with the feature `inter`.
 ///
 /// An application with a look of its own that takes only [`PinPage`](super::PinPage) does not call
 /// this.
@@ -155,6 +171,118 @@ impl Look {
         }
         for font in &self.fonts {
             document().fonts().delete(font);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use super::PAGE;
+
+    type Tones = BTreeMap<&'static str, &'static str>;
+
+    /// What the rules that begin with exactly this say of colours, by its name.
+    fn tones(of: &str) -> Tones {
+        let rule = PAGE.split_once(&format!("\n{of} {{")).expect(of).1;
+        let rule = rule.split_once('}').expect("an end").0;
+        let named = rule.split([';', '\n', '/']).filter_map(|one| {
+            let (name, value) = one.trim().split_once(": ")?;
+            (name.starts_with("--") && value.starts_with('#')).then_some((name, value))
+        });
+        named.collect()
+    }
+
+    const THEMES: [&str; 2] = [
+        r#"[data-ws-theme="turquoise"]"#,
+        r#"[data-ws-theme="blue"]"#,
+    ];
+    /// These mean something, and that is the same everywhere.
+    const SAME: [&str; 9] = [
+        "--mute",
+        "--on-mute",
+        "--cap-mark",
+        "--green",
+        "--yellow",
+        "--red",
+        "--live",
+        "--warn",
+        "--ok",
+    ];
+
+    #[test]
+    fn a_theme_has_every_tone() {
+        let all: BTreeSet<_> = tones(":root").into_keys().collect();
+        for theme in THEMES {
+            let own: BTreeSet<_> = tones(theme).into_keys().chain(SAME).collect();
+            assert_eq!(own, all, "{theme}");
+        }
+    }
+
+    /// How bright it is to an eye, by WCAG 2.
+    fn light(of: &str) -> f64 {
+        let digits = &of[1..];
+        let part = |n: usize| {
+            let two = match digits.len() {
+                3 => digits[n..=n].repeat(2),
+                _ => digits[2 * n..2 * n + 2].to_owned(),
+            };
+            let part = f64::from(u8::from_str_radix(&two, 16).expect(of)) / 255.0;
+            if part <= 0.04045 {
+                part / 12.92
+            } else {
+                ((part + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * part(0) + 0.7152 * part(1) + 0.0722 * part(2)
+    }
+
+    #[test]
+    fn every_text_can_be_read_where_it_stands() {
+        const PAIRS: [(&str, &[&str]); 9] = [
+            (
+                "--text",
+                &[
+                    "--bg",
+                    "--page",
+                    "--bar",
+                    "--section",
+                    "--panel",
+                    "--hi",
+                    "--chosen",
+                    "--field",
+                ],
+            ),
+            (
+                "--soft",
+                &["--bg", "--bar", "--panel", "--hi", "--line", "--chosen"],
+            ),
+            (
+                "--muted",
+                &["--bg", "--page", "--bar", "--section", "--panel", "--hi"],
+            ),
+            ("--faint", &["--bg", "--page", "--bar"]),
+            ("--link", &["--bg", "--bar", "--panel", "--hi", "--chosen"]),
+            ("--on-accent", &["--accent"]),
+            ("--accent", &["--bg", "--bar", "--panel"]),
+            ("--warn", &["--bg", "--bar", "--panel"]),
+            ("--ok", &["--bg", "--bar", "--panel"]),
+        ];
+        let root = tones(":root");
+        for theme in [":root", THEMES[0], THEMES[1]] {
+            let mut own = root.clone();
+            own.extend(tones(theme));
+            for (text, grounds) in PAIRS {
+                for ground in grounds {
+                    let (a, b) = (light(own[text]), light(own[ground]));
+                    let contrast = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                    assert!(
+                        contrast >= 4.5,
+                        "{theme}: {text} on {ground} has {contrast:.2}"
+                    );
+                }
+            }
         }
     }
 }
