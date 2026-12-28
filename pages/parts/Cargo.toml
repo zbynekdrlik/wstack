@@ -1,0 +1,15 @@
+[package]
+name = "parts-page"
+description = "The small page with the themes and the parts for reading and editing, which the browser tests open"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+leptos = { version = "0.8.23", features = ["csr"] }
+wstack-look = { path = "../../crates/wstack-look", features = ["inter"] }
+
+[lints]
+workspace = true

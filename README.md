@@ -17,7 +17,7 @@ wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.14.0" 
 | `wstack-listen` | the rules of when a page plays, connects and gives up | `encode` (server): an Opus packet of 20 ms of sound; `send` (server): no page falls behind or stays for ever; `play` (page): the player with its volume and limiter |
 | `wstack-login` | what the two halves say to each other | `serve`: the PINs, the logins, and a guard that makes guessing slow; `page`: logs in and out, and asks who is in |
 | `wstack-tray` | the icon beside the clock with its menu, on Windows and on Linux | |
-| `wstack-look` | how a control's way is shared among its values, how a finger moves a fader, how a level falls, what is asked for and not answered yet, what is typed on a keypad | `page`: our colours, letters and controls, and the page that wants a PIN, for Leptos 0.8 |
+| `wstack-look` | how a control's way is shared among its values, how a finger moves a fader, how a level falls, what is asked for and not answered yet, what is typed on a keypad | `page`: our colours, letters and controls, and the page that wants a PIN, for Leptos 0.8; `inter`: the letters of the themes too |
 | `wstack-view` | what a page decides about a live picture, what the three say to each other, and the program's end of the socket | `card` (Linux with an NVIDIA card): takes a picture from the card and encodes it there; `serve` (server): gives it to every page, and in fewer bits to a narrow line; `page`: decodes it into a canvas |
 
 The server serves the page that it has on its own port under the public name too:
@@ -119,7 +119,28 @@ view! {
 }
 ```
 
-All of them are on [pages/look](pages/look/src/main.rs). Without `page` nothing needs Leptos, so an application with another version of it, or with faders of its own, takes `finger` and the rest alone.
+A page for reading and editing has a theme, which is an attribute of the page, `blue` or `turquoise`, and the feature `inter` for its letters. All colours are variables (`var(--panel)`), the same names in each theme:
+
+```html
+<html lang="sk" data-ws-theme="blue">
+```
+
+Its parts are classes on the application's own elements. What is on is said once, for the eye and for a reader:
+
+```html
+<!-- also ws-quiet and ws-icon; words beside a picture stand in an element -->
+<button class="ws-button" aria-pressed="true"><svg>…</svg><span>Follow</span></button>
+<div class="ws-modes" role="group" aria-label="Mode">
+  <button class="ws-live" aria-pressed="true">Live</button> <button class="ws-edit" aria-pressed="false">Edit</button>
+</div>
+<!-- with ws-live it is on the screens; that is said in words elsewhere -->
+<button class="ws-row" aria-current="true"><span>Name</span><i>11</i></button>
+<label class="ws-field"><svg>…</svg><input aria-label="Search"></label> <input class="ws-field">
+```
+
+They are on [pages/parts](pages/parts/src/main.rs).
+
+The controls are on [pages/look](pages/look/src/main.rs). Without `page` nothing needs Leptos, so an application with another version of it, or with faders of its own, takes `finger` and the rest alone.
 
 A live picture has three programs. The one at the graphics card is a few lines around the part, with a unit of its own, because the card's driver may take it down:
 
@@ -164,6 +185,6 @@ let player = Player::new(canvas, "/ws/picture", move |now: &Shown| shown.set(now
 
 The picture is the size it has on the card; on the page the canvas is as large as CSS says, and what the application draws over it, or does with a click, is its own. A browser decodes only on `https://` or on its own computer. [pages/view](pages/view/src/main.rs) is such a page, [pages/serve](pages/serve/src/picture.rs) the server's side, and [examples/card](crates/wstack-view/examples/card/main.rs) the program, which can also draw a picture to try it with.
 
-The letters are Barlow and JetBrains Mono, under the [SIL Open Font License](crates/wstack-look/fonts).
+The letters are Barlow, JetBrains Mono and Inter, under the [SIL Open Font License](crates/wstack-look/fonts).
 
 What changed is in [CHANGELOG.md](CHANGELOG.md). [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), as you like.

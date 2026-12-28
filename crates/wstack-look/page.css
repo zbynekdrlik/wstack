@@ -5,13 +5,34 @@
   color-scheme: dark;
   --bg: #07070c; --page: #0b0b12; --bar: #11111b; --section: #151522; --panel: #1a1a28; --hi: #20203a;
   --track: #0a0a14; --line: #2a2a44; --text: #eaeaf0; --soft: #c3c3d6; --muted: #9a9ab4; --faint: #7d7d9c;
-  --accent: #4ecdc4; --mute: #e63946; --green: #36d67a; --yellow: #f5d547; --red: #ff6b78;
+  --cap: #3a3a52; --cap-line: #6a6a88;
+  --accent: #4ecdc4; --on-accent: #001917; --chosen: #0c3634; --link: #85d5cd; --field: #245a55;
+  /* What means the same in every theme. */
+  --mute: #e63946; --on-mute: #fff; --cap-mark: #fff; --green: #36d67a; --yellow: #f5d547; --red: #ff6b78;
+  --live: #e31d2d; --warn: #ddb049; --ok: #4cc38a;
   --display: "Barlow Condensed", "Arial Narrow", sans-serif;
   --ui: Barlow, system-ui, sans-serif;
   --mono: "JetBrains Mono", Menlo, Consolas, monospace;
+  --weight: 600;
+}
+/* A theme has all the tones, under the same names. It is chosen on <html>. */
+[data-ws-theme="turquoise"] {
+  --bg: #090913; --page: #0c0c16; --bar: #0f0f19; --section: #12111c; --panel: #14131f; --hi: #1e1e2b;
+  --track: #06060e; --line: #24242f; --text: #efeff5; --soft: #b5b6c7; --muted: #8e8ea3; --faint: #7f7f94;
+  --cap: #35354a; --cap-line: #696980;
+  --accent: #4bcfc4; --on-accent: #001917; --chosen: #0c3634; --link: #85d5cd; --field: #245a55;
+}
+[data-ws-theme="blue"] {
+  --bg: #08101f; --page: #0b1423; --bar: #0e1726; --section: #101a29; --panel: #121c2c; --hi: #1c263a;
+  --track: #050b16; --line: #222d40; --text: #edf0f6; --soft: #afb8c8; --muted: #8791a4; --faint: #788296;
+  --cap: #30405a; --cap-line: #627391;
+  --accent: #64a6fe; --on-accent: #071425; --chosen: #1a314f; --link: #99c7ff; --field: #345177;
+}
+[data-ws-theme="turquoise"], [data-ws-theme="blue"] {
+  --display: Inter, system-ui, sans-serif; --ui: Inter, system-ui, sans-serif; --weight: 400;
 }
 *, ::before, ::after { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 600 16px/1.45 var(--ui); }
+body { margin: 0; background: var(--bg); color: var(--text); font: var(--weight) 16px/1.45 var(--ui); }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: default; opacity: .45; }

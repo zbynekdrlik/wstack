@@ -1,0 +1,12 @@
+/* What is this page's own: where things stand. It names no colour of its own. */
+header { display: flex; flex-wrap: wrap; align-items: center; padding: 10px; background: var(--bar); }
+header > * { margin: 4px; }
+header .ws-field { flex: 1 1 220px; width: auto; }
+main { display: grid; grid-template-columns: 300px minmax(0, 1fr); max-width: 1000px; }
+nav { padding: 6px 10px 16px; background: var(--bar); }
+h1, h2 { margin: 12px 10px 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
+h1 { margin-left: 0; font-size: 25px; font-weight: 650; color: var(--text); }
+article { padding: 8px 24px; }
+article p { margin: 8px 0; }
+.desk { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 16px; align-items: center; height: 220px; margin-top: 16px; padding: 12px; border-radius: 12px; background: var(--panel); }
+@media (max-width: 760px) { main { grid-template-columns: minmax(0, 1fr); } article { padding: 8px 14px; } .desk { grid-template-columns: 60px minmax(0, 1fr); gap: 8px; } }

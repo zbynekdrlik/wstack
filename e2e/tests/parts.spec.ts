@@ -1,0 +1,123 @@
+import { type Locator, type Page, expect, test } from '@playwright/test';
+
+let said: string[];
+test.beforeEach(async ({ page }) => {
+  said = [];
+  page.on('pageerror', (error) => said.push(String(error)));
+  page.on('console', (message) => {
+    if (['error', 'warning'].includes(message.type())) said.push(message.text());
+  });
+  await page.goto('/parts/');
+  await expect(button(page, 'Na stenu')).toBeVisible();
+});
+test.afterEach(() => expect(said).toEqual([]));
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const row = (page: Page, name: string) => page.getByRole('navigation').getByRole('button', { name });
+const ground = (of: Locator, colour: string) => expect(of).toHaveCSS('background-color', colour);
+/** The dot of what is on the screens. */
+const dot = (of: Locator, side: string) =>
+  of.evaluate((one, side) => {
+    const { content, backgroundColor } = getComputedStyle(one, side);
+    return content === 'none' ? null : backgroundColor;
+  }, side);
+
+const LIVE = 'rgb(227, 29, 45)';
+const THEMES = {
+  Modrá: { bg: 'rgb(8, 16, 31)', chosen: 'rgb(26, 49, 79)', field: 'rgb(52, 81, 119)', cap: 'rgb(98, 115, 145)', letters: 'Inter' },
+  Tyrkysová: { bg: 'rgb(9, 9, 19)', chosen: 'rgb(12, 54, 52)', field: 'rgb(36, 90, 85)', cap: 'rgb(105, 105, 128)', letters: 'Inter' },
+  Dnešná: { bg: 'rgb(7, 7, 12)', chosen: 'rgb(12, 54, 52)', field: 'rgb(36, 90, 85)', cap: 'rgb(106, 106, 136)', letters: 'Barlow' },
+};
+
+test('the page opens in its theme, and the user may take another', async ({ page }) => {
+  const body = page.locator('body');
+  await ground(body, THEMES.Modrá.bg);
+  for (const [name, theme] of Object.entries(THEMES)) {
+    await button(page, name).click();
+    await expect(button(page, name)).toHaveAttribute('aria-pressed', 'true');
+    await ground(body, theme.bg);
+    await expect(body).toHaveCSS('font-family', new RegExp(`^"?${theme.letters}`));
+    await ground(row(page, 'Nad mestom svitá'), theme.chosen);
+    // The controls are of the theme too.
+    await expect(page.locator('.ws-cap')).toHaveCSS('border-color', theme.cap);
+    await button(page, 'Úprava').click();
+    await ground(button(page, 'Úprava'), theme.field);
+  }
+});
+
+test('a space after a Slovak ď is seen in the letters of the themes', async ({ page }) => {
+  const gap = () =>
+    page.evaluate(() => {
+      const paint = document.createElement('canvas').getContext('2d')!;
+      paint.font = `400 100px ${getComputedStyle(document.body).fontFamily}`;
+      const { width, actualBoundingBoxRight } = paint.measureText('ď');
+      return width + paint.measureText(' ').width - actualBoundingBoxRight;
+    });
+  await page.evaluate(() => document.fonts.ready);
+  const fonts = await page.evaluate(() => [...document.fonts].map((font) => `${font.family} ${font.status}`));
+  expect(fonts.filter((font) => font === 'Inter loaded')).toHaveLength(2);
+  expect(await gap()).toBeGreaterThan(20);
+});
+
+test('a row is chosen, and another one is on the screens', async ({ page }) => {
+  const [first, second] = [row(page, 'Ranné svetlo'), row(page, 'Nad mestom svitá')];
+  await expect(second).toHaveAttribute('aria-current', 'true');
+  expect([await dot(first, '::after'), await dot(second, '::after')]).toEqual([LIVE, null]);
+  await expect(first.locator('i')).toBeHidden();
+  await expect(second.locator('i')).toHaveText('11');
+  await row(page, 'Ticho').click();
+  await expect(second).not.toHaveAttribute('aria-current');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ticho pred tebou');
+  await button(page, 'Na stenu').click();
+  expect([await dot(first, '::after'), await dot(row(page, 'Ticho'), '::after')]).toEqual([null, LIVE]);
+});
+
+test('a long name ends within its row, and its number is seen', async ({ page }) => {
+  const long = row(page, 'Keď ráno');
+  const [name, all] = [long.locator('span'), (await long.boundingBox())!];
+  expect(await name.evaluate((one) => one.scrollWidth > one.clientWidth)).toBe(true);
+  const number = (await long.locator('i').boundingBox())!;
+  expect(number.x + number.width).toBeLessThanOrEqual(all.x + all.width - 9);
+});
+
+test('a switch shows which way it is, and a key that it is on', async ({ page }) => {
+  const [live, edit] = [button(page, 'Naživo'), button(page, 'Úprava')];
+  await expect(live).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => dot(live, '::before')).toBe(LIVE);
+  await edit.click();
+  await expect(live).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(() => dot(live, '::before')).toBe('rgb(135, 145, 164)');
+  const follow = button(page, 'Sledovať');
+  await ground(follow, THEMES.Modrá.chosen);
+  await follow.click();
+  await page.mouse.move(0, 0);
+  await ground(follow, 'rgb(28, 38, 58)');
+});
+
+test('buttons with a picture stand in line with those without', async ({ page }) => {
+  const tops = await page.locator('article > .ws-button').evaluateAll((all) => all.slice(0, 3).map((one) => one.getBoundingClientRect().top));
+  expect(new Set(tops).size).toBe(1);
+});
+
+test('a field is typed into and shows that it is the one', async ({ page }) => {
+  const field = page.getByRole('textbox', { name: 'Hľadať pieseň' });
+  // The picture belongs to it.
+  await page.locator('header .ws-field svg').click();
+  await expect(field).toBeFocused();
+  await expect(page.locator('header .ws-field')).toHaveCSS('box-shadow', /rgb\(100, 166, 254\)/);
+  await page.keyboard.type('svit');
+  await expect(page.getByRole('navigation').getByRole('button')).toHaveText([/Nad mestom svitá/]);
+});
+
+test('everything is within the page, and big enough for a finger on a phone', async ({ page, isMobile }) => {
+  for (const name of Object.keys(THEMES)) {
+    await button(page, name).click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  }
+  if (!isMobile) return;
+  for (const one of await page.locator('.ws-button, .ws-row, .ws-field').all()) {
+    expect((await one.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  // iOS makes the page bigger for a field with smaller letters.
+  await expect(page.getByRole('textbox', { name: 'Názov' })).toHaveCSS('font-size', '16px');
+});

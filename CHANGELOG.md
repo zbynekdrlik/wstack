@@ -2,6 +2,12 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.14.0
+
+- `wstack-look`: two themes, chosen by an attribute of `<html>`: `data-ws-theme="blue"` and `"turquoise"`. They are the look that the owner approved for presenter. Without the attribute a page looks as before, so nothing to do for an application that wants no theme. What to do for one: write the attribute in `index.html`, take the feature `inter`, which brings their letters (60 kB), and give the application's own colours the names of ours. Those that it sets on `:root` count in every theme.
+- `wstack-look`: names for a page for reading and editing, in every look: `--on-accent` (text on the accent), `--chosen` (the chosen row), `--field` (a text being edited), `--link`, `--live` (only what is on the screens), `--warn`, `--ok`, and `--weight` of the page's letters. The colours of a fader's cap and of a careful key have names too: `--cap`, `--cap-line`, `--cap-mark`, `--on-mute`. An application that has a variable of such a name keeps its own value.
+- `wstack-look`: four parts as classes on the application's own elements: `ws-button` (with `ws-quiet` or `ws-icon`), `ws-modes`, `ws-row` and `ws-field`. What is on is read from `aria-pressed` and `aria-current`: [pages/parts](pages/parts/src/main.rs).
+
 ## 0.13.1
 
 - `wstack-tray` on Windows: the menu is sharp on a scaled display, from Windows 10 1703 on. Before, Windows drew it small and stretched it. Only the icon's window and its menu know about scaling, so the application's own windows on the same thread are as before. What an application may delete: a manifest that is there for the menu's sake alone. It needs Windows 10 1607 or newer to start at all.
