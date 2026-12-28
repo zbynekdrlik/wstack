@@ -4,7 +4,9 @@ use leptos::prelude::*;
 use wasm_bindgen::JsValue;
 use web_sys::{CssStyleSheet, Element, FontFace, FontFaceDescriptors};
 
+#[cfg(feature = "barlow")]
 const LATIN: &str = "U+0000-00FF, U+2000-206F, U+2212, U+221E";
+#[cfg(feature = "barlow")]
 const LATIN_MORE: &str = "U+0100-02FF, U+1E00-1EFF, U+20A0-20CF";
 /// Its files are made by `scripts/inter.sh`, with these letters.
 #[cfg(feature = "inter")]
@@ -19,6 +21,7 @@ struct Font {
     file: &'static [u8],
 }
 
+#[cfg(any(feature = "barlow", feature = "inter"))]
 macro_rules! font {
     ($family:literal, $weight:literal, $letters:ident, $file:literal) => {
         Font {
@@ -32,11 +35,17 @@ macro_rules! font {
 
 #[rustfmt::skip]
 const FONTS: &[Font] = &[
+    #[cfg(feature = "barlow")]
     font!("Barlow", "600", LATIN, "barlow-latin-600-normal.woff2"),
+    #[cfg(feature = "barlow")]
     font!("Barlow", "600", LATIN_MORE, "barlow-latin-ext-600-normal.woff2"),
+    #[cfg(feature = "barlow")]
     font!("Barlow Condensed", "700", LATIN, "barlow-condensed-latin-700-normal.woff2"),
+    #[cfg(feature = "barlow")]
     font!("Barlow Condensed", "700", LATIN_MORE, "barlow-condensed-latin-ext-700-normal.woff2"),
+    #[cfg(feature = "barlow")]
     font!("JetBrains Mono", "600", LATIN, "jetbrains-mono-latin-600-normal.woff2"),
+    #[cfg(feature = "barlow")]
     font!("JetBrains Mono", "600", LATIN_MORE, "jetbrains-mono-latin-ext-600-normal.woff2"),
     #[cfg(feature = "inter")]
     font!("Inter", "400 700", INTER, "inter-latin-400-700.woff2"),
@@ -80,7 +89,8 @@ thread_local! {
 ///
 /// A theme is chosen by the attribute `data-ws-theme` of `<html>`, `turquoise` or `blue`, also while
 /// the page is open. Without it the page has the look that was there before the themes. The letters
-/// of the themes come with the feature `inter`.
+/// of the themes come with the feature `inter`, those of the look without a theme with `barlow`, which
+/// is on by default. Without either the page has the letters that the application gives it.
 ///
 /// An application with a look of its own that takes only [`PinPage`](super::PinPage) does not call
 /// this.

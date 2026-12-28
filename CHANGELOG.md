@@ -2,6 +2,10 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.15.0
+
+- `wstack-look`: the letters of the look without a theme (Barlow, Barlow Condensed and JetBrains Mono, 104 kB in the page's program) are a feature, `barlow`, on by default. Nothing to do for an application that wears that look, unless it already takes the crate with `default-features = false`: then it names `barlow` too. What to do for a page in a theme, or with letters of its own: `default-features = false, features = ["page"]`, or `["inter"]` for the letters of the themes.
+
 ## 0.14.0
 
 - `wstack-look`: two themes, chosen by an attribute of `<html>`: `data-ws-theme="blue"` and `"turquoise"`. They are the look that the owner approved for presenter. Without the attribute a page looks as before, so nothing to do for an application that wants no theme. What to do for one: write the attribute in `index.html`, take the feature `inter`, which brings their letters (60 kB), and give the application's own colours the names of ours. Those that it sets on `:root` count in every theme.
