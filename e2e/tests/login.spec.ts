@@ -175,13 +175,13 @@ const looks = (page: Page) => page.evaluate(() => {
 
 test('an application with a look of its own has ours only while somebody logs in', async ({ page }) => {
   await page.goto('/login/?who=anna&digits=4&own');
-  await expect(key(page, '1')).toHaveCSS('background-color', 'rgb(32, 32, 58)');
+  await expect(key(page, '1')).toHaveCSS('background-color', 'rgb(30, 30, 43)');
   const ours = await looks(page);
-  expect(ours.fontFamily).toContain('Barlow');
+  expect(ours.fontFamily).toContain('Inter');
   await press(page, '1234');
   await expect(inside(page)).toHaveText('anna');
   const own = await looks(page);
-  expect(own).toEqual({ fontFamily: expect.not.stringContaining('Barlow'), backgroundColor: 'rgba(0, 0, 0, 0)', color: 'rgb(0, 0, 0)', fonts: 0 });
+  expect(own).toEqual({ fontFamily: expect.not.stringContaining('Inter'), backgroundColor: 'rgba(0, 0, 0, 0)', color: 'rgb(0, 0, 0)', fonts: 0 });
   await page.getByRole('button', { name: 'LEAVE' }).click();
   await typed(page, 0);
   expect(await looks(page)).toEqual(ours);
@@ -235,7 +235,7 @@ for (const [safari, layers] of [
   expect(await all()).toEqual(ours);
   await press(page, '1234');
   await expect(inside(page)).toHaveText('anna');
-  expect((await looks(page)).fontFamily).not.toContain('Barlow');
+  expect((await looks(page)).fontFamily).not.toContain('Inter');
 });
 
 for (const [name, width, height] of [

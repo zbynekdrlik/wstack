@@ -9,7 +9,7 @@ repository.workspace = true
 
 [dependencies]
 leptos = { version = "0.8.23", features = ["csr"] }
-wstack-look = { path = "../../crates/wstack-look", default-features = false, features = ["inter"] }
+wstack-look = { path = "../../crates/wstack-look", features = ["page"] }
 
 [lints]
 workspace = true
