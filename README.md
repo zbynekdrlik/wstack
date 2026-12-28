@@ -6,9 +6,9 @@ An application takes a part by a tag, and of the part only the half that it need
 
 ```toml
 # the server
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.14.0", features = ["serve"] }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.15.0", features = ["serve"] }
 # the page, compiled to WebAssembly
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.14.0" }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.15.0" }
 ```
 
 | Part | Without a feature | Features |
@@ -17,7 +17,7 @@ wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.14.0" 
 | `wstack-listen` | the rules of when a page plays, connects and gives up | `encode` (server): an Opus packet of 20 ms of sound; `send` (server): no page falls behind or stays for ever; `play` (page): the player with its volume and limiter |
 | `wstack-login` | what the two halves say to each other | `serve`: the PINs, the logins, and a guard that makes guessing slow; `page`: logs in and out, and asks who is in |
 | `wstack-tray` | the icon beside the clock with its menu, on Windows and on Linux | |
-| `wstack-look` | how a control's way is shared among its values, how a finger moves a fader, how a level falls, what is asked for and not answered yet, what is typed on a keypad | `page`: our colours, letters and controls, and the page that wants a PIN, for Leptos 0.8; `inter`: the letters of the themes too |
+| `wstack-look` | how a control's way is shared among its values, how a finger moves a fader, how a level falls, what is asked for and not answered yet, what is typed on a keypad | `page`: our colours, letters and controls, and the page that wants a PIN, for Leptos 0.8; `barlow` (on by default): the letters of the look without a theme, 104 kB; `inter`: the letters of the themes, 60 kB |
 | `wstack-view` | what a page decides about a live picture, what the three say to each other, and the program's end of the socket | `card` (Linux with an NVIDIA card): takes a picture from the card and encodes it there; `serve` (server): gives it to every page, and in fewer bits to a narrow line; `page`: decodes it into a canvas |
 
 The server serves the page that it has on its own port under the public name too:
@@ -119,7 +119,7 @@ view! {
 }
 ```
 
-A page for reading and editing has a theme, which is an attribute of the page, `blue` or `turquoise`, and the feature `inter` for its letters. All colours are variables (`var(--panel)`), the same names in each theme:
+A page for reading and editing has a theme, which is an attribute of the page, `blue` or `turquoise`, and the feature `inter` for its letters. With `default-features = false` it does without those of the look that has no theme. All colours are variables (`var(--panel)`), the same names in each theme:
 
 ```html
 <html lang="sk" data-ws-theme="blue">

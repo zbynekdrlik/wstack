@@ -9,6 +9,10 @@ repository.workspace = true
 
 # Without a feature there is only how a control behaves, with no browser and no Leptos.
 [features]
+default = ["barlow"]
+# The letters of the look without a theme, 104 kB. They come only with `page`, and do not bring it,
+# so that who takes no page gets no Leptos.
+barlow = []
 # The letters of the themes, 60 kB.
 inter = ["page"]
 page = ["dep:js-sys", "dep:leptos", "dep:wasm-bindgen", "dep:web-sys"]

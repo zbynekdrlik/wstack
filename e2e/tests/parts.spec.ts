@@ -56,7 +56,8 @@ test('a space after a Slovak ď is seen in the letters of the themes', async ({ 
     });
   await page.evaluate(() => document.fonts.ready);
   const fonts = await page.evaluate(() => [...document.fonts].map((font) => `${font.family} ${font.status}`));
-  expect(fonts.filter((font) => font === 'Inter loaded')).toHaveLength(2);
+  // And no others are in the program: the page takes the look without its default letters.
+  expect(fonts).toEqual(['Inter loaded', 'Inter loaded']);
   expect(await gap()).toBeGreaterThan(20);
 });
 
