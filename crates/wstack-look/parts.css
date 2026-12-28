@@ -1,15 +1,20 @@
 /* Parts of a page for reading and editing. Each is a class on an element of the application's own.
+   A button may be a link as well.
    What is on is what a reader is told: `aria-pressed` on a button, `aria-current` on a row. Words
    beside a picture stand in an element of their own. No `inset` and no gap in a flex box: Safari 12
    has neither. */
-.ws-button, .ws-modes > button, .ws-row { border: 0; margin: 0; text-align: left; white-space: nowrap; cursor: pointer; touch-action: manipulation; -webkit-appearance: none; appearance: none; }
+.ws-button, .ws-modes > button, .ws-row { border: 0; margin: 0; text-align: left; text-decoration: none; white-space: nowrap; cursor: pointer; touch-action: manipulation; -webkit-appearance: none; appearance: none; }
+.ws-button:disabled, .ws-modes > :disabled, .ws-row:disabled { cursor: default; }
+.ws-button[hidden], .ws-modes[hidden], .ws-modes > [hidden], .ws-row[hidden], .ws-field[hidden] { display: none; }
 .ws-button svg, .ws-row svg, .ws-field svg { display: block; flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
 .ws-button { display: inline-flex; vertical-align: middle; align-items: center; justify-content: center; height: 36px; padding: 0 12px; border-radius: 9px; background: var(--hi); color: var(--soft); font: 600 13.5px/1 var(--ui); transition: background .15s, color .15s, transform .1s; }
 .ws-button > * + * { margin-left: 7px; }
-.ws-button:active:enabled { transform: scale(.97); }
+.ws-button:active:not(:disabled) { transform: scale(.97); }
 .ws-button.ws-quiet { padding: 0 10px; border-radius: 8px; background: none; font-weight: 500; font-size: 14px; }
+.ws-quiet svg { width: 14px; height: 14px; opacity: .7; }
 .ws-button.ws-icon { width: 36px; padding: 0; border-radius: 8px; background: none; }
+.ws-icon svg { width: 18px; height: 18px; }
 .ws-button[aria-pressed="true"] { background: var(--chosen); color: var(--link); }
 
 /* The switch between two or three ways to work: a group of buttons, one of them pressed. */
@@ -25,8 +30,8 @@
 .ws-row > * + * { margin-left: 10px; }
 .ws-row > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ws-row > i { flex: none; color: var(--muted); font-style: normal; font-weight: 400; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.ws-row[aria-current="true"] { background: var(--chosen); color: var(--text); }
-.ws-row[aria-current="true"] > i { color: var(--soft); }
+.ws-row[aria-current]:not([aria-current="false"]) { background: var(--chosen); color: var(--text); }
+.ws-row[aria-current]:not([aria-current="false"]) > i { color: var(--soft); }
 .ws-row.ws-live::after { content: ""; flex: none; width: 8px; height: 8px; margin-left: 10px; border-radius: 50%; background: var(--live); }
 .ws-row.ws-live > i { display: none; }
 
@@ -35,15 +40,17 @@
 .ws-field svg { margin-right: 9px; color: var(--muted); }
 .ws-field input { flex: 1; min-width: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; -webkit-appearance: none; appearance: none; }
 .ws-field::placeholder, .ws-field input::placeholder { color: var(--muted); opacity: 1; }
-.ws-field:focus, .ws-field:focus-within { outline: 0; box-shadow: 0 0 0 2px var(--accent); }
+.ws-field:disabled, .ws-field input:disabled { opacity: .45; }
+/* The outline is for the user's own colours, in which there are no shadows. */
+.ws-field:focus, .ws-field:focus-within { outline: 2px solid transparent; box-shadow: 0 0 0 2px var(--accent); }
 
 @media (hover: hover) {
-  .ws-button:hover:enabled { background: var(--line); color: var(--text); }
-  .ws-button.ws-quiet:hover:enabled, .ws-button.ws-icon:hover:enabled { background: var(--hi); }
-  .ws-button[aria-pressed="true"]:hover:enabled { background: var(--chosen); color: var(--link); }
-  .ws-modes > button:hover:enabled { color: var(--text); }
-  .ws-row:hover:enabled { background: var(--hi); color: var(--text); }
-  .ws-row[aria-current="true"]:hover:enabled { background: var(--chosen); }
+  .ws-button:hover:not(:disabled) { background: var(--line); color: var(--text); }
+  .ws-button.ws-quiet:hover:not(:disabled), .ws-button.ws-icon:hover:not(:disabled) { background: var(--hi); }
+  .ws-button[aria-pressed="true"]:hover:not(:disabled) { background: var(--chosen); color: var(--link); }
+  .ws-modes > button:hover:not(:disabled) { color: var(--text); }
+  .ws-row:hover:not(:disabled) { background: var(--hi); color: var(--text); }
+  .ws-row[aria-current]:not([aria-current="false"]):hover:not(:disabled) { background: var(--chosen); }
 }
 /* A finger, and iOS makes the page bigger for a field with smaller letters. */
 @media (max-width: 760px), (pointer: coarse) {
@@ -58,5 +65,12 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .ws-button, .ws-modes > button, .ws-modes > .ws-live::before, .ws-row { transition: none; }
-  .ws-button:active:enabled { transform: none; }
+  .ws-button:active:not(:disabled) { transform: none; }
+}
+/* The user's own colours: grounds are not seen in them. */
+@media (forced-colors: active) {
+  .ws-button, .ws-modes, .ws-field { border: 1px solid; }
+  .ws-button[aria-pressed="true"], .ws-modes > [aria-pressed="true"], .ws-row[aria-current]:not([aria-current="false"]) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .ws-row[aria-current]:not([aria-current="false"]) > i { color: inherit; }
+  .ws-modes > .ws-live::before, .ws-row.ws-live::after { forced-color-adjust: none; background: currentColor; }
 }

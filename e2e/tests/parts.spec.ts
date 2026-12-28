@@ -24,9 +24,9 @@ const dot = (of: Locator, side: string) =>
 
 const LIVE = 'rgb(227, 29, 45)';
 const THEMES = {
-  Modrá: { bg: 'rgb(8, 16, 31)', chosen: 'rgb(26, 49, 79)', field: 'rgb(52, 81, 119)', cap: 'rgb(98, 115, 145)', letters: 'Inter' },
-  Tyrkysová: { bg: 'rgb(9, 9, 19)', chosen: 'rgb(12, 54, 52)', field: 'rgb(36, 90, 85)', cap: 'rgb(105, 105, 128)', letters: 'Inter' },
-  Dnešná: { bg: 'rgb(7, 7, 12)', chosen: 'rgb(12, 54, 52)', field: 'rgb(36, 90, 85)', cap: 'rgb(106, 106, 136)', letters: 'Barlow' },
+  Modrá: { bg: 'rgb(8, 16, 31)', chosen: 'rgb(26, 49, 79)', field: 'rgb(52, 81, 119)', cap: 'rgb(98, 115, 145)', letters: 'Inter', weight: '400' },
+  Tyrkysová: { bg: 'rgb(9, 9, 19)', chosen: 'rgb(12, 54, 52)', field: 'rgb(36, 90, 85)', cap: 'rgb(105, 105, 128)', letters: 'Inter', weight: '400' },
+  Dnešná: { bg: 'rgb(7, 7, 12)', chosen: 'rgb(12, 54, 52)', field: 'rgb(36, 90, 85)', cap: 'rgb(106, 106, 136)', letters: 'Barlow', weight: '600' },
 };
 
 test('the page opens in its theme, and the user may take another', async ({ page }) => {
@@ -37,6 +37,7 @@ test('the page opens in its theme, and the user may take another', async ({ page
     await expect(button(page, name)).toHaveAttribute('aria-pressed', 'true');
     await ground(body, theme.bg);
     await expect(body).toHaveCSS('font-family', new RegExp(`^"?${theme.letters}`));
+    await expect(body).toHaveCSS('font-weight', theme.weight);
     await ground(row(page, 'Nad mestom svitá'), theme.chosen);
     // The controls are of the theme too.
     await expect(page.locator('.ws-cap')).toHaveCSS('border-color', theme.cap);
@@ -99,6 +100,40 @@ test('buttons with a picture stand in line with those without', async ({ page })
   expect(new Set(tops).size).toBe(1);
 });
 
+test('in the colours of the user it is seen what is on, and where one types', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  const colour = (of: Locator) => of.evaluate((one) => getComputedStyle(one).backgroundColor);
+  const plain = await colour(row(page, 'Ticho'));
+  for (const on of [row(page, 'Nad mestom svitá'), button(page, 'Naživo'), button(page, 'Sledovať')]) {
+    expect(await colour(on)).not.toBe(plain);
+  }
+  expect(await dot(row(page, 'Ranné svetlo'), '::after')).not.toBe(plain);
+  await page.getByRole('textbox', { name: 'Názov' }).focus();
+  await expect(page.getByRole('textbox', { name: 'Názov' })).toHaveCSS('outline-style', 'solid');
+});
+
+test('the attributes and elements of an application do what they do elsewhere', async ({ page }) => {
+  await expect(button(page, 'Teraz nie')).toHaveCSS('cursor', 'default');
+  const seen = await page.evaluate(() => {
+    const parts = document.querySelectorAll<HTMLElement>('.ws-button, .ws-row, .ws-field, .ws-modes, .ws-modes > button');
+    parts.forEach((one) => (one.hidden = true));
+    return [...parts].filter((one) => getComputedStyle(one).display !== 'none').length;
+  });
+  expect(seen).toBe(0);
+});
+
+test('a row may be a link', async ({ page, isMobile }) => {
+  await page.getByRole('navigation').evaluate((nav) => nav.insertAdjacentHTML('beforeend', '<a class="ws-row" href="#x" aria-current="page"><span>Odkaz</span></a>'));
+  const link = page.getByRole('link', { name: 'Odkaz' });
+  await ground(link, THEMES.Modrá.chosen);
+  await expect(link).toHaveCSS('text-decoration-line', 'none');
+  await link.evaluate((one) => one.removeAttribute('aria-current'));
+  // A finger does not hover.
+  if (isMobile) return;
+  await link.hover();
+  await ground(link, 'rgb(28, 38, 58)');
+});
+
 test('a field is typed into and shows that it is the one', async ({ page }) => {
   const field = page.getByRole('textbox', { name: 'Hľadať pieseň' });
   // The picture belongs to it.
@@ -109,7 +144,7 @@ test('a field is typed into and shows that it is the one', async ({ page }) => {
   await expect(page.getByRole('navigation').getByRole('button')).toHaveText([/Nad mestom svitá/]);
 });
 
-test('everything is within the page, and big enough for a finger on a phone', async ({ page, isMobile }) => {
+test('everything is within the page, and what is pressed most is big enough for a finger on a phone', async ({ page, isMobile }) => {
   for (const name of Object.keys(THEMES)) {
     await button(page, name).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
@@ -118,6 +153,8 @@ test('everything is within the page, and big enough for a finger on a phone', as
   for (const one of await page.locator('.ws-button, .ws-row, .ws-field').all()) {
     expect((await one.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   }
+  // The switch is as high as on the page that the owner approved.
+  expect((await button(page, 'Naživo').boundingBox())!.height).toBe(38);
   // iOS makes the page bigger for a field with smaller letters.
   await expect(page.getByRole('textbox', { name: 'Názov' })).toHaveCSS('font-size', '16px');
 });
