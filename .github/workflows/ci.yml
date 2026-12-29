@@ -77,6 +77,9 @@ jobs:
       - run: cargo clippy --locked -p wstack-look --target wasm32-unknown-unknown -- -D warnings
       - run: cargo clippy --locked -p wstack-look --target wasm32-unknown-unknown --features page -- -D warnings
       - run: cargo clippy --locked -p wstack-look --target wasm32-unknown-unknown --no-default-features --features page -- -D warnings
+      - run: cargo clippy --locked -p wstack-state --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo clippy --locked -p wstack-state --features link -- -D warnings
+      - run: cargo clippy --locked -p wstack-state --features serve -- -D warnings
       - run: cargo clippy --locked -p wstack-view --target wasm32-unknown-unknown -- -D warnings
       - run: cargo clippy --locked -p wstack-view --target wasm32-unknown-unknown --features page -- -D warnings
       - run: cargo clippy --locked -p wstack-view --features serve -- -D warnings

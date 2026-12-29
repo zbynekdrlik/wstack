@@ -1,0 +1,38 @@
+[package]
+name = "wstack-state"
+description = "The door to an application's state: whole at first, then every change, and commands on the same connection"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+# Without a feature there is what the two sides say to each other, and how a client follows it.
+[features]
+link = ["dep:tokio", "dep:tracing"]
+serve = ["link", "dep:aide", "dep:axum", "dep:schemars"]
+
+[dependencies]
+aide = { version = "0.15.1", features = ["axum", "axum-json", "axum-ws", "scalar"], optional = true }
+axum = { version = "0.8.9", features = ["ws"], optional = true }
+schemars = { version = "0.9", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"], optional = true }
+tracing = { version = "0.1", optional = true }
+
+[dev-dependencies]
+futures-util = { version = "0.3", features = ["sink"] }
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util"] }
+tokio-tungstenite = "0.29"
+tower = { version = "0.5", features = ["util"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
+
+# As an application has it.
+[[test]]
+name = "public"
+required-features = ["serve"]
+
+[lints]
+workspace = true

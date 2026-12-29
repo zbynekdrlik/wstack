@@ -1,14 +1,14 @@
 # wstack
 
-Shared Rust parts around a web page: HTTPS, login, listening in the browser, a live picture in a page, the tray icon, look and controls.
+Shared Rust parts around a web page: HTTPS, login, the door to an application's state, listening in the browser, a live picture in a page, the tray icon, look and controls.
 
 An application takes a part by a tag, and of the part only the half that it needs:
 
 ```toml
 # the server
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.18.1", features = ["serve"] }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.19.0", features = ["serve"] }
 # the page, compiled to WebAssembly
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.18.1" }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.19.0" }
 ```
 
 | Part | Without a feature | Features |
@@ -16,6 +16,7 @@ wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.18.1" 
 | `wstack-https` | `Https`, how it stands with the public name | `serve`: listens, gets the certificate from Let's Encrypt by a record at Cloudflare, renews it |
 | `wstack-listen` | the rules of when a page plays, connects and gives up | `encode` (server): an Opus packet of 20 ms of sound; `send` (server): no page falls behind or stays for ever; `play` (page): the player with its volume and limiter |
 | `wstack-login` | what the two halves say to each other | `serve`: the PINs, the logins, and a guard that makes guessing slow; `page`: logs in and out, and asks who is in |
+| `wstack-state` | the messages of the door to an application's state, and how a client follows it | `link`: the way from the server to whoever owns the state, in the same program or at a socket of Linux; `serve` (server): the door over HTTP and WebSocket, with its description |
 | `wstack-tray` | the icon beside the clock with its menu, on Windows and on Linux | |
 | `wstack-look` | how a control's way is shared among its values, how a finger moves a fader, how a level falls, what is asked for and not answered yet, what is typed on a keypad | `page`: our colours, letters and controls, and the page that wants a PIN, for Leptos 0.8; `letters` (on by default): the letters, 90 kB |
 | `wstack-view` | what a page decides about a live picture, what the three say to each other, and the program's end of the socket | `card` (Linux with an NVIDIA card): takes a picture from the card and encodes it there; `serve` (server): gives it to every page, and in fewer bits to a narrow line; `page`: decodes it into a canvas |
@@ -100,6 +101,28 @@ view! { <PinPage name="Example" under="Engineer PIN" version digits=4 enter /> }
 ```
 
 [pages/login](pages/login/src/main.rs) is such a page.
+
+The door to an application's state gives whoever connects the whole state, then every change, and takes commands on the same connection. An application names its types once and answers each command once:
+
+```rust
+enum Lamp {}
+impl wstack_state::Api for Lamp {
+    const NAME: &'static str = "lamp";
+    type State = Light; // with a number that grows by one with every change
+    type Command = Command; // #[serde(tag = "name", content = "args")]
+    type Warning = Never;
+    type Code = Why; // its own reasons and those of the door
+    type Told = Never; // what clients tell all the time, without an answer
+    type Ask = Never; // what else the server asks the owner for
+}
+// The server; the owner of the state takes `requests`. In another process: `Link::to(socket)` here,
+// and there `wstack_state::serve_socket(bind(&socket)?, link)`.
+let (link, requests) = wstack_state::Link::<Lamp>::new();
+let router = wstack_state::Door::new(link).domains(&["example.org"]).router(about, own, page);
+let service = router.into_make_service_with_connect_info::<SocketAddr>();
+```
+
+It is under `/api/v1`: `state`, `ws`, what the application adds (`own`, a router of `aide`), and the description of all of it in `docs`, `openapi.json` and `messages.json`. A page from elsewhere is refused. A program or a page follows the messages with `Follower`. A whole small application is in [the tests](crates/wstack-state/tests/common/mod.rs).
 
 The icon beside the clock is a program of its own in the user's session, with the words and the picture of the application: [its example](crates/wstack-tray/examples/tray.rs). Its menu is given anew with each look at the application, and only what is different in it is changed.
 
