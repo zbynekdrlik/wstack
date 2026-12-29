@@ -2,6 +2,10 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.19.0
+
+- `wstack-state`, new: the door to an application's state, from vswitcher. Whoever connects gets the whole state, then every change, and sends commands on the same connection; the types are the application's. With it come the way from the server to the owner of the state (in one program, or at a socket between two), the check that a page comes from the machine it talks to, failures of one shape, and the description of the API. What to do in vswitcher: name its types in `wstack_state::Api`, delete its copy, and install the server and the engine together, because the lines at the socket between them are others. For its clients nothing changes.
+
 ## 0.18.1
 
 - `wstack-tray` on Linux: a new picture costs the same after a week as in the first minute. Each one had a folder of its own, and GTK, which draws the icon while there is no bar, looked for every picture in all folders that it was ever given: an icon that changed every few seconds took a whole core after a day. The pictures have one folder now, each different one is written once and is named again when it comes back, and the last 100 are kept. Nothing to do but take the tag.
