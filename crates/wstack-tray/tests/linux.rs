@@ -209,10 +209,10 @@ impl Desk {
         let proxy = |path: String, interface| {
             let proxy = zbus::proxy::Builder::<Proxy<'_>>::new(&self.bus)
                 .destination(name.to_owned())
-                .and_then(|proxy| proxy.path(path))
-                .and_then(|proxy| proxy.interface(interface));
-            // The icon tells of its changes in a way of its own.
-            let proxy = proxy.unwrap().cache_properties(CacheProperties::No);
+                .path(path)
+                .interface(interface)
+                // The icon tells of its changes in a way of its own.
+                .cache_properties(CacheProperties::No);
             block_on(proxy.build()).unwrap()
         };
         let item: Proxy<'static> = proxy(path.into(), "org.kde.StatusNotifierItem");
