@@ -51,6 +51,17 @@ for (const [what, files] of [
   });
 }
 
+test('a program that comes and cannot start is told too', async ({ page }) => {
+  const said = listen(page);
+  await page.addInitScript(() => {
+    WebAssembly.instantiate = () => Promise.reject(new RangeError('Out of memory'));
+  });
+  await page.goto('/');
+  await expect(failed(page)).toBeVisible();
+  await expect(loading(page)).toBeHidden();
+  expect(said).toEqual([expect.stringContaining('Out of memory')]);
+});
+
 test('a browser without compiling on the way loads it too', async ({ page }) => {
   const said = listen(page);
   await page.addInitScript(() => Reflect.deleteProperty(WebAssembly, 'compileStreaming'));

@@ -53,7 +53,8 @@ test('a browser that promises this stream and has no decoder says so', async ({ 
       static async isConfigSupported(config: VideoDecoderConfig) {
         return { supported: true, config };
       }
-      decode() {
+      decode(chunk: EncodedVideoChunk) {
+        if ('isMended' in window) return super.decode(chunk);
         this.close();
         // Not from inside this call, as a browser does it.
         queueMicrotask(() => this.tell(new DOMException('Decode error', 'EncodingError')));
@@ -67,11 +68,26 @@ test('a browser that promises this stream and has no decoder says so', async ({ 
   await expect(picture.told('Decoder')).toHaveText('None');
   const decoders = () => page.evaluate(() => (window as unknown as { decoders: number }).decoders);
   const tried = await decoders();
-  await page.waitForTimeout(1500);
+  await page.waitForTimeout(3000);
   expect(await decoders()).toBe(tried);
-  // It may have been the computer: a new connection tries it again.
-  await picture.is('end');
-  await expect.poll(decoders, { timeout: 15_000 }).toBeGreaterThan(tried);
+  // Now and then it is tried again, and what the page says stays.
+  const words = await page.evaluateHandle(() => {
+    const why = document.querySelector('[aria-label=Why]')!;
+    const words: string[] = [];
+    new MutationObserver(() => words.push(why.textContent!)).observe(why, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+    return words;
+  });
+  await expect.poll(decoders).toBe(tried + 1);
+  await page.waitForTimeout(1000);
+  expect(await decoders()).toBe(tried + 1);
+  expect(await words.jsonValue()).toEqual([]);
+  // What failed so far may have been the graphics card's driver, which started anew.
+  await page.evaluate(() => Object.assign(window, { isMended: true }));
+  await picture.moves();
   await picture.is('kill');
   expect(said).toEqual([]);
 });
