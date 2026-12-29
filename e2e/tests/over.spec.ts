@@ -256,3 +256,13 @@ test('the wheel over the veil moves nothing under it', async ({ page, isMobile }
   await page.waitForTimeout(300);
   expect(await page.evaluate(() => scrollY)).toBe(0);
 });
+
+test('a menu low in a dialog is seen whole', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 660 });
+  await button(page, 'Upraviť').click();
+  await move(page).click();
+  const inside = (await page.locator('.ws-inside:visible').boundingBox())!;
+  const list = (await page.locator('.ws-dialog .ws-panel:visible').boundingBox())!;
+  expect(list.y).toBeGreaterThanOrEqual(inside.y);
+  expect(list.y + list.height).toBeLessThanOrEqual(inside.y + inside.height);
+});
