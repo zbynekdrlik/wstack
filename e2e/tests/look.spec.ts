@@ -297,7 +297,7 @@ for (const name of ['Own', 'Kept']) test(`a field that goes away while somebody 
   // The page goes on.
   await page.getByRole('button', { name: '1 kHz' }).click();
   await expect(page.getByRole('textbox', { name: 'Tone' })).toHaveValue('1.00 kHz');
-  await expect(page.getByLabel('Kept now')).toHaveText('5 ms');
+  await expect(page.getByLabel('Kept now')).toHaveText('5.00 ms');
 });
 
 test('a value that comes does not go in between typed letters', async ({ page }) => {

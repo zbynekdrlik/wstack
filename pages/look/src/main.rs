@@ -25,6 +25,7 @@ fn Page() -> impl IntoView {
     let input = RwSignal::new(-35.0);
     let late = RwSignal::new(-1_000.0);
     let kept = RwSignal::new(5.0);
+    let kept_here = Signal::from(kept);
     let point = RwSignal::new(-23.0);
     let level = RwSignal::new(-60.0);
     let pressed = RwSignal::new(0);
@@ -75,7 +76,7 @@ fn Page() -> impl IntoView {
                     let own = RwSignal::new(5.0);
                     view! {
                         <Turn label="Own" setting=DELAY value=own set=move |new| own.set(new) />
-                        <Turn label="Kept" setting=DELAY value=kept set=move |new| kept.set(new) />
+                        <Turn label="Kept" setting=DELAY value=kept_here set=move |new| kept.set(new) />
                     }
                 })}
                 <p>
