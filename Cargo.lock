@@ -4605,6 +4605,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "wstack-page"
+version = "0.23.0"
+dependencies = [
+ "axum",
+ "http-body-util",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "wstack-state"
 version = "0.23.0"
 dependencies = [
