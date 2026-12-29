@@ -164,9 +164,10 @@ fn Page() -> impl IntoView {
         <Dialog name="Zmazať pieseň?" open=is(Open::Sure) close closes="Zavrieť">
             <p>"Pieseň zmizne aj zo zoznamov. Vrátiť sa to nedá."</p>
             <div class="ws-foot">
+                <button type="button" class="ws-button" data-ws-first on:click=move |_| close()>"Nechať"</button>
                 <button
                     type="button"
-                    class="ws-button ws-bad"
+                    class="ws-button ws-main ws-bad"
                     on:click=move |_| {
                         open.set(Vec::new());
                         say(How::Plain, "Pieseň je zmazaná");
@@ -174,7 +175,6 @@ fn Page() -> impl IntoView {
                 >
                     "Zmazať pieseň"
                 </button>
-                <button type="button" class="ws-button" data-ws-first on:click=move |_| close()>"Nechať"</button>
             </div>
         </Dialog>
         <Dialog name="Upraviť pieseň" open=is(Open::Song) close closes="Zavrieť">

@@ -266,3 +266,19 @@ test('a menu low in a dialog is seen whole', async ({ page }) => {
   expect(list.y).toBeGreaterThanOrEqual(inside.y);
   expect(list.y + list.height).toBeLessThanOrEqual(inside.y + inside.height);
 });
+
+test('the key that deletes stands last and is filled in a question, and at the far end in a form', async ({ page }) => {
+  const left = async (of: Locator) => (await of.boundingBox())!.x;
+  await button(page, 'Upraviť').click();
+  const form = button(page, 'Zmazať').last();
+  expect(await left(form)).toBeLessThan((await left(button(page, 'Zrušiť'))) - 40);
+  await expect(form).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await form.click();
+  const [keep, sure] = [button(page, 'Nechať'), button(page, 'Zmazať pieseň')];
+  const { x, width } = (await keep.boundingBox())!;
+  expect((await left(sure)) - x - width).toBeCloseTo(8, 0);
+  const box = (await dialog(page, 'Zmazať pieseň?').boundingBox())!;
+  expect(box.x + box.width - (await left(sure)) - (await sure.boundingBox())!.width).toBeCloseTo(20, 0);
+  await expect(sure).toHaveCSS('background-color', 'rgb(143, 22, 32)');
+  await expect(sure).toHaveCSS('color', 'rgb(237, 240, 246)');
+});

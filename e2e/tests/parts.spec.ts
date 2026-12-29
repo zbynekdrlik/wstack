@@ -163,3 +163,15 @@ test('everything is within the page, and what is pressed most is big enough for 
   // iOS makes the page bigger for a field with smaller letters.
   await expect(page.getByRole('textbox', { name: 'Názov' })).toHaveCSS('font-size', '16px');
 });
+
+test('a phone on its side has keys and rows for a finger too', async ({ page, isMobile }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  const heights = async (what: string) => {
+    const all = await page.locator(what).all();
+    expect(all.length).toBeGreaterThan(0);
+    return Promise.all(all.map(async (one) => (await one.boundingBox())!.height));
+  };
+  // A low window of a computer stays as it is.
+  expect(Math.min(...(await heights('.ws-button:visible')))).toBe(isMobile ? 44 : 36);
+  expect(Math.min(...(await heights('.ws-row:visible')))).toBe(isMobile ? 48 : 34);
+});
