@@ -1,3 +1,4 @@
+use leptos::attr::any_attribute::AnyAttribute;
 use leptos::ev::{mousedown, resize, touchstart};
 use leptos::html::{Button, Div};
 use leptos::prelude::*;
@@ -20,6 +21,9 @@ pub fn Menu(
     /// What the button is called where a picture alone is on it. It is a `ws-icon` then.
     #[prop(optional, into)]
     called: Option<String>,
+    /// Attributes for the button, such as a `title`.
+    #[prop(optional)]
+    button_attrs: Vec<AnyAttribute>,
     children: Children,
 ) -> impl IntoView {
     let open = RwSignal::new(false);
@@ -89,6 +93,7 @@ pub fn Menu(
                 aria-label=called
                 aria-expanded=move || open.get().to_string()
                 on:click=move |_| open.update(|open| *open = !*open)
+                {..button_attrs}
             >
                 {label.run()}
                 {(!is_icon).then(|| view! { <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg> })}

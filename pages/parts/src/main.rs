@@ -1,6 +1,7 @@
 //! The parts of a page for reading and editing, in the theme that is chosen, with two of the
 //! controls among them, and what lies over it. The page is in the theme `blue` from its first picture on.
 
+use leptos::attr::any_attribute::{AnyAttribute, IntoAnyAttribute};
 use leptos::prelude::*;
 use wstack_look::page::{Careful, Dialog, Fader, How, Menu, Message, Said, Turn, look};
 use wstack_look::{Scale, Setting, Unit};
@@ -49,6 +50,14 @@ fn Page() -> impl IntoView {
     let said = RwSignal::new(None::<Said>);
     let say = move |how, words: &str| said.set(Some(Said::new(how, words)));
     let book = RwSignal::new("Chvály");
+    let name = RwSignal::new(String::new());
+    let wall = RwSignal::new("off");
+    let of_menu: Vec<AnyAttribute> = vec![
+        view! { <{..} data-role="links" title="Čo je pripojené" data-state=move || wall.get() /> }
+            .into_any_attr(),
+    ];
+    let of_cross: Vec<AnyAttribute> =
+        vec![view! { <{..} data-role="song-close" /> }.into_any_attr()];
     let themes = THEMES.map(|(called, of)| {
         let press = move |_| {
             theme.set(of);
@@ -102,8 +111,8 @@ fn Page() -> impl IntoView {
                 </button>
             </div>
             <div class="ws-modes" role="group" aria-label="Téma">{themes}</div>
-            <Menu label=|| view! { <span>"Pripojenia"</span> }>
-                <button type="button" class="ws-row" on:click=move |_| say(How::Good, "Stena je pripojená")>
+            <Menu label=|| view! { <span>"Pripojenia"</span> } button_attrs=of_menu>
+                <button type="button" class="ws-row" on:click=move |_| { wall.set("on"); say(How::Good, "Stena je pripojená") }>
                     <span>"Stena"</span>
                 </button>
                 <button type="button" class="ws-row" on:click=move |_| say(How::Bad, "Server neodpovedá, skúste to o chvíľu znova")>
@@ -164,9 +173,10 @@ fn Page() -> impl IntoView {
         <Dialog name="Zmazať pieseň?" open=is(Open::Sure) close closes="Zavrieť">
             <p>"Pieseň zmizne aj zo zoznamov. Vrátiť sa to nedá."</p>
             <div class="ws-foot">
+                <button type="button" class="ws-button" data-ws-first on:click=move |_| close()>"Nechať"</button>
                 <button
                     type="button"
-                    class="ws-button ws-bad"
+                    class="ws-button ws-main ws-bad"
                     on:click=move |_| {
                         open.set(Vec::new());
                         say(How::Plain, "Pieseň je zmazaná");
@@ -174,10 +184,17 @@ fn Page() -> impl IntoView {
                 >
                     "Zmazať pieseň"
                 </button>
-                <button type="button" class="ws-button" data-ws-first on:click=move |_| close()>"Nechať"</button>
             </div>
         </Dialog>
-        <Dialog name="Upraviť pieseň" open=is(Open::Song) close closes="Zavrieť">
+        // A press beside it closes it only while nothing is written.
+        <Dialog
+            name="Upraviť pieseň"
+            open=is(Open::Song)
+            close
+            closes="Zavrieť"
+            beside=Signal::derive(move || name.with(String::is_empty))
+            cross=of_cross
+        >
             <form on:submit=move |event| {
                 event.prevent_default();
                 close();
@@ -185,7 +202,7 @@ fn Page() -> impl IntoView {
             }>
                 <label class="ws-named">
                     <span>"Názov piesne"</span>
-                    <input class="ws-field" data-ws-first required=true />
+                    <input class="ws-field" data-ws-first required=true bind:value=name />
                 </label>
                 <label class="ws-named">
                     <span>"Zoznam"</span>

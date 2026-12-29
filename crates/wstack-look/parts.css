@@ -16,9 +16,10 @@
 .ws-button.ws-icon { width: 36px; padding: 0; border-radius: 8px; background: none; }
 .ws-icon svg { width: 18px; height: 18px; }
 .ws-button[aria-pressed="true"] { background: var(--chosen); color: var(--link); }
-/* What a dialog is for, one in it; and what cannot be taken back. */
+/* What a dialog is for, one in it; what cannot be taken back; and both at once, in a question. */
 .ws-button.ws-main { background: var(--accent); color: var(--on-accent); }
 .ws-button.ws-bad { background: none; color: var(--red); }
+.ws-button.ws-main.ws-bad { background: var(--said-bad); color: var(--text); }
 .ws-button.ws-main:disabled, .ws-button.ws-bad:disabled { opacity: .5; }
 
 /* The switch between two or three ways to work: a group of buttons, one of them pressed. */
@@ -63,11 +64,12 @@ textarea.ws-field { display: block; height: auto; min-height: 110px; padding: 8p
 /* The outline is for the user's own colours, in which there are no shadows. */
 .ws-field:focus, .ws-field:focus-within { outline: 2px solid transparent; box-shadow: 0 0 0 2px var(--accent); }
 
-/* The keys at the end of a form: one after another from the right, a `ws-bad` at the far end. */
+/* The keys at the end of a form: one after another from the right, a `ws-bad` at the far end unless it
+   is also the `ws-main`. */
 .ws-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; }
 .ws-foot > * { margin-top: 8px; }
 .ws-foot > * + * { margin-left: 8px; }
-.ws-foot > .ws-bad { margin-right: auto; }
+.ws-foot > .ws-bad:not(.ws-main) { margin-right: auto; }
 
 /* The bar at the lower edge of a phone: a <nav> of up to five links or buttons, each with a picture
    and its name in a <span>, and one of them `aria-current`. Where it stands the application says. */
@@ -82,6 +84,7 @@ textarea.ws-field { display: block; height: auto; min-height: 110px; padding: 8p
   .ws-button:hover:not(:disabled) { background: var(--line); color: var(--text); }
   .ws-button.ws-main:hover:not(:disabled) { background: var(--link); color: var(--on-accent); }
   .ws-button.ws-bad:hover:not(:disabled) { background: var(--hi); color: var(--red); }
+  .ws-button.ws-main.ws-bad:hover:not(:disabled) { background: var(--said-bad); color: var(--text); filter: brightness(1.2); }
   .ws-button.ws-quiet:hover:not(:disabled), .ws-button.ws-icon:hover:not(:disabled) { background: var(--hi); }
   .ws-button[aria-pressed="true"]:hover:not(:disabled) { background: var(--chosen); color: var(--link); }
   .ws-modes > button:hover:not(:disabled) { color: var(--text); }
@@ -93,7 +96,8 @@ textarea.ws-field { display: block; height: auto; min-height: 110px; padding: 8p
   .ws-field { height: 44px; font-size: 16px; }
   .ws-tick { min-height: 44px; font-size: 16px; }
 }
-@media (max-width: 760px) {
+/* A phone, also on its side. */
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   .ws-button { height: 44px; }
   .ws-button.ws-icon { width: 44px; }
   .ws-modes > button { height: 38px; }
