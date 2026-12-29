@@ -206,6 +206,47 @@ for (const [when, wait] of [
   });
 }
 
+test('a software decoder that works stays, though it fails now and then', async ({ page }) => {
+  await page.addInitScript(() => {
+    const Real = window.VideoDecoder;
+    const seen = Object.assign(window, { hardware: 0, software: 0 });
+    window.VideoDecoder = class extends Real {
+      private isHardware = false;
+      private pictures = 0;
+      private readonly tell: WebCodecsErrorCallback;
+      constructor(init: VideoDecoderInit) {
+        super(init);
+        this.tell = init.error;
+      }
+      static async isConfigSupported(config: VideoDecoderConfig) {
+        return { supported: true, config };
+      }
+      configure(config: VideoDecoderConfig) {
+        this.isHardware = config.hardwareAcceleration === 'prefer-hardware';
+        seen[this.isHardware ? 'hardware' : 'software']++;
+        super.configure({ ...config, hardwareAcceleration: 'no-preference' });
+      }
+      decode(chunk: EncodedVideoChunk) {
+        // The third one stays.
+        if (!this.isHardware && (++this.pictures < 130 || seen.software > 2)) return super.decode(chunk);
+        this.close();
+        queueMicrotask(() => this.tell(new DOMException('Decode error', 'EncodingError')));
+      }
+    };
+  });
+  await picture.open();
+  const made = () =>
+    page.evaluate(() => {
+      const { hardware, software } = window as unknown as Record<string, number>;
+      return { hardware, software };
+    });
+  await expect.poll(made, { timeout: 25_000 }).toEqual({ hardware: 2, software: 3 });
+  await picture.moves();
+  await expect(picture.told('Decoder')).toHaveText('Software');
+  expect(await made()).toEqual({ hardware: 2, software: 3 });
+  expect(said).toEqual([]);
+});
+
 test('a decoder that gives nothing back is replaced', async ({ page }) => {
   await page.addInitScript(() => {
     const Real = window.VideoDecoder;
