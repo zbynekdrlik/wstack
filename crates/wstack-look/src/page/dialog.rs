@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 
+use leptos::attr::any_attribute::AnyAttribute;
 use leptos::ev::{Event, KeyboardEvent, WheelEvent};
 use leptos::html::{Div, Section};
 use leptos::prelude::*;
@@ -35,9 +36,12 @@ pub fn Dialog<C>(
     /// What the cross is called for whoever hears the page.
     #[prop(into)]
     closes: String,
-    /// A press beside it closes it too. Only for a list, not where something half written is lost.
+    /// A press beside it closes it too. Only for a list, or while nothing half written is lost.
+    #[prop(default = Signal::stored(false), into)]
+    beside: Signal<bool>,
+    /// Attributes for the cross, such as the name by which an application counts its controls.
     #[prop(optional)]
-    beside: bool,
+    cross: Vec<AnyAttribute>,
     /// It comes from the lower edge over the whole width, as on a phone.
     #[prop(optional)]
     sheet: bool,
@@ -92,7 +96,7 @@ where
                 }
             }
             on:click=move |event| {
-                if beside && began_beside.get_value() && is_beside(&event) {
+                if beside.get_untracked() && began_beside.get_value() && is_beside(&event) {
                     close();
                 }
             }
@@ -108,7 +112,7 @@ where
                 // No <header>: an application often says how those look.
                 <div class="ws-head">
                     <h2>{name}</h2>
-                    <button type="button" class="ws-button ws-icon" aria-label=closes on:click=move |_| close()>
+                    <button type="button" class="ws-button ws-icon" aria-label=closes on:click=move |_| close() {..cross}>
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
                     </button>
                 </div>

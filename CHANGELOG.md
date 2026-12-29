@@ -2,6 +2,13 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.18.0
+
+- `wstack-look`: `Dialog` takes a signal for `beside`, so a press beside it may close it only while nothing is written in it. `beside=true` is as before.
+- `wstack-look`: attributes of the application for what the parts draw themselves: `cross` for the cross of a `Dialog`, `button_attrs` for the button of a `Menu`, such as a `data-role`, a `title` or a state.
+- `wstack-look`: `ws-main` and `ws-bad` together are the key of a question that cannot be taken back: filled in red, and in a `ws-foot` it stays where it stands. A `ws-bad` alone is at the far end as before. What to do in a question before something is deleted: put that key last, with both classes, and delete the application's own rules for it.
+- `wstack-look`: a phone on its side (a finger, and at most 500 px high) has buttons, switches and rows as big as upright. What to do: delete the application's own sizes for it, and look at the pages there, because they need more room.
+
 ## 0.17.0
 
 - `wstack-look`: what lies over a page, as components: `Dialog` (also a question before something is deleted, a list to choose from, and with `sheet` a sheet from the lower edge of a phone), `Menu` under a button, and `Message`, which says how something went and goes by itself. The focus goes into a dialog, stays there and comes back; Escape closes the topmost alone; it stands above the keyboard of a phone. What to do: take them in place of the application's own and of the browser's `confirm` and `alert`.

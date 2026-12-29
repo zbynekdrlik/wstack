@@ -282,3 +282,26 @@ test('the key that deletes stands last and is filled in a question, and at the f
   await expect(sure).toHaveCSS('background-color', 'rgb(143, 22, 32)');
   await expect(sure).toHaveCSS('color', 'rgb(237, 240, 246)');
 });
+
+test('a press beside a form closes it while nothing is written in it', async ({ page }) => {
+  await button(page, 'Upraviť').click();
+  await name(page).fill('N');
+  await page.mouse.click(5, 5);
+  await expect(name(page)).toBeVisible();
+  await name(page).fill('');
+  await page.mouse.click(5, 5);
+  await expect(name(page)).toBeHidden();
+});
+
+test('the cross and the button of a menu have the attributes of the application', async ({ page }) => {
+  const menu = page.locator('button[data-role="links"]');
+  await expect(menu).toHaveAttribute('title', 'Čo je pripojené');
+  await expect(menu).toHaveAttribute('data-state', 'off');
+  await menu.click();
+  await expect(menu).toHaveAttribute('aria-expanded', 'true');
+  await button(page, 'Stena').click();
+  await expect(menu).toHaveAttribute('data-state', 'on');
+  await button(page, 'Upraviť').click();
+  await page.locator('button[data-role="song-close"]').click();
+  await expect(name(page)).toBeHidden();
+});

@@ -137,7 +137,7 @@ Its parts are classes on the application's own elements. What is on is said once
 <button class="ws-row" aria-current="true"><span>Name</span><i>11</i></button>
 <label class="ws-field"><svg>…</svg><input aria-label="Search"></label> <input class="ws-field">
 <button class="ws-row ws-two"><span>Name<small>what is said quietly</small></span></button>
-<!-- in a form; `ws-main` is what it is for, `ws-bad` cannot be taken back -->
+<!-- in a form; `ws-main` is what it is for, `ws-bad` cannot be taken back, both at once is the key of a question -->
 <label class="ws-named"><span>Name</span><input class="ws-field"></label>
 <label class="ws-named"><span>List</span><div class="ws-select"><select class="ws-field">…</select></div></label>
 <label class="ws-tick"><input type="checkbox"><span>Show it</span></label>
@@ -154,7 +154,8 @@ What lies over the page behaves too: the focus, Escape, one over another, the ke
 use wstack_look::page::{Dialog, How, Menu, Message, Said};
 
 view! {
-    // At the end of the page. Also with `beside=true`, where a press beside it closes it, and `sheet=true`, from the lower edge.
+    // At the end of the page. While `beside` is true, a value or a signal, a press beside it closes it. `sheet=true`: from the lower edge.
+    // `cross` and the menu's `button_attrs` take attributes: `vec![view! { <{..} data-role="close" /> }.into_any_attr()]`.
     <Dialog name="Edit" open close=move || open.set(false) closes="Close"> <form>…</form> </Dialog>
     <Menu label=|| "Screens"> <a class="ws-row" href="/stage"><span>"Stage"</span></a> </Menu>
     // Once in the page: `said.set(Some(Said::new(How::Good, "It is saved")))`.
