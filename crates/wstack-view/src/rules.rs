@@ -461,7 +461,9 @@ impl Area {
     #[must_use]
     pub fn pixels(self, width: u32, height: u32) -> [u32; 4] {
         let along = |from: f64, share: f64, all: u32| {
-            let at = |share: f64| (share.clamp(0.0, 1.0) * f64::from(all)).round() as u32;
+            // Where one ends and the next begins is not the same number to the last digit.
+            let near = |line: f64| (line * 1e6).round() / 1e6;
+            let at = |share: f64| near(share.clamp(0.0, 1.0) * f64::from(all)).round() as u32;
             let first = at(from).min(all.saturating_sub(1));
             (first, at(from + share).saturating_sub(first).max(1))
         };
@@ -495,6 +497,9 @@ mod tests {
             }
             assert_eq!(next, height);
         }
+        // 0.1 + 0.35 is a little less than 0.45, and 364.5 lines lie between.
+        assert_eq!(row(0.1, 0.35).pixels(8, 810), [0, 81, 8, 284]);
+        assert_eq!(row(0.45, 0.1).pixels(8, 810), [0, 365, 8, 81]);
         let column = Area {
             left: 0.25,
             width: 0.5,

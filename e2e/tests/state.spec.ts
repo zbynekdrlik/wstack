@@ -233,12 +233,46 @@ test('a connection that never opens is given up', async ({ page, server }) => {
   expect(tries).toBe(2);
 });
 
+test('what is pressed before the first state has come is not done later', async ({ page, server }) => {
+  let connect = () => {};
+  await page.routeWebSocket(/\/api\/v1\/ws$/, async (socket) => {
+    await new Promise<void>((resolve) => (connect = resolve));
+    socket.connectToServer();
+  });
+  await page.goto(`${server.address}/state/`);
+  await press(page, '40 %');
+  await expect(told(page, 'Answer')).toHaveText('Unavailable');
+  connect();
+  await expect(told(page, 'Percent')).toHaveText('50');
+  await page.waitForTimeout(500);
+  expect((await server.light()).percent).toBe(50);
+});
+
+test('an answer that came while the page stood still is heard', async ({ page, server }) => {
+  await open(page, server);
+  await page.evaluate(async () => {
+    [...document.querySelectorAll('button')].find((it) => it.textContent === '40 %')!.click();
+    // It is sent, and then nothing runs for longer than the page waits for a word.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const end = performance.now() + 4000;
+    while (performance.now() < end);
+  });
+  await expect(told(page, 'Answer')).toHaveText('done at 2');
+  await expect(page.getByRole('status')).toBeEmpty();
+  await expect(told(page, 'Away')).toHaveText('false');
+  await expect(told(page, 'Percent')).toHaveText('40');
+});
+
 test('a page of an older version loads itself anew, and only once', async ({ page, server }) => {
   let loads = 0;
   page.on('load', () => loads++);
   await open(page, server);
   expect(loads).toBe(1);
-  await page.route('**/api/status', (route) => route.fulfill({ json: { version: '99.0.0' } }));
+  await page.route('**/api/status', async (route) => {
+    // Only while the server is there: otherwise the page would load itself from nowhere.
+    const isThere = await server.light().catch(() => null);
+    await (isThere ? route.fulfill({ json: { version: '99.0.0' } }) : route.abort());
+  });
   await server.stop();
   await server.start();
   await expect.poll(() => loads).toBe(2);
@@ -261,4 +295,19 @@ test('who has to sign in again gets the page for it', async ({ page, server }) =
   await press(page, 'GET');
   await expect.poll(() => loads).toBe(1);
   await expect(told(page, 'Percent')).toHaveText('50');
+});
+
+test('a sign-in that does not help loads the page only once', async ({ page, server }) => {
+  await open(page, server);
+  let loads = 0;
+  page.on('load', () => loads++);
+  // Somebody on the way lets the page through, and nothing of what it asks for.
+  await page.route('**/api/**', (route) =>
+    route.fulfill({ status: 302, headers: { location: 'https://sign-in.example.org/' } }),
+  );
+  await page.routeWebSocket(/\/api\/v1\/ws$/, (socket) => void socket.close());
+  await press(page, 'GET');
+  await expect.poll(() => loads).toBe(1);
+  await page.waitForTimeout(3000);
+  expect(loads).toBe(1);
 });

@@ -133,7 +133,7 @@ use wstack_state::page::{Page, Remote};
 let remote = Remote::<Lamp>::start(Page {
     client: concat!("page ", env!("CARGO_PKG_VERSION")).into(),
     version: env!("CARGO_PKG_VERSION"),
-    status: "/api/status", // where the server says its version, as `rig-service` of vstack does
+    status: "/api/status", // where the server says its version
     words,
 });
 let percent = remote.show(|light| light.percent);

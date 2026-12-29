@@ -45,6 +45,10 @@ use crate::{Api, ClientMessage, ErrorInfo, Outcome};
 
 /// How long somebody reads what went wrong, ms.
 const NOTICE_MS: u32 = 6000;
+/// How long the page takes answers that have come already from a connection that it gives up, ms.
+const LAST_WORDS_MS: u32 = 200;
+/// The page has loaded itself anew for a sign-in, and nothing was answered since.
+const SIGNING_IN: &str = "wstack-signing-in";
 
 /// What the connection has to know of the page.
 pub struct Page<A: Api> {
@@ -149,12 +153,13 @@ impl<A: Api> Remote<A> {
     /// Asks for something, and says what came of it; what it changed is in the state by then. A
     /// refusal and a warning are in [`Remote::notice`] too.
     ///
-    /// Without a connection the command is dropped: it must not be done later, when nobody expects
-    /// it. The answer is [`Code::UNAVAILABLE`](crate::Code::UNAVAILABLE) then, and also when the
+    /// Without a connection, also before the first state has come, the command is dropped: it must not
+    /// be done later, when nobody expects it. The answer is [`Code::UNAVAILABLE`](crate::Code::UNAVAILABLE) then, and also when the
     /// connection ends before the answer. Then it may have been done; the state will say.
     pub fn ask(self, command: A::Command) -> impl Future<Output = Answer<A>> + 'static {
         let (done, answer) = oneshot::channel();
-        if self.is_away.get_untracked() || self.is_silent() {
+        let has_state = self.state.with_untracked(Option::is_some);
+        if !has_state || self.is_away.get_untracked() || self.is_silent() {
             self.refused();
         } else {
             // The other end lives as long as the page.
@@ -242,6 +247,46 @@ impl<A: Api> Remote<A> {
             return false;
         }
         self.heard.set_value(now());
+        let was_there = self.follow(&mut socket, talk, wanted).await;
+        self.is_away.set(true);
+        self.hear_last_words(&mut socket, talk).await;
+        was_there
+    }
+
+    /// A page that stood still for a while gives the connection up, and the answer to a command may
+    /// have come long ago. It would be wrong to say that there is none.
+    async fn hear_last_words(self, socket: &mut WebSocket, talk: &mut Talk<A>) {
+        let answers = async {
+            while talk.unanswered() > 0 {
+                match socket.next().await {
+                    Some(Ok(Message::Text(text))) => {
+                        if let Step::Answered(answer, done) = talk.hear(&text) {
+                            self.pass(answer, done);
+                        }
+                    }
+                    Some(Ok(Message::Bytes(_))) => {}
+                    Some(Err(_)) | None => return,
+                }
+            }
+        };
+        within(LAST_WORDS_MS, answers).await;
+    }
+
+    fn pass(self, answer: Answer<A>, done: Option<oneshot::Sender<Answer<A>>>) {
+        self.answered(&answer);
+        if let Some(done) = done {
+            // Whoever asked may have gone.
+            let _ = done.send(answer);
+        }
+    }
+
+    /// Says whether the application was there.
+    async fn follow(
+        self,
+        socket: &mut WebSocket,
+        talk: &mut Talk<A>,
+        wanted: &mut mpsc::UnboundedReceiver<Wanted<A>>,
+    ) -> bool {
         let mut was_there = false;
         let mut silence = TimeoutFuture::new(SILENCE_MS);
         loop {
@@ -251,7 +296,7 @@ impl<A: Api> Remote<A> {
                 Either::Left((Either::Left((Some(Ok(_)), _)), _)) => continue,
                 Either::Left((Either::Right((Some(command), _)), _)) => {
                     let message = talk.command(command);
-                    if !say::<A>(&mut socket, &message).await {
+                    if !say::<A>(socket, &message).await {
                         return was_there;
                     }
                     continue;
@@ -278,17 +323,11 @@ impl<A: Api> Remote<A> {
                     self.is_off.set(false);
                 }
                 Step::AskForState => {
-                    if !say::<A>(&mut socket, &ClientMessage::State).await {
+                    if !say::<A>(socket, &ClientMessage::State).await {
                         return was_there;
                     }
                 }
-                Step::Answered(answer, done) => {
-                    self.answered(&answer);
-                    if let Some(done) = done {
-                        // Whoever asked may have gone.
-                        let _ = done.send(answer);
-                    }
-                }
+                Step::Answered(answer, done) => self.pass(answer, done),
                 Step::Nothing => {}
                 Step::End => return was_there,
             }
@@ -335,7 +374,8 @@ fn load_new(name: &str, own: &str, server: &Server) {
 ///
 /// Somebody between the page and the server, such as Cloudflare Access, may want the person to sign
 /// in again. Then the page is loaded anew, and the new one is where that is done: an installed page
-/// has no button for it. [`put`] does the same.
+/// has no button for it. It is not loaded a second time until something was answered. [`put`] does
+/// the same.
 pub async fn get<T: DeserializeOwned>(path: &str) -> Option<T> {
     let answer = exchange(Request::get(path), None, SILENCE_MS).await;
     answer.map(|(_, answer)| answer)
@@ -349,7 +389,8 @@ pub async fn put<T: DeserializeOwned>(
     limit: Duration,
 ) -> Option<T> {
     let body = serde_json::to_string(body).ok()?;
-    let limit = u32::try_from(limit.as_millis()).unwrap_or(u32::MAX);
+    // The most that a browser waits, 24 days.
+    let limit = limit.as_millis().min(i32::MAX as u128) as u32;
     let answer = exchange(Request::put(path), Some(body), limit).await;
     answer.map(|(_, answer)| answer)
 }
@@ -375,17 +416,32 @@ async fn exchange<T: DeserializeOwned>(
     let exchanged = within(limit_ms, async {
         let answer = request.send().await.ok()?;
         if answer.type_() == ResponseType::Opaqueredirect {
-            let _ = window().location().reload();
+            sign_in();
             return None;
         }
         let headers = answer.headers();
-        Some((headers, answer.json().await.ok()?))
+        let answer = answer.json().await.ok()?;
+        if let Ok(Some(memory)) = window().session_storage() {
+            let _ = memory.remove_item(SIGNING_IN);
+        }
+        Some((headers, answer))
     });
     let answer = exchanged.await;
     if answer.is_none() {
         stop.abort();
     }
     answer.flatten()
+}
+
+/// Loads the page anew, but not again and again where that does not help.
+fn sign_in() {
+    let Ok(Some(memory)) = window().session_storage() else {
+        return;
+    };
+    let is_new = matches!(memory.get_item(SIGNING_IN), Ok(None));
+    if is_new && memory.set_item(SIGNING_IN, "1").is_ok() {
+        let _ = window().location().reload();
+    }
 }
 
 /// What comes of it, when that is within `limit_ms`.
