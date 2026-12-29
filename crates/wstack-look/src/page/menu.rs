@@ -152,8 +152,14 @@ fn show_whole(list: &HtmlElement, button: &HtmlElement) {
     set(list, "left", &format!("{}px", left.min(0.0)));
 
     // As the style says, 6 pixels are between the two.
-    let below = height - button.bottom() - 6.0 - edge;
-    let above = button.top() - 6.0 - edge;
+    let mut below = height - button.bottom() - 6.0 - edge;
+    let mut above = button.top() - 6.0 - edge;
+    // A dialog scrolls, and cuts off what goes over its edge.
+    if let Some(inside) = list.closest(".ws-inside").ok().flatten() {
+        let inside = inside.get_bounding_client_rect();
+        below = below.min(inside.bottom() - button.bottom() - 12.0);
+        above = above.min(button.top() - inside.top() - 12.0);
+    }
     let is_up = place.height() > below && above > below;
     if is_up {
         set(list, "top", "auto");
