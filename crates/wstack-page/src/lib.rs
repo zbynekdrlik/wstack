@@ -60,8 +60,9 @@ pub fn answer(files: Files, request: &Request) -> Option<Response> {
 #[must_use]
 pub fn file(files: Files, name: &str, request: &Request) -> Option<Response> {
     let is_asked = [Method::GET, Method::HEAD].contains(request.method());
-    // Files that somebody reads from a folder have to stay in it.
-    if !is_asked || name.split('/').any(|part| part == "..") {
+    // Whoever reads the files from a folder has to stay in it, on Windows too.
+    let leads_out = |part: &str| part.is_empty() || part == ".." || part.contains(['\\', ':']);
+    if !is_asked || name.split('/').any(leads_out) {
         return None;
     }
     let content = files(name)?;

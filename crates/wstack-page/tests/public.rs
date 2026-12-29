@@ -17,7 +17,7 @@ const FOR_EVER: &str = "public, max-age=31536000, immutable";
 const DAY: &str = "public, max-age=86400";
 const ASKED: &str = "no-cache";
 
-const NAMES: [&str; 22] = [
+const NAMES: [&str; 25] = [
     "index.html",
     "ui-9111b446f7f10398.js",
     "ui-37821a3af9b6da2f_bg.wasm",
@@ -40,6 +40,9 @@ const NAMES: [&str; 22] = [
     "too-long-9111b446f7f103980.js",
     "snippets/part-9111b446f7f10398/player.js",
     "a/../secret",
+    "/etc/hostname",
+    "a\\..\\secret",
+    "c:/secret",
 ];
 
 /// Each file has its name in it.
@@ -176,6 +179,9 @@ async fn what_is_no_file_of_the_page_is_the_applications() {
         "/icons/",
         "/a/../secret",
         "//index.html",
+        "//etc/hostname",
+        "/a\\..\\secret",
+        "/c:/secret",
     ] {
         let answer = get(path).await;
         assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{path}");

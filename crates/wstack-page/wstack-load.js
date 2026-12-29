@@ -1,5 +1,5 @@
 // Loads the program of a page that Trunk built. Trunk's own loader leaves the page empty when the program
-// does not come; this one shows what the page has for that. Whatever goes wrong later is the program's.
+// does not come or cannot start; this one shows what the page has for that.
 
 const { js, wasm } = document.querySelector("script[data-wasm]").dataset;
 const waiting = document.getElementById("loading");
@@ -13,15 +13,16 @@ async function compile(address) {
   return WebAssembly.compile(await answer.arrayBuffer());
 }
 
-Promise.all([import(js), compile(wasm)]).then(
-  ([program, code]) => {
-    if (waiting) waiting.remove();
-    if (failed) failed.remove();
-    return program.default({ module_or_path: code });
-  },
-  (error) => {
-    console.error("the page did not load:", error);
-    if (waiting) waiting.hidden = true;
-    if (failed) failed.hidden = false;
-  },
-);
+Promise.all([import(js), compile(wasm)])
+  .then(([program, code]) => program.default({ module_or_path: code }))
+  .then(
+    () => {
+      if (waiting) waiting.remove();
+      if (failed) failed.remove();
+    },
+    (error) => {
+      console.error("the page did not load:", error);
+      if (waiting) waiting.hidden = true;
+      if (failed) failed.hidden = false;
+    },
+  );
