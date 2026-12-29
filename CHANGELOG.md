@@ -2,6 +2,12 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.22.1
+
+- `wstack-state`: the server says that it closes a connection, and reads without doing it what still
+  comes. Before, the connection broke when the client had sent more meanwhile, and on Windows the
+  client could lose the last message, such as the refusal of its command (#60). Nothing to do.
+
 ## 0.22.0
 
 - `wstack-state`: the feature `page`, a page's end of the connection for Leptos 0.8, out of vswitcher. `Remote` has the state and whether it may be old, sends commands and tells what came of them, comes back by itself, and loads the page anew after an update of the server.
