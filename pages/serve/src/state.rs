@@ -19,7 +19,8 @@ use lamp::{Command, Lamp, Light, Warning, Why};
 pub fn router(beside: Router) -> Router {
     let (link, requests) = Link::new();
     tokio::spawn(own(requests));
-    let door = Door::new(link);
+    // The name under which the test of a page that is not secure opens it.
+    let door = Door::new(link).domains(&["pages.test"]);
     let set = async |Shared(door): Shared<Door<Lamp>>, who: Who, Body(command): Body<Command>| {
         door.run(&who, command).await
     };
