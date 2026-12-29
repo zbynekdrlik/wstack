@@ -2,7 +2,10 @@
 //! with `&digits=4` a PIN is tried with its last digit. `&own` is an application with a look of its
 //! own.
 
+use futures_util::future::{Either, select};
+use gloo_timers::future::TimeoutFuture;
 use leptos::prelude::*;
+use std::pin::pin;
 use wasm_bindgen_futures::spawn_local;
 use web_sys::UrlSearchParams;
 use wstack_login::{Tried, page};
@@ -45,10 +48,20 @@ fn Door(there: There) -> impl IntoView {
     }
 }
 
+/// Asks again when no answer has come for a while, as an application on a weak network does.
+async fn who_is_in() -> Option<String> {
+    loop {
+        let asked = pin!(page::who());
+        if let Either::Left((Ok(who), _)) = select(asked, TimeoutFuture::new(2000)).await {
+            return who;
+        }
+    }
+}
+
 #[component]
 fn Page() -> impl IntoView {
     let there: There = RwSignal::new(None);
-    spawn_local(async move { there.set(page::who().await.ok()) });
+    spawn_local(async move { there.set(Some(who_is_in().await)) });
     let leave = move |_| {
         spawn_local(async move {
             if page::leave().await {

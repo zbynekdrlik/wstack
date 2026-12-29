@@ -1,3 +1,5 @@
+import { type Server, createServer, request } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { type Page, expect, test } from '@playwright/test';
 
 let said: string[];
@@ -154,6 +156,40 @@ test('a server that is gone is told', async ({ page }) => {
   await expect(page.getByRole('status')).toHaveText('The server does not answer.');
   expect(said).toHaveLength(1);
   said = [];
+});
+
+test('a login that hangs ends after a while, and the keys are there again', async ({ page }) => {
+  await open(page, 'anna');
+  await page.route('**/api/login', () => {});
+  await press(page, '1234');
+  await expect(key(page, '1')).toBeDisabled();
+  await expect(page.getByRole('status')).toHaveText('The server does not answer.', { timeout: 14_000 });
+  await page.unroute('**/api/login');
+  await press(page, '1234');
+  await expect(inside(page)).toHaveText('anna');
+});
+
+test('a question that hangs does not keep the next one back', async ({ page, baseURL }) => {
+  let asked = 0;
+  // The connection of the first one died without a word.
+  const between: Server = createServer((from, to) => {
+    if (from.url === '/api/session' && ++asked === 1) return;
+    const { method, headers } = from;
+    const on = request(new URL(from.url!, baseURL), { method, headers }, (answer) => {
+      to.writeHead(answer.statusCode!, answer.headers);
+      answer.pipe(to);
+    });
+    from.pipe(on);
+  });
+  await new Promise<void>((listens) => between.listen(0, '127.0.0.1', listens));
+  try {
+    await page.goto(`http://127.0.0.1:${(between.address() as AddressInfo).port}/login/?who=anna&digits=4`);
+    await expect(key(page, '1')).toBeVisible({ timeout: 8000 });
+    expect(asked).toBe(2);
+  } finally {
+    between.closeAllConnections();
+    between.close();
+  }
 });
 
 test('an application finds the keys by an attribute of its own', async ({ page }) => {

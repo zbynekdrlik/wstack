@@ -69,6 +69,11 @@ fn Page() -> impl IntoView {
                 <Stepper label="Late" setting=LATE value=late set=move |new| late.set(new) by=0.1 />
                 <Stepper label="Point" setting=POINT value=point set=move |new| point.set(new) by=0.5 />
                 {move || is_there.get().then(|| view! { <Level scale=DB value=level lying=true top=true /> })}
+                // Its value goes with it.
+                {move || is_there.get().then(|| {
+                    let own = RwSignal::new(5.0);
+                    view! { <Turn label="Own" setting=DELAY value=own set=move |new| own.set(new) /> }
+                })}
                 <p>
                     <button class="ws-key" on:click=move |_| level.set(-6.0)>"LOUD"</button>
                     " "
