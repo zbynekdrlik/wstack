@@ -12,6 +12,9 @@ export default defineConfig({
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
     { name: 'phone', use: { ...devices['Pixel 7'] } },
+    // The kind of browser that every iPhone and iPad has. The one here is made for Linux and has no decoder
+    // for the live picture.
+    { name: 'webkit', use: { ...devices['iPhone 15'] }, testMatch: /(listen|page|plain|state)\.spec\.ts/ },
   ],
   webServer: {
     command: `cargo run --locked -p serve-pages -- ${PORT}`,

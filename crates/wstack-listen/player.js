@@ -14,12 +14,18 @@ const QUIET_MS = 10000;
 const WAITING = 5;
 // How often a sound that the browser stopped is tried again by itself.
 const RESUME_MS = 1000;
+// So many failures of the decoder and nothing was ever heard: this browser has none, whatever it says.
+const GIVE_UP = 25;
+// What the packets are: OpusHead of two channels at 48 kHz (RFC 7845). A browser may do without it, and
+// WebKit on Linux does not.
+const HEAD = Uint8Array.of(...new TextEncoder().encode("OpusHead"), 1, 2, 0, 0, 0x80, 0xbb, 0, 0, 0, 0, 0);
 
 // What the page is told of the player (play.rs).
 const STARTS = 0;
 const SOUNDS = 1;
 const STOPPED = 2;
 const FAULT = 3;
+const NEVER = 4;
 
 // Everything of one listening; null while there is none.
 let now = null;
@@ -35,6 +41,7 @@ export function canPlay() {
 
 export function player() {
   if (!now) return STARTS;
+  if (now.never) return NEVER;
   if (now.error) return FAULT;
   if (!now.limited) return STARTS;
   return now.context.state === "running" ? SOUNDS : STOPPED;
@@ -49,6 +56,11 @@ export function start(limiter) {
     context,
     volume,
     decoder: null,
+    // Whether the decoder is told what comes.
+    head: false,
+    // Of the decoder, since something was heard.
+    failures: 0,
+    never: false,
     limited: false,
     // When the next sound begins, in the context's time.
     next: 0,
@@ -133,6 +145,18 @@ function fail(it, error) {
   console.error("[listen]", error);
 }
 
+function undecoded(it, error) {
+  it.failures++;
+  // The first may only have wanted the other form, and a row of them is one fault.
+  const first = it.played > 0 ? 1 : 2;
+  if (it.failures === first) fail(it, error);
+  else if (it.failures > first) it.error = String(error);
+  // One that has played had it, and may have it again.
+  if (it.played > 0) return;
+  it.head = !it.head;
+  it.never = it.failures >= GIVE_UP;
+}
+
 function decode(it, data) {
   if (!it.decoder || it.decoder.state === "closed") {
     it.decoder = new AudioDecoder({
@@ -140,19 +164,21 @@ function decode(it, data) {
         if (now === it) play(it, sound);
         sound.close();
       },
-      error: (error) => fail(it, error),
+      error: (error) => undecoded(it, error),
     });
-    it.decoder.configure({ codec: "opus", sampleRate: RATE, numberOfChannels: 2 });
+    const opus = { codec: "opus", sampleRate: RATE, numberOfChannels: 2 };
+    it.decoder.configure(it.head ? { ...opus, description: HEAD } : opus);
   }
   const timestamp = it.packets * 20000;
   it.decoder.decode(new EncodedAudioChunk({ type: "key", timestamp, data }));
 }
 
 function tryToDecode(it, data) {
+  if (it.never) return;
   try {
     decode(it, data);
   } catch (error) {
-    fail(it, error);
+    undecoded(it, error);
   }
 }
 
@@ -186,6 +212,7 @@ function play(it, sound) {
   if (it.limited) it.error = null;
   it.next += buffer.duration;
   it.played++;
+  it.failures = 0;
 }
 
 export function stats() {

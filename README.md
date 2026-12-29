@@ -1,19 +1,20 @@
 # wstack
 
-Shared Rust parts around a web page: HTTPS, login, the door to an application's state, listening in the browser, a live picture in a page, the tray icon, look and controls.
+Shared Rust parts around a web page: HTTPS, the page in the program, login, the door to an application's state, listening in the browser, a live picture in a page, the tray icon, look and controls.
 
 An application takes a part by a tag, and of the part only the half that it needs:
 
 ```toml
 # the server
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.22.1", features = ["serve"] }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.23.0", features = ["serve"] }
 # the page, compiled to WebAssembly
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.22.1" }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.23.0" }
 ```
 
 | Part | Without a feature | Features |
 |---|---|---|
 | `wstack-https` | `Https`, how it stands with the public name | `serve`: listens, gets the certificate from Let's Encrypt by a record at Cloudflare, renews it |
+| `wstack-page` | gives a browser the page that Trunk built and the program carries: what kind each file is, how long it is kept, and a loader that says when the program did not come | |
 | `wstack-listen` | the rules of when a page plays, connects and gives up | `encode` (server): an Opus packet of 20 ms of sound; `send` (server): no page falls behind or stays for ever; `play` (page): the player with its volume and limiter |
 | `wstack-login` | what the two halves say to each other | `serve`: the PINs, the logins, and a guard that makes guessing slow; `page`: logs in and out, and asks who is in |
 | `wstack-state` | the messages of the door to an application's state, and how a client follows it | `link`: the way from the server to whoever owns the state, in the same program or at a socket of Linux; `serve` (server): the door over HTTP and WebSocket, with its description; `page`: a page's end of it, which comes back by itself, for Leptos 0.8 |
@@ -34,6 +35,37 @@ let store = wstack_https::Store::new(&data.join("tls"));
 // It never ends; whoever drops it ends it.
 wstack_https::serve(site, store, router, |https| status.set(https)).await;
 ```
+
+The page is a part of the program, so that both are always of one version:
+
+```rust
+#[derive(rust_embed::Embed)]
+#[folder = "../ui/dist"]
+struct Built;
+
+fn files(name: &str) -> Option<Cow<'static, [u8]>> {
+    Built::get(name).map(|file| file.data)
+}
+
+// `None` is what the page does not have. For the addresses that only the page itself knows there is
+// `wstack_page::file(files, "index.html", &request)`.
+let router = router.fallback(async |request: Request| {
+    wstack_page::answer(files, &request).unwrap_or_else(|| not_found())
+});
+```
+
+The page's `index.html` has an element `loading` and one `failed`, the second with `hidden` and in the words of the application, and its `Trunk.toml` the loader, which `answer` gives too:
+
+```toml
+[build]
+pattern_script = '''
+<script type="module" src="{base}wstack-load.js" data-js="{base}{js}" data-wasm="{base}{wasm}"
+  onerror="document.getElementById('loading').hidden = true; document.getElementById('failed').hidden = false"></script>
+'''
+pattern_preload = '<link rel="modulepreload" href="{base}{js}">'
+```
+
+[pages/listen](pages/listen/index.html) is such a page. `trunk serve` has no such file; a page is looked at through its server.
 
 A page that listens must load itself anew when the application was updated: the address of the player's limiter changes with each version. How a page listens is shown by [pages/listen](pages/listen/src/main.rs), and the server's side by [pages/serve](pages/serve/src/main.rs). A browser plays only on `https://` or on its own computer, and only after a key was pressed.
 

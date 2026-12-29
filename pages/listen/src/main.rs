@@ -76,16 +76,18 @@ impl Hearing {
             if let Message::Bytes(packet) = &message {
                 play::feed(packet);
             }
+            let mut acts = Vec::new();
             // Fifty come in a second, and the page is drawn again only when something is new.
             self.rules.maybe_update(|rules| {
                 let before = rules.clone();
                 rules.opened();
                 match message {
-                    Message::Bytes(_) => rules.packet(play::player()),
+                    Message::Bytes(_) => acts = rules.packet(play::player()),
                     Message::Text(why) => rules.told(why),
                 }
                 *rules != before
             });
+            self.act(acts);
         }
     }
 }

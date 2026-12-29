@@ -1,0 +1,19 @@
+[package]
+name = "wstack-page"
+description = "Serves the page that Trunk built and the program carries, so that no browser keeps an old one"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+axum = { version = "0.8.9", default-features = false }
+
+[dev-dependencies]
+http-body-util = "0.1"
+tokio = { version = "1", features = ["macros", "rt"] }
+tower = { version = "0.5", features = ["util"] }
+
+[lints]
+workspace = true

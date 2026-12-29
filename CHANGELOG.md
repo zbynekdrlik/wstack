@@ -2,6 +2,13 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.23.0
+
+- `wstack-page` is new: it gives a browser the page that Trunk built and the program carries, out of vswitcher and streamer. A file with Trunk's sum in its name is kept for ever, also when the sum has fewer than 16 digits; the others have an `ETag`, so they come again only when they changed. Its loader says when the program of the page did not come or cannot start.
+- `wstack-listen`, **breaking**: `Listen::packet` gives what is to be done, as the others do: `let acts = rules.packet(play::player());`, and then do them. `Player::Never` and `Phase::NotPlayable` are new: the browser said that it plays Opus and cannot, and the key goes dark. Before, it was tried with each packet and nobody was told (#63).
+- `wstack-listen`: a browser that has to be told what Opus it gets is told so when it fails without; WebKit on Linux plays now. A decoder that fails again and again is written down once.
+- `wstack-view`: a browser that promises the stream and fails on every picture has `Why::NotThisCodec` after six times, where it stayed at `Why::Starting`. It is tried again every five seconds, and the picture comes when it works. The hardware decoder and the software one take turns: before, two failures of the hardware one left the page with the software one for ever, which for H.265 a browser often does not have. Nothing to do.
+
 ## 0.22.1
 
 - `wstack-state`: the server says that it closes a connection, and reads without doing it what still

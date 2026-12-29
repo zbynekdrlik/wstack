@@ -6,11 +6,14 @@ mod film;
 mod picture;
 mod state;
 
+use std::borrow::Cow;
+
 use axum::Router;
 use axum::body::Bytes;
+use axum::extract::Request;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::http::{HeaderValue, header};
-use axum::response::Html;
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::get;
 use std::error::Error;
 use std::f32::consts::TAU;
@@ -68,12 +71,17 @@ async fn main() -> Result<(), Box<dyn Error>> {
         )
         .merge(door.routes())
         .merge(picture::routes())
+        // As somebody on the way does it who wants a sign-in first.
+        .route(
+            "/elsewhere",
+            get(async || Redirect::temporary("https://sign-in.example.org/")),
+        )
         .nest_service("/login", page("login"))
         .nest_service("/look", page("look"))
         .nest_service("/parts", page("parts"))
-        .nest_service("/state", page("state"))
+        .nest_service("/state", Router::new().fallback(state_page))
         .nest_service("/view", page("view"))
-        .fallback_service(page("listen"))
+        .fallback(listen_page)
         .layer(policy)
         // Its rules stand in the page, which the policy of the others forbids.
         .route("/plain", get(Html(plain(""))))
@@ -82,6 +90,22 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let web = state::router(web).into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, web).await?;
     Ok(())
+}
+
+/// A real application has them in itself, by `rust-embed`.
+fn built(page: &str, name: &str) -> Option<Cow<'static, [u8]>> {
+    let file = format!("{}/../{page}/dist/{name}", env!("CARGO_MANIFEST_DIR"));
+    std::fs::read(file).ok().map(Cow::Owned)
+}
+
+async fn state_page(request: Request) -> Response {
+    let answer = wstack_page::answer(|name| built("state", name), &request);
+    answer.unwrap_or_else(|| StatusCode::NOT_FOUND.into_response())
+}
+
+async fn listen_page(request: Request) -> Response {
+    let answer = wstack_page::answer(|name| built("listen", name), &request);
+    answer.unwrap_or_else(|| StatusCode::NOT_FOUND.into_response())
 }
 
 /// A page without a program, with a rule of its own.

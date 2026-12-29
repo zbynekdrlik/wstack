@@ -22,16 +22,19 @@ use crate::codec;
 use crate::message::{Ask, Message, PICTURE_HEAD, PictureHead, State, WireError};
 pub use crate::rules::Area;
 use crate::rules::{
-    CONNECT_MS, Clock, Decoder, Drawn, Facts, Flow, Link, Numbers, Recent, Step, Why, is_silent,
-    is_unseen, pause_ms, refused, why,
+    CONNECT_MS, Clock, Decoder, Drawn, Facts, Flow, Link, Numbers, Recent, Step, Why,
+    failures_of_one_that_works, is_hardwares_turn, is_silent, is_unseen, pause_ms, refused, why,
 };
 
 /// How the picture goes is looked at this often, ms.
 const TICK_MS: u32 = 250;
 /// The clock is asked at each tick at first, and then at each of so many.
 const CLOCK_EVERY: u32 = 8;
-/// So many failures of the hardware decoder and the software one gets the picture.
-const HARDWARE_TRIES: u32 = 2;
+/// So many failures without one picture and the page says that the browser has no decoder for it.
+const TRIES: u32 = 6;
+/// It is tried again so long after that, and after each failure then, ms: the program of the browser
+/// that decodes may only have started anew.
+const REST_MS: f64 = 5000.0;
 /// A server that says nothing for so long when it is asked how it stands is not there, ms.
 const LOOK_MS: u32 = 5000;
 
@@ -247,7 +250,14 @@ struct Work {
     chosen: Option<(Stream, Decoder)>,
     /// The browser is being asked about it.
     choosing: bool,
+    /// Of any decoder since one worked, where there is a hardware one; says whose turn it is.
     hardware_failures: u32,
+    /// Of any decoder for this kind of stream, until it gives a first picture.
+    failures: u32,
+    /// No decoder is made before that.
+    rests_until: Option<f64>,
+    /// Pictures of this kind were drawn. One that worked is tried for ever.
+    has_drawn: bool,
     /// Counts up through all decoders; the browser gives it back with the picture.
     timestamp: u32,
 }
@@ -397,6 +407,8 @@ fn connect(shared: &Shared) {
             work.flow.new_connection();
             work.recent = Recent::default();
             work.clock = Clock::default();
+            work.failures = 0;
+            work.rests_until = None;
             work.ask(Ask::Seen(0));
             work.trying = false;
             work.heard = now();
@@ -550,12 +562,16 @@ impl Work {
             chosen: None,
             choosing: false,
             hardware_failures: 0,
+            failures: 0,
+            rests_until: None,
+            has_drawn: false,
             timestamp: 0,
         }
     }
 
     fn shown(&self, can: Can) -> Shown {
         let decoder = match (&self.decoder, &self.chosen) {
+            _ if self.failures >= TRIES => Some(Decoder::None),
             (Some(running), _) if running.hardware => Some(Decoder::Hardware),
             (Some(_), _) => Some(Decoder::Software),
             (None, chosen) => chosen.as_ref().map(|(_, decoder)| *decoder),
@@ -649,9 +665,13 @@ impl Work {
         // the key picture that asks for this one has come, so what follows can be decoded
         let left = self.take_decoder();
         self.flow.new_decoder(left);
+        let is_new = self.chosen.as_ref().is_none_or(|(of, _)| *of != stream);
+        if self.rests_until.is_some() && !is_new {
+            return false;
+        }
         let hardware = match &self.chosen {
             Some((of, Decoder::Hardware)) if *of == stream => {
-                self.hardware_failures < HARDWARE_TRIES
+                is_hardwares_turn(self.hardware_failures)
             }
             Some((of, Decoder::Software)) if *of == stream => false,
             Some((of, _)) if *of == stream => return false,
@@ -714,6 +734,9 @@ impl Work {
             let mut work = shared.work.borrow_mut();
             work.choosing = false;
             work.hardware_failures = 0;
+            work.failures = 0;
+            work.rests_until = None;
+            work.has_drawn = false;
             work.chosen = Some((stream, found));
             work.ask(Ask::Key);
             drop(work);
@@ -728,6 +751,8 @@ impl Work {
         if let Err(e) = drawn {
             return log(&format!("not drawn: {e:?}"));
         }
+        self.failures = 0;
+        self.has_drawn = true;
         let Some(running) = &mut self.decoder else {
             return;
         };
@@ -743,8 +768,8 @@ impl Work {
         if self.flow.gave_back(left) {
             self.ask(Ask::Key);
         }
-        if is_hardware && self.flow.works() {
-            self.hardware_failures = 0;
+        if self.flow.works() {
+            self.hardware_failures = failures_of_one_that_works(is_hardware);
         }
     }
 
@@ -779,10 +804,21 @@ impl Work {
             self.hardware_failures += 1;
         }
         self.stop_decoder();
-        self.ask(Ask::Key);
+        if !self.has_drawn {
+            self.failures += 1;
+        }
+        if self.failures >= TRIES {
+            self.rests_until = Some(now() + REST_MS);
+        } else {
+            self.ask(Ask::Key);
+        }
     }
 
     fn tick(&mut self) {
+        if self.rests_until.is_some_and(|until| now() >= until) {
+            self.rests_until = None;
+            self.ask(Ask::Key);
+        }
         if self.link == Link::Open
             && (self.ticks < CLOCK_EVERY || self.ticks.is_multiple_of(CLOCK_EVERY))
         {
