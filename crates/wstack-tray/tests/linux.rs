@@ -466,6 +466,17 @@ fn an_application_of_the_rig_has_its_words_its_point_and_its_menu() {
     let expected = ["tray-icon tray app wstack-tray-application", "example"];
     assert_eq!(names(&icon), expected);
     let labels = || -> Vec<_> { all_lines(&menu).into_iter().map(|line| line.1).collect() };
+    // One that nobody can switch off says nothing about it.
+    *desk.says.lock().unwrap() = Some(
+        WELL.replace(r#","state":"on""#, "")
+            .replace("1.2.3", "1.2.4"),
+    );
+    until("it has no state", || {
+        labels()
+            .first()
+            .is_some_and(|first| first == "example 1.2.4 beží")
+    });
+    *desk.says.lock().unwrap() = Some(WELL.into());
     // The picture that goes with the line.
     let picture = |line: &str| -> String {
         until(line, || labels().first().is_some_and(|first| first == line));
