@@ -71,8 +71,9 @@ where
             kinds.retain(|kind| kind["properties"]["type"]["const"] != "command");
         }
         if TypeId::of::<A::Told>() != TypeId::of::<Never>() {
-            match told["oneOf"].take() {
-                Value::Array(more) => kinds.extend(more),
+            let more = told.as_object_mut().and_then(|told| told.remove("oneOf"));
+            match more {
+                Some(Value::Array(more)) => kinds.extend(more),
                 _ => kinds.push(told),
             }
         }

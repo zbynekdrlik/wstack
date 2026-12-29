@@ -170,7 +170,9 @@ async fn a_page_may_ask_the_machine_that_it_comes_from() {
 async fn an_application_may_have_a_name_right_below_the_door() {
     let named = async |Place(name): Place<String>| name;
     let own = ApiRouter::new().route("/{name}", get(named));
-    let router = Door::new(lamp()).router(Info::default(), own, Router::new());
+    // The page takes whatever there is.
+    let page = Router::new().route("/{*file}", get(async || "the page"));
+    let router = Door::new(lamp()).router(Info::default(), own, page);
     let status = async |path: &str| {
         let asked = Asked::get(path).body(Body::empty()).unwrap();
         router
@@ -185,6 +187,8 @@ async fn an_application_may_have_a_name_right_below_the_door() {
         ("/api/v1/moon", 200),
         ("/api/v1/state", 200),
         ("/api/v1/a/b", 404),
+        ("/api/v1", 404),
+        ("/x/y", 200),
     ] {
         assert_eq!(status(path).await, wanted, "{path}");
     }
@@ -246,11 +250,13 @@ async fn a_question_says_what_it_is() {
 async fn the_owner_hears_who_sent_a_command() {
     let (link, mut requests) = Link::<Lamp>::new();
     let address = listen(link).await;
-    // The last command is one of those that are not in the log.
+    // The third command is one of those that are not in the log.
     for (header, percent, name) in [
         ("x-client: desk\r\n", 1, Some("desk")),
         ("", 1, None),
         ("x-client: desk\r\n", 33, Some("desk")),
+        ("x-client: réžia\r\n", 1, Some("réžia")),
+        ("x-client: \r\n", 1, None),
     ] {
         let set = json!({"name": "percent", "args": {"percent": percent}});
         let asked = fetch(address, "POST", "/api/v1/set", header, Some(set));

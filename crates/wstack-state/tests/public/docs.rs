@@ -147,6 +147,15 @@ async fn two_types_with_the_same_name_stay_two() {
     assert_eq!(is(&kinds[3]["properties"]["kind"]), "string", "{client}");
 }
 
+/// What is told may also be of one kind, or of any.
+#[tokio::test]
+async fn whatever_is_told_is_described_as_it_is() {
+    let one = messages_of::<Never, Hours>().await["client"]["oneOf"][2].clone();
+    assert_eq!((&one["type"], one.get("oneOf")), (&json!("object"), None));
+    let any = messages_of::<Never, Value>().await["client"]["oneOf"][2].clone();
+    assert_eq!(any, json!(true));
+}
+
 #[tokio::test]
 async fn an_application_without_commands_describes_none() {
     let all = messages_of::<Never, Never>().await;

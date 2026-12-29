@@ -136,8 +136,8 @@ impl<A: Api> Door<A> {
         let api = api
             .route("/api/v1/", axum::routing::any(nothing_there))
             .method_not_allowed_fallback(not_so);
-        beside
-            .merge(api)
+        // Only what is not the door's goes there, whatever it answers.
+        api.fallback_service(beside)
             .layer(from_fn_with_state(self.domains, origin::guard))
     }
 }
