@@ -9,7 +9,7 @@ repository.workspace = true
 
 # Without a feature there is only what the two halves say to each other.
 [features]
-page = ["dep:gloo-net"]
+page = ["dep:gloo-net", "dep:gloo-timers", "dep:web-sys"]
 serve = [
   "dep:argon2", "dep:axum", "dep:hmac", "dep:local-ip-address", "dep:serde_json", "dep:sha2",
   "dep:thiserror", "dep:tokio", "dep:tracing",
@@ -19,6 +19,7 @@ serve = [
 argon2 = { version = "0.5", features = ["std"], optional = true }
 axum = { version = "0.8.9", optional = true }
 gloo-net = { version = "0.6", default-features = false, features = ["http", "json"], optional = true }
+gloo-timers = { version = "0.3", optional = true }
 hmac = { version = "0.12", optional = true }
 local-ip-address = { version = "0.6", optional = true }
 serde = { version = "1", features = ["derive"] }
@@ -27,6 +28,7 @@ sha2 = { version = "0.10", optional = true }
 thiserror = { version = "2", optional = true }
 tokio = { version = "1", features = ["rt", "sync", "time"], optional = true }
 tracing = { version = "0.1", optional = true }
+web-sys = { version = "0.3", features = ["AbortController", "AbortSignal", "RequestCache"], optional = true }
 
 [dev-dependencies]
 tempfile = "3"

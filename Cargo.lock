@@ -4584,6 +4584,7 @@ dependencies = [
  "argon2",
  "axum",
  "gloo-net",
+ "gloo-timers",
  "hmac",
  "local-ip-address",
  "serde",
@@ -4595,6 +4596,7 @@ dependencies = [
  "tower",
  "tracing",
  "tracing-subscriber",
+ "web-sys",
 ]
 
 [[package]]

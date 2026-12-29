@@ -1,5 +1,6 @@
 use leptos::html::Input;
 use leptos::prelude::*;
+use web_sys::HtmlInputElement;
 
 use super::arrow;
 use crate::Setting;
@@ -67,6 +68,12 @@ pub(super) fn Typed(
         }
         _ => words(),
     };
+    // A field that is taken away with the focus in it tells that too, and its value is gone by then.
+    let show = move |field: &HtmlInputElement| {
+        if let Some(value) = value.try_get_untracked() {
+            field.set_value(&setting.words(value));
+        }
+    };
     view! {
         <input
             node_ref=field
@@ -79,15 +86,16 @@ pub(super) fn Typed(
             on:input=move |_| is_typing.set_value(true)
             on:blur:target=move |event| {
                 is_typing.set_value(false);
-                event.target().set_value(&untrack(words));
+                show(&event.target());
             }
             on:change:target=move |event| {
                 is_typing.set_value(false);
-                if let Some(value) = setting.read(&event.target().value()) {
+                let is_there = value.try_get_untracked().is_some();
+                if let Some(value) = setting.read(&event.target().value()).filter(|_| is_there) {
                     set(value);
                 }
                 // It may be the value from before, which changes nothing.
-                event.target().set_value(&untrack(words));
+                show(&event.target());
             }
         />
     }

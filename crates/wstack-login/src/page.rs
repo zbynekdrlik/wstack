@@ -1,8 +1,46 @@
 //! The browser's side. The login itself is a cookie that no program of the page can read.
+//!
+//! Each question ends after ten seconds without an answer, and at once when its future is dropped.
 
-use gloo_net::http::Request;
+use gloo_net::http::{Request, RequestBuilder};
+use gloo_timers::callback::Timeout;
+use web_sys::{AbortController, RequestCache};
 
 use crate::{LOGIN, LOGOUT, SESSION, Tried, Try};
+
+/// How long an answer is waited for.
+const PATIENCE_MS: u32 = 10_000;
+
+/// Ends a request that nobody waits for any more: the browser goes on with it otherwise, and keeps
+/// the next one for the same address back.
+struct Patience {
+    stop: Option<AbortController>,
+    _over: Option<Timeout>,
+}
+
+impl Patience {
+    fn with(request: RequestBuilder) -> (RequestBuilder, Self) {
+        // Safari before 16 has no `AbortSignal.timeout`.
+        let stop = AbortController::new().ok();
+        let signal = stop.as_ref().map(AbortController::signal);
+        let over = stop.clone().map(|stop| {
+            let over = move || stop.abort();
+            Timeout::new(PATIENCE_MS, over)
+        });
+        let request = request.abort_signal(signal.as_ref());
+        let patience = Self { stop, _over: over };
+        (request.cache(RequestCache::NoStore), patience)
+    }
+}
+
+impl Drop for Patience {
+    fn drop(&mut self) {
+        // One that has its answer does not hear it.
+        if let Some(stop) = &self.stop {
+            stop.abort();
+        }
+    }
+}
 
 /// Tries to log in: `who` where the application asks for a name.
 pub async fn enter(who: Option<&str>, pin: &str) -> Tried {
@@ -10,7 +48,8 @@ pub async fn enter(who: Option<&str>, pin: &str) -> Tried {
         who: who.map(Into::into),
         pin: pin.into(),
     };
-    let Ok(request) = Request::post(LOGIN).json(&tried) else {
+    let (request, _patience) = Patience::with(Request::post(LOGIN));
+    let Ok(request) = request.json(&tried) else {
         return Tried::NoServer;
     };
     let Ok(answer) = request.send().await else {
@@ -27,7 +66,8 @@ pub async fn enter(who: Option<&str>, pin: &str) -> Tried {
 
 /// Logs out: whether the server did it.
 pub async fn leave() -> bool {
-    let answer = Request::post(LOGOUT).send().await;
+    let (request, _patience) = Patience::with(Request::post(LOGOUT));
+    let answer = request.send().await;
     answer.is_ok_and(|answer| answer.ok())
 }
 
@@ -37,5 +77,6 @@ pub async fn leave() -> bool {
 ///
 /// Fails when the server does not answer.
 pub async fn who() -> Result<Option<String>, gloo_net::Error> {
-    Request::get(SESSION).send().await?.json().await
+    let (request, _patience) = Patience::with(Request::get(SESSION));
+    request.send().await?.json().await
 }
