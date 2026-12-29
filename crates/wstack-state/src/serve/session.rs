@@ -1,3 +1,4 @@
+use std::any::TypeId;
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -13,7 +14,9 @@ use tracing::{debug, info, warn};
 
 use super::Door;
 use super::reply::{OneLine, Refused, Who};
-use crate::{Api, Change, ClientMessage, Code, Failed, Link, Outcome, ServerMessage, State, Watch};
+use crate::{
+    Api, Change, ClientMessage, Code, Failed, Link, Never, Outcome, ServerMessage, State, Watch,
+};
 
 const ALIVE: Duration = Duration::from_secs(1);
 /// A client answers a ping by itself. One that has not been heard for so long, or takes nothing, is
@@ -161,20 +164,20 @@ impl<A: Api> Session<A> {
                 // more.
                 if is_dead { Err(NO_ANSWER) } else { Ok(()) }
             }
-            Err(e) => match self.is_told(text) {
-                true => Ok(()),
-                false => self.refuse(text, &e.to_string()).await,
+            Err(e) => match told::<A>(text) {
+                Some(Ok(told)) => {
+                    self.pass_told(told);
+                    Ok(())
+                }
+                Some(Err(e)) => self.refuse(text, &e.to_string()).await,
+                None => self.refuse(text, &e.to_string()).await,
             },
         }
     }
 
-    /// Whether it is something that the application's clients tell without an answer. Then it is
-    /// passed on, and the connection does not wait for it: the owner may take one in a frame, and
-    /// there may be one for every frame.
-    fn is_told(&mut self, text: &str) -> bool {
-        let Ok(told) = serde_json::from_str::<A::Told>(text) else {
-            return false;
-        };
+    /// The connection does not wait for it: the owner may take one in a frame, and there may be one
+    /// for every frame.
+    fn pass_told(&mut self, told: A::Told) {
         match &self.told {
             Some(newest) => {
                 newest.send_replace(told);
@@ -186,7 +189,6 @@ impl<A: Api> Session<A> {
                 self.told = Some(newest);
             }
         }
-        true
     }
 
     async fn refuse(&mut self, text: &str, why: &str) -> Result<(), End> {
@@ -221,6 +223,18 @@ impl<A: Api> Session<A> {
             Err(_) => Err("the client takes nothing"),
         }
     }
+}
+
+/// What the application's clients tell without an answer, or why it cannot be read. `None` when the
+/// message is one of the door's, no message at all, or when the application knows nothing like that.
+fn told<A: Api>(text: &str) -> Option<serde_json::Result<A::Told>> {
+    let message: Value = serde_json::from_str(text).ok()?;
+    let is_ours = matches!(
+        message.get("type")?.as_str()?,
+        "hello" | "state" | "command"
+    );
+    let is_none = TypeId::of::<A::Told>() == TypeId::of::<Never>();
+    (!is_ours && !is_none).then(|| serde_json::from_str(text))
 }
 
 /// Passes the newest on, and the next one when the owner has taken it, as long as the client is there.

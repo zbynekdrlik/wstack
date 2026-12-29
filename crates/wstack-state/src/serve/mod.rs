@@ -80,14 +80,20 @@ impl<A: Api> Door<A> {
         &self.link
     }
 
-    /// Passes a command on and keeps who sent it in the log. It is an answer of axum as it is.
+    /// Passes a command on with the name of the client, and keeps who sent it in the log. It is an answer of axum as it is.
     pub async fn run(&self, who: &Who, command: A::Command) -> OutcomeOf<A> {
         let link = self.link.clone();
+        let client = who.name().map(String::from);
         if (self.is_quiet)(&command) {
-            return link.command(command).await;
+            return link.command_of(client, command).await;
         }
         let said = format!("{command:?}");
-        to_the_end(who, &said, async move { link.command(command).await }).await
+        to_the_end(
+            who,
+            &said,
+            async move { link.command_of(client, command).await },
+        )
+        .await
     }
 
     /// Everything that the application answers over HTTP. `own` is what it adds under `/api/v1`, in
@@ -123,12 +129,12 @@ impl<A: Api> Door<A> {
             )
             .with_state(self.clone());
         let api = ApiRouter::new()
-            .nest("/api/v1", door.merge(own))
+            .nest("/api/v1", door.merge(own).fallback(nothing_there))
             .finish_api_with(&mut description, docs::finish);
         let api = api.merge(docs::routes::<A>(&description));
         // Below `/api/v1` everything is answered in one shape.
         let api = api
-            .route("/api/v1/{*rest}", axum::routing::any(nothing_there))
+            .route("/api/v1/", axum::routing::any(nothing_there))
             .method_not_allowed_fallback(not_so);
         beside
             .merge(api)

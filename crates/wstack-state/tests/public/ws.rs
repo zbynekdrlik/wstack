@@ -49,6 +49,9 @@ async fn wrong_messages_get_an_answer_and_the_connection_stays() {
         assert_eq!(r["type"], "result");
         assert_eq!(r["id"], id.as_str().unwrap_or("3"));
         assert_eq!(r["error"]["code"], "bad_request");
+        // It is taken for a command, and never for something that is only told.
+        let why = r["error"]["message"].to_string();
+        assert!(!why.contains("level"), "{why}");
     }
     for wrong in ["on!", r#"{"type":"level"}"#, r#"{"type":"dance"}"#] {
         c.say_text(wrong).await;
@@ -58,6 +61,10 @@ async fn wrong_messages_get_an_answer_and_the_connection_stays() {
             (&json!("error"), &json!("bad_request"))
         );
     }
+    // It says what is wrong with a thing that is known.
+    c.say_text(r#"{"type":"level"}"#).await;
+    let why = c.next().await["error"]["message"].to_string();
+    assert!(why.contains("missing field `watts`"), "{why}");
     c.say(json!({"type": "state"})).await;
     assert_eq!(c.next().await["type"], "state");
 }
@@ -268,5 +275,23 @@ async fn a_client_of_a_dead_owner_is_let_go() {
     drop(lamp);
     while let Some(message) = c.try_next().await {
         assert_eq!(message["type"], "alive", "{message}");
+    }
+}
+
+/// Its name counts from the next command on, also when it says another one.
+#[tokio::test]
+async fn the_owner_hears_the_name_that_the_client_said_last() {
+    let (mut c, mut requests, _lamp) = by_hand().await;
+    for name in [None, Some("desk"), Some("tool")] {
+        if let Some(name) = name {
+            c.say(json!({"type": "hello", "client": name})).await;
+        }
+        c.set("1", 1).await;
+        let Some(Request::Command { client, reply, .. }) = requests.recv().await else {
+            panic!("no command came");
+        };
+        reply.send(done(1)).unwrap();
+        assert_eq!(client.as_deref(), name);
+        assert_eq!(c.next().await["type"], "result");
     }
 }

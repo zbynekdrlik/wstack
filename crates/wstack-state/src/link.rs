@@ -23,6 +23,9 @@ pub(crate) type FailedOf<A> = Failed<<A as Api>::Code>;
 pub enum Request<A: Api> {
     Command {
         command: A::Command,
+        /// Who sent it, as the client calls itself. It proves nothing: whoever wants can say another
+        /// name. `None` when the client said none, or when the server itself asks.
+        client: Option<String>,
         reply: oneshot::Sender<OutcomeOf<A>>,
     },
     /// The state, and every change after it.
@@ -52,7 +55,13 @@ impl<A: Api> Request<A> {
 impl<A: Api> fmt::Debug for Request<A> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Command { command, .. } => f.debug_tuple("Command").field(command).finish(),
+            Self::Command {
+                command, client, ..
+            } => {
+                let mut said = f.debug_struct("Command");
+                said.field("command", command);
+                said.field("client", client).finish()
+            }
             Self::Watch { .. } => f.write_str("Watch"),
             Self::Told { told, .. } => f.debug_tuple("Told").field(told).finish(),
             Self::Ask { ask, .. } => f.debug_tuple("Ask").field(ask).finish(),
@@ -119,8 +128,19 @@ impl<A: Api> Link<A> {
         self.requests.closed().await;
     }
 
+    /// A command of the application itself, such as one that a clock gives. One of a client goes
+    /// through [`Door::run`](crate::Door::run).
     pub async fn command(&self, command: A::Command) -> OutcomeOf<A> {
-        let asked = self.pass(|reply| Request::Command { command, reply });
+        self.command_of(None, command).await
+    }
+
+    /// A command of a client that calls itself so.
+    pub async fn command_of(&self, client: Option<String>, command: A::Command) -> OutcomeOf<A> {
+        let asked = self.pass(|reply| Request::Command {
+            command,
+            client,
+            reply,
+        });
         asked.await.unwrap_or_else(Outcome::Failed)
     }
 
