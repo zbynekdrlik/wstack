@@ -93,9 +93,9 @@ impl<A: Api> Session<A> {
         // What the client told last need not wait for its goodbye.
         self.told = None;
         let goodbye = async {
-            if self.socket.send(Message::Close(None)).await.is_ok() {
-                while let Some(Ok(_)) = self.socket.recv().await {}
-            }
+            // It fails when the client has closed first. The answer to that goes out with the reading.
+            let _ = self.socket.send(Message::Close(None)).await;
+            while let Some(Ok(_)) = self.socket.recv().await {}
         };
         // One that is not heard any more says none.
         let _ = timeout(GOODBYE, goodbye).await;
