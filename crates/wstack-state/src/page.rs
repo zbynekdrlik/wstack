@@ -39,7 +39,7 @@ use web_sys::{AbortController, RequestCache, RequestRedirect, ResponseType};
 
 pub use crate::talk::{Answer, Server};
 use crate::talk::{
-    SILENCE_MS, Step, Talk, Wanted, ahead, is_old, is_silent, pause_ms, unavailable,
+    SILENCE_MS, Step, Talk, Wanted, ahead, is_old, is_silent, may_load_again, pause_ms, unavailable,
 };
 use crate::{Api, ClientMessage, ErrorInfo, Outcome};
 
@@ -47,8 +47,7 @@ use crate::{Api, ClientMessage, ErrorInfo, Outcome};
 const NOTICE_MS: u32 = 6000;
 /// How long the page takes answers that have come already from a connection that it gives up, ms.
 const LAST_WORDS_MS: u32 = 200;
-/// With the path behind it: the page has loaded itself anew for a sign-in that was wanted there, and
-/// nothing was answered there since.
+/// With the path behind it: when the page loaded itself anew for a sign-in that was wanted there.
 const SIGNING_IN: &str = "wstack-signing-in:";
 
 /// What the connection has to know of the page.
@@ -383,8 +382,7 @@ fn load_new(name: &str, own: &str, server: &Server) {
 ///
 /// Somebody between the page and the server, such as Cloudflare Access, may want the person to sign
 /// in again. Then the page is loaded anew, and the new one is where that is done: an installed page
-/// has no button for it. It is not loaded a second time until something was answered at `path`.
-/// [`put`] does the same.
+/// has no button for it. That happens at most once a minute for each `path`. [`put`] does the same.
 pub async fn get<T: DeserializeOwned>(path: &str) -> Option<T> {
     let answer = exchange(Request::get, path, None, SILENCE_MS).await;
     answer.map(|(_, answer)| answer)
@@ -430,11 +428,7 @@ async fn exchange<T: DeserializeOwned>(
             return None;
         }
         let headers = answer.headers();
-        let answer = answer.json().await.ok()?;
-        if let Ok(Some(memory)) = window().session_storage() {
-            let _ = memory.remove_item(&format!("{SIGNING_IN}{path}"));
-        }
-        Some((headers, answer))
+        Some((headers, answer.json().await.ok()?))
     });
     let answer = exchanged.await;
     if answer.is_none() {
@@ -449,8 +443,8 @@ fn sign_in(path: &str) {
         return;
     };
     let key = format!("{SIGNING_IN}{path}");
-    let is_new = matches!(memory.get_item(&key), Ok(None));
-    if is_new && memory.set_item(&key, "1").is_ok() {
+    let last = memory.get_item(&key).ok().flatten();
+    if may_load_again(last.as_deref(), now()) && memory.set_item(&key, &now().to_string()).is_ok() {
         let _ = window().location().reload();
     }
 }

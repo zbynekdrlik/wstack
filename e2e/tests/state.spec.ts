@@ -317,6 +317,31 @@ test('who has to sign in again gets the page for it', async ({ page, server }) =
   await expect(told(page, 'Percent')).toHaveText('50');
 });
 
+test('a sign-in that runs out again loads the page again', async ({ page, server }) => {
+  await open(page, server);
+  let loads = 0;
+  let isSignedIn = false;
+  page.on('load', () => loads++);
+  await page.route('**/api/v1/state', (route) =>
+    isSignedIn
+      ? route.continue()
+      : route.fulfill({ status: 302, headers: { location: 'https://sign-in.example.org/' } }),
+  );
+  await press(page, 'GET');
+  await expect.poll(() => loads).toBe(1);
+  // Nobody asks for it again until the next time.
+  await expect(told(page, 'Percent')).toHaveText('50');
+  await page.evaluate(() => {
+    const now = Date.now;
+    Date.now = () => now() + 61_000;
+  });
+  await press(page, 'GET');
+  await expect.poll(() => loads).toBe(2);
+  isSignedIn = true;
+  await press(page, 'GET');
+  await expect(told(page, 'Answer')).toHaveText('50 %');
+});
+
 test('a sign-in that does not help loads the page once for each address, and no more', async ({ page, server }) => {
   await open(page, server);
   let loads = 0;

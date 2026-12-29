@@ -15,6 +15,7 @@ pub(crate) const SILENCE_MS: u32 = 3000;
 const AGAIN_MS: u32 = 500;
 /// The same while the application is switched off. The page may stay open for days then.
 const LATER_MS: u32 = 2000;
+const MINUTE_MS: f64 = 60_000.0;
 
 /// What came of a command.
 pub type Answer<A> = Outcome<<A as Api>::Code, <A as Api>::Warning>;
@@ -125,6 +126,14 @@ impl Server {
 /// page that some cache keeps would load itself for ever.
 pub(crate) fn is_old(own: &str, server: &str, tried: Option<&str>) -> bool {
     own != server && tried != Some(server)
+}
+
+/// Whether the page may load itself anew for a sign-in, when it did so at `last` (its clock, ms). Where
+/// that does not help it would do so for ever.
+pub(crate) fn may_load_again(last: Option<&str>, now: f64) -> bool {
+    let last = last.and_then(|last| last.parse::<f64>().ok());
+    // The clock may have been set back.
+    last.is_none_or(|last| (now - last).abs() > MINUTE_MS)
 }
 
 #[cfg(test)]
@@ -262,6 +271,16 @@ mod tests {
     #[test]
     fn one_that_is_switched_off_is_asked_less_often() {
         assert_eq!((pause_ms(false), pause_ms(true)), (500, 2000));
+    }
+
+    #[test]
+    fn a_sign_in_loads_the_page_once_a_minute_at_most() {
+        assert!(may_load_again(None, 5000.0));
+        assert!(!may_load_again(Some("5000"), 5000.0));
+        assert!(!may_load_again(Some("5000"), 65_000.0));
+        assert!(may_load_again(Some("5000"), 65_001.0));
+        assert!(may_load_again(Some("90000"), 5000.0));
+        assert!(may_load_again(Some("?"), 5000.0));
     }
 
     #[test]
