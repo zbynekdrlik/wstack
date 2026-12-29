@@ -89,8 +89,8 @@ pub(super) fn Typed(
                 show(&event.target());
             }
             on:change:target=move |event| {
-                is_typing.set_value(false);
-                let is_there = value.try_get_untracked().is_some();
+                // Chromium tells it too when the field is taken away, with what is typed only in part.
+                let is_there = is_typing.try_update_value(|is_typing| *is_typing = false).is_some();
                 if let Some(value) = setting.read(&event.target().value()).filter(|_| is_there) {
                     set(value);
                 }

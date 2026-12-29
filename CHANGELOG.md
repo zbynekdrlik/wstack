@@ -5,7 +5,7 @@ What an application has to do is said with each breaking change.
 ## 0.24.1
 
 - `wstack-login`: `page::who`, `enter` and `leave` end after ten seconds without an answer, as if there was no server, and at once when their future is dropped. Before, a login that hung locked the keys of `PinPage` without a word, and Chromium kept each new question back for about 20 s while an old one was open. Nothing to do; a limit of the application's own can go.
-- `wstack-look`: the typed value of `Turn` and `Stepper` is no panic any more when it goes away with the focus in it. Nothing to do.
+- `wstack-look`: the typed value of `Turn` and `Stepper` is no panic any more when it goes away with the focus in it, and what was typed only in part is not set then. Nothing to do.
 
 ## 0.24.0
 
