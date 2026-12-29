@@ -227,6 +227,25 @@ async fn the_server_says_that_it_closes_and_does_nothing_more() {
     assert!(requests.try_recv().is_err());
 }
 
+/// Without it a browser says that the connection broke.
+#[tokio::test]
+async fn a_client_that_closes_hears_that_the_server_closes_too() {
+    let (address, _) = server().await;
+    let mut c = Client::connect(address).await;
+    c.next().await;
+    c.0.send(Message::Close(None)).await.unwrap();
+    let end = async {
+        loop {
+            match c.0.next().await {
+                Some(Ok(Message::Close(_))) => return,
+                Some(Ok(_)) => {}
+                other => panic!("the connection broke: {other:?}"),
+            }
+        }
+    };
+    timeout(SOON, end).await.unwrap();
+}
+
 fn level(watts: f32) -> Value {
     json!({"type": "level", "watts": watts})
 }
