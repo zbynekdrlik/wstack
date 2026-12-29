@@ -248,19 +248,39 @@ test('what is pressed before the first state has come is not done later', async 
   expect((await server.light()).percent).toBe(50);
 });
 
-test('an answer that came while the page stood still is heard', async ({ page, server }) => {
-  await open(page, server);
-  await page.evaluate(async () => {
-    [...document.querySelectorAll('button')].find((it) => it.textContent === '40 %')!.click();
-    // It is sent, and then nothing runs for longer than the page waits for a word.
+/** Presses it, and then nothing runs for longer than the page waits for a word. */
+const pressAndStandStill = (page: Page, name: string) =>
+  page.evaluate(async (name) => {
+    const answer = document.querySelector('[aria-label=Answer]')!;
+    const percent = document.querySelector('[aria-label=Percent]')!;
+    // What the state was when the answer came.
+    const seen = new Promise<string>((resolve) => {
+      new MutationObserver(() => {
+        if (answer.textContent !== '…') resolve(percent.textContent!);
+      }).observe(answer, { childList: true, characterData: true, subtree: true });
+    });
+    [...document.querySelectorAll('button')].find((it) => it.textContent === name)!.click();
     await new Promise((resolve) => setTimeout(resolve, 0));
     const end = performance.now() + 4000;
     while (performance.now() < end);
-  });
+    return seen;
+  }, name);
+
+test('an answer that came while the page stood still is heard, and has its state', async ({ page, server }) => {
+  await open(page, server);
+  expect(await pressAndStandStill(page, '40 %')).toBe('40');
   await expect(told(page, 'Answer')).toHaveText('done at 2');
   await expect(page.getByRole('status')).toBeEmpty();
   await expect(told(page, 'Away')).toHaveText('false');
-  await expect(told(page, 'Percent')).toHaveText('40');
+});
+
+test('a refusal that came while the page stood still is heard', async ({ page, server }) => {
+  await open(page, server);
+  // It changes nothing, so it is the first that comes.
+  await pressAndStandStill(page, '101 %');
+  await expect(told(page, 'Answer')).toHaveText('Hot');
+  await expect(page.getByRole('status')).toHaveText('It would be too hot');
+  await expect(told(page, 'Away')).toHaveText('false');
 });
 
 test('a page of an older version loads itself anew, and only once', async ({ page, server }) => {
@@ -297,7 +317,7 @@ test('who has to sign in again gets the page for it', async ({ page, server }) =
   await expect(told(page, 'Percent')).toHaveText('50');
 });
 
-test('a sign-in that does not help loads the page only once', async ({ page, server }) => {
+test('a sign-in that does not help loads the page once for each address, and no more', async ({ page, server }) => {
   await open(page, server);
   let loads = 0;
   page.on('load', () => loads++);
@@ -306,8 +326,28 @@ test('a sign-in that does not help loads the page only once', async ({ page, ser
     route.fulfill({ status: 302, headers: { location: 'https://sign-in.example.org/' } }),
   );
   await page.routeWebSocket(/\/api\/v1\/ws$/, (socket) => void socket.close());
+  let looks = 0;
+  page.on('request', (request) => (looks += Number(request.url().endsWith('/api/status'))));
+  await press(page, 'GET');
+  // The second is for the status, at which the page looks when it does not get a connection.
+  await expect.poll(() => loads).toBe(2);
+  await expect.poll(() => looks, { timeout: 20_000 }).toBeGreaterThanOrEqual(3);
+  await page.waitForTimeout(500);
+  expect(loads).toBe(2);
+});
+
+test('one address behind a sign-in loads the page only once, though others answer', async ({ page, server }) => {
+  await open(page, server);
+  let loads = 0;
+  page.on('load', () => loads++);
+  await page.route('**/api/v1/state', (route) =>
+    route.fulfill({ status: 302, headers: { location: 'https://sign-in.example.org/' } }),
+  );
   await press(page, 'GET');
   await expect.poll(() => loads).toBe(1);
-  await page.waitForTimeout(3000);
+  await expect(told(page, 'Version')).not.toBeEmpty();
+  await press(page, 'GET');
+  await expect(told(page, 'Answer')).toHaveText('nothing');
+  await page.waitForTimeout(500);
   expect(loads).toBe(1);
 });

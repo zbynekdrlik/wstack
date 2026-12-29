@@ -47,8 +47,9 @@ use crate::{Api, ClientMessage, ErrorInfo, Outcome};
 const NOTICE_MS: u32 = 6000;
 /// How long the page takes answers that have come already from a connection that it gives up, ms.
 const LAST_WORDS_MS: u32 = 200;
-/// The page has loaded itself anew for a sign-in, and nothing was answered since.
-const SIGNING_IN: &str = "wstack-signing-in";
+/// With the path behind it: the page has loaded itself anew for a sign-in that was wanted there, and
+/// nothing was answered there since.
+const SIGNING_IN: &str = "wstack-signing-in:";
 
 /// What the connection has to know of the page.
 pub struct Page<A: Api> {
@@ -259,17 +260,24 @@ impl<A: Api> Remote<A> {
         let answers = async {
             while talk.unanswered() > 0 {
                 match socket.next().await {
-                    Some(Ok(Message::Text(text))) => {
-                        if let Step::Answered(answer, done) = talk.hear(&text) {
-                            self.pass(answer, done);
-                        }
-                    }
+                    Some(Ok(Message::Text(text))) => self.hear_late(talk, &text),
                     Some(Ok(Message::Bytes(_))) => {}
                     Some(Err(_)) | None => return,
                 }
             }
         };
         within(LAST_WORDS_MS, answers).await;
+    }
+
+    /// It came too late to say that the application is there, but not to be shown: what a command
+    /// changed is in the state before its answer.
+    fn hear_late(self, talk: &mut Talk<A>, message: &str) {
+        self.is_away.set(true);
+        match talk.hear(message) {
+            Step::Show(state) => self.state.set(Some(state)),
+            Step::Answered(answer, done) => self.pass(answer, done),
+            Step::AskForState | Step::Nothing | Step::End => {}
+        }
     }
 
     fn pass(self, answer: Answer<A>, done: Option<oneshot::Sender<Answer<A>>>) {
@@ -307,6 +315,7 @@ impl<A: Api> Remote<A> {
             // On a phone that slept it may come before the end of the wait. The server has given this
             // connection up.
             if self.is_silent() {
+                self.hear_late(talk, &text);
                 return was_there;
             }
             silence = TimeoutFuture::new(SILENCE_MS);
@@ -336,7 +345,7 @@ impl<A: Api> Remote<A> {
 
     async fn look_at_server(self) {
         let status = self.page.with_value(|page| page.status);
-        let said = exchange::<Server>(Request::get(status), None, SILENCE_MS).await;
+        let said = exchange::<Server>(Request::get, status, None, SILENCE_MS).await;
         // Without the network nobody knows, and somebody on the way may have answered. Or the
         // application came meanwhile.
         let is_off = said.as_ref().is_some_and(|(_, server)| server.is_off());
@@ -374,10 +383,10 @@ fn load_new(name: &str, own: &str, server: &Server) {
 ///
 /// Somebody between the page and the server, such as Cloudflare Access, may want the person to sign
 /// in again. Then the page is loaded anew, and the new one is where that is done: an installed page
-/// has no button for it. It is not loaded a second time until something was answered. [`put`] does
-/// the same.
+/// has no button for it. It is not loaded a second time until something was answered at `path`.
+/// [`put`] does the same.
 pub async fn get<T: DeserializeOwned>(path: &str) -> Option<T> {
-    let answer = exchange(Request::get(path), None, SILENCE_MS).await;
+    let answer = exchange(Request::get, path, None, SILENCE_MS).await;
     answer.map(|(_, answer)| answer)
 }
 
@@ -391,18 +400,19 @@ pub async fn put<T: DeserializeOwned>(
     let body = serde_json::to_string(body).ok()?;
     // The most that a browser waits, 24 days.
     let limit = limit.as_millis().min(i32::MAX as u128) as u32;
-    let answer = exchange(Request::put(path), Some(body), limit).await;
+    let answer = exchange(Request::put, path, Some(body), limit).await;
     answer.map(|(_, answer)| answer)
 }
 
 async fn exchange<T: DeserializeOwned>(
-    request: RequestBuilder,
+    request: fn(&str) -> RequestBuilder,
+    path: &str,
     body: Option<String>,
     limit_ms: u32,
 ) -> Option<(Headers, T)> {
     // Safari before 16 has no `AbortSignal.timeout`.
     let stop = AbortController::new().ok()?;
-    let request = request
+    let request = request(path)
         .abort_signal(Some(&stop.signal()))
         .cache(RequestCache::NoStore)
         .redirect(RequestRedirect::Manual);
@@ -416,13 +426,13 @@ async fn exchange<T: DeserializeOwned>(
     let exchanged = within(limit_ms, async {
         let answer = request.send().await.ok()?;
         if answer.type_() == ResponseType::Opaqueredirect {
-            sign_in();
+            sign_in(path);
             return None;
         }
         let headers = answer.headers();
         let answer = answer.json().await.ok()?;
         if let Ok(Some(memory)) = window().session_storage() {
-            let _ = memory.remove_item(SIGNING_IN);
+            let _ = memory.remove_item(&format!("{SIGNING_IN}{path}"));
         }
         Some((headers, answer))
     });
@@ -434,12 +444,13 @@ async fn exchange<T: DeserializeOwned>(
 }
 
 /// Loads the page anew, but not again and again where that does not help.
-fn sign_in() {
+fn sign_in(path: &str) {
     let Ok(Some(memory)) = window().session_storage() else {
         return;
     };
-    let is_new = matches!(memory.get_item(SIGNING_IN), Ok(None));
-    if is_new && memory.set_item(SIGNING_IN, "1").is_ok() {
+    let key = format!("{SIGNING_IN}{path}");
+    let is_new = matches!(memory.get_item(&key), Ok(None));
+    if is_new && memory.set_item(&key, "1").is_ok() {
         let _ = window().location().reload();
     }
 }
