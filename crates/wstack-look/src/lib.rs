@@ -8,6 +8,7 @@
 //! - [`Held`]: what was asked for, until the server has answered.
 //! - [`Fall`]: how a level falls.
 //! - [`Pad`]: what is typed on a keypad for a PIN.
+//! - [`PAGE`]: the colours, for a page that a server writes.
 //!
 //! `page` draws them with Leptos 0.8, and brings the colours and the letters.
 //!
@@ -21,6 +22,15 @@ mod pad;
 pub mod page;
 mod scale;
 mod setting;
+
+/// The colours of both themes as variables, and what the page itself looks like, as `page::look`
+/// gives them to a page with a program. This is for one without: the server writes it into a
+/// `<style>` in front of its own rules, so that it gives way to them. `data-ws-theme` of `<html>`
+/// chooses the theme here too.
+///
+/// The letters are not in it. Without an `@font-face` of the page's own for Inter it has those of the
+/// system.
+pub const PAGE: &str = include_str!("../page.css");
 
 pub use held::Held;
 pub use level::{Fall, Shown};

@@ -4,6 +4,8 @@ use leptos::prelude::*;
 use wasm_bindgen::JsValue;
 use web_sys::{CssStyleSheet, Element, FontFace, FontFaceDescriptors};
 
+use crate::PAGE;
+
 #[cfg(feature = "letters")]
 const LATIN: &str = "U+0000-00FF, U+2000-206F, U+2212, U+221E";
 #[cfg(feature = "letters")]
@@ -45,7 +47,6 @@ const FONTS: &[Font] = &[
     font!("Inter", "400 700", INTER_MORE, "inter-latin-ext-400-700.woff2"),
 ];
 
-const PAGE: &str = include_str!("../../page.css");
 const CONTROLS: &str = concat!(
     include_str!("../../look.css"),
     include_str!("../../parts.css"),

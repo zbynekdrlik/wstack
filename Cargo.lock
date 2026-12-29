@@ -3302,6 +3302,7 @@ dependencies = [
  "tower-http",
  "wstack-listen",
  "wstack-login",
+ "wstack-look",
  "wstack-view",
 ]
 
