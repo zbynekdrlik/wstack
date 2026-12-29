@@ -166,6 +166,46 @@ test('the software decoder takes over when the hardware one fails', async ({ pag
   expect(said).toEqual([]);
 });
 
+for (const [when, wait] of [
+  ['at the start', 0],
+  ['after it has worked', 2000],
+] as const) {
+  test(`a browser with a hardware decoder alone gets its picture back, down ${when}`, async ({ page }) => {
+    await page.addInitScript((wait) => {
+      const Real = window.VideoDecoder;
+      const from = performance.now() + wait;
+      const isDown = () => performance.now() >= from && performance.now() < from + 1500;
+      window.VideoDecoder = class extends Real {
+        private works = false;
+        private readonly tell: WebCodecsErrorCallback;
+        constructor(init: VideoDecoderInit) {
+          super(init);
+          this.tell = init.error;
+        }
+        static async isConfigSupported(config: VideoDecoderConfig) {
+          return { supported: config.hardwareAcceleration === 'prefer-hardware', config };
+        }
+        configure(config: VideoDecoderConfig) {
+          this.works = config.hardwareAcceleration === 'prefer-hardware';
+          super.configure({ ...config, hardwareAcceleration: 'no-preference' });
+        }
+        decode(chunk: EncodedVideoChunk) {
+          if (this.works && !isDown()) return super.decode(chunk);
+          this.close();
+          queueMicrotask(() => this.tell(new DOMException('Decode error', 'EncodingError')));
+        }
+      };
+    }, wait);
+    await picture.open();
+    if (wait) await picture.moves();
+    // Until it was down.
+    await page.waitForFunction((end) => performance.now() > end, wait + 1500);
+    await picture.moves();
+    await expect(picture.told('Decoder')).toHaveText('Hardware');
+    expect(said).toEqual([]);
+  });
+}
+
 test('a decoder that gives nothing back is replaced', async ({ page }) => {
   await page.addInitScript(() => {
     const Real = window.VideoDecoder;
