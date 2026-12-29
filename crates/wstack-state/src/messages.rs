@@ -4,7 +4,7 @@ use serde_json::{Map, Value};
 #[cfg(feature = "serve")]
 use schemars::JsonSchema;
 
-/// What a client sends over the WebSocket, beside what the application's `Told` is.
+/// What a client sends over the WebSocket.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(
     feature = "serve",
