@@ -1,14 +1,12 @@
 //! The icon as both systems have it.
 
 use crate::menu::Lines;
-use crate::{Button, EVERY, Event, Line, Next, Picture, Place, Shown, Tray, Turn};
+use crate::system::Icon;
+use crate::{Button, EVERY, Event, Line, Next, Place, Shown, Tray, Turn};
 use std::io;
-use std::path::Path;
 use std::time::{Duration, Instant};
 use tray_icon::menu::{ContextMenu, MenuEvent};
-use tray_icon::{
-    Icon, MouseButton, MouseButtonState, Rect, TrayIcon, TrayIconBuilder, TrayIconEvent,
-};
+use tray_icon::{MouseButton, MouseButtonState, Rect, TrayIconEvent};
 
 /// How often [`Bar::turn`] is to be called.
 pub const TURN: Duration = Duration::from_millis(100);
@@ -18,7 +16,7 @@ const LONGEST: usize = 127;
 const DOUBLE: Duration = Duration::from_millis(500);
 
 pub struct Bar<A> {
-    icon: TrayIcon,
+    icon: Icon,
     lines: Lines,
     click: Option<A>,
     /// When the last thing that somebody did was done.
@@ -82,7 +80,7 @@ fn different<A>(last: &Shown<A>, now: &Shown<A>) -> [bool; 3] {
 }
 
 /// So much of `text` as fits over an icon.
-fn short(text: &str) -> String {
+pub fn short(text: &str) -> String {
     let fits = |most| {
         let mut length = 0;
         text.chars().take_while(move |sign| {
@@ -96,11 +94,6 @@ fn short(text: &str) -> String {
     fits(LONGEST - 1).chain(['…']).collect()
 }
 
-fn icon_of(picture: &Picture) -> io::Result<Icon> {
-    let icon = Icon::from_rgba(picture.pixels.clone(), picture.size, picture.size);
-    icon.map_err(io::Error::other)
-}
-
 fn place(rect: Rect) -> Place {
     Place {
         x: rect.position.x as i32,
@@ -111,24 +104,13 @@ fn place(rect: Rect) -> Place {
 }
 
 impl<A: Clone + PartialEq> Bar<A> {
-    /// `folder` is for its pictures, where the system needs them as files.
-    pub fn new(tray: Tray<A>, turn: Turn<A>, folder: Option<&Path>) -> io::Result<Self> {
+    pub fn new(tray: Tray<A>, turn: Turn<A>) -> io::Result<Self> {
         let mut lines = Lines::default();
-        // A bar of Linux keeps by it which icons are shown.
-        let mut icon = TrayIconBuilder::new()
-            .with_id(&tray.name)
-            .with_menu_on_left_click(tray.click.is_none())
-            .with_tooltip(short(&tray.first.over))
-            .with_icon(icon_of(&tray.first.picture)?);
-        if let Some(menu) = lines.show(&tray.first.menu)? {
-            icon = icon.with_menu(Box::new(menu));
-        }
-        if let Some(folder) = folder {
-            icon = icon.with_temp_dir_path(folder);
-        }
+        let menu = lines.show(&tray.first.menu)?;
+        let menu = menu.map(|menu| Box::new(menu) as Box<dyn ContextMenu>);
         let now = Instant::now();
         Ok(Self {
-            icon: icon.build().map_err(io::Error::other)?,
+            icon: Icon::new(&tray, menu)?,
             lines,
             click: tray.click,
             done: None,
@@ -142,7 +124,7 @@ impl<A: Clone + PartialEq> Bar<A> {
     }
 
     #[cfg(windows)]
-    pub fn icon(&self) -> &TrayIcon {
+    pub fn icon(&self) -> &Icon {
         &self.icon
     }
 
@@ -203,7 +185,6 @@ impl<A: Clone + PartialEq> Bar<A> {
             let menu = Box::new(menu) as Box<dyn ContextMenu>;
             self.icon.set_menu((!shown.menu.is_empty()).then_some(menu));
         }
-        // A bar of Linux keeps the place of each picture that it was ever given.
         let [is_drawn, is_new, is_told] = different(&self.shown, &shown);
         self.shown = shown;
         if is_told {
@@ -218,14 +199,12 @@ impl<A: Clone + PartialEq> Bar<A> {
 
     /// Tells the system the picture and the text.
     fn change(&mut self, is_drawn: bool, is_new: bool) {
-        let change = || {
+        let mut change = || {
             if is_drawn {
-                let icon = icon_of(&self.shown.picture)?;
-                self.icon.set_icon(Some(icon)).map_err(io::Error::other)?;
+                self.icon.set_picture(&self.shown.picture)?;
             }
             if is_new {
-                let over = Some(short(&self.shown.over));
-                self.icon.set_tooltip(over).map_err(io::Error::other)?;
+                self.icon.set_over(&short(&self.shown.over))?;
             }
             io::Result::Ok(())
         };
@@ -247,6 +226,7 @@ impl<A: Clone + PartialEq> Bar<A> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Picture;
     use tray_icon::dpi::{PhysicalPosition, PhysicalSize};
 
     #[test]

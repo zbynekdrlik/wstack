@@ -1,13 +1,15 @@
 //! Windows: its loop of messages, and what it keeps of icons.
 #![allow(unsafe_code)] // Windows' own functions
 
-use crate::bar::{Bar, TURN};
+use crate::bar::{Bar, TURN, short};
 use crate::choice::{Choice, Known, choice};
-use crate::{Ended, Tray, Turn};
+use crate::{Ended, Picture, Tray, Turn};
 use std::io;
 use std::sync::{Arc, LazyLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+use tray_icon::menu::ContextMenu;
+use tray_icon::{TrayIcon, TrayIconBuilder};
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_FILE_NOT_FOUND, HANDLE, HWND, LPARAM, LRESULT, WAIT_ABANDONED,
     WAIT_OBJECT_0, WPARAM,
@@ -49,6 +51,41 @@ const LOOKS: u32 = 120;
 const LATER: Duration = Duration::from_secs(10);
 /// How long [`end`] waits for the icon to be gone.
 const GONE: Duration = Duration::from_secs(5);
+
+/// The icon as the library has it.
+pub struct Icon(TrayIcon);
+
+impl Icon {
+    pub fn new<A>(tray: &Tray<A>, menu: Option<Box<dyn ContextMenu>>) -> io::Result<Self> {
+        let mut icon = TrayIconBuilder::new()
+            .with_id(&tray.name)
+            .with_menu_on_left_click(tray.click.is_none())
+            .with_tooltip(short(&tray.first.over))
+            .with_icon(icon_of(&tray.first.picture)?);
+        if let Some(menu) = menu {
+            icon = icon.with_menu(menu);
+        }
+        icon.build().map(Self).map_err(io::Error::other)
+    }
+
+    pub fn set_menu(&mut self, menu: Option<Box<dyn ContextMenu>>) {
+        self.0.set_menu(menu);
+    }
+
+    pub fn set_picture(&mut self, picture: &Picture) -> io::Result<()> {
+        let icon = icon_of(picture)?;
+        self.0.set_icon(Some(icon)).map_err(io::Error::other)
+    }
+
+    pub fn set_over(&self, over: &str) -> io::Result<()> {
+        self.0.set_tooltip(Some(over)).map_err(io::Error::other)
+    }
+}
+
+fn icon_of(picture: &Picture) -> io::Result<tray_icon::Icon> {
+    let icon = tray_icon::Icon::from_rgba(picture.pixels.clone(), picture.size, picture.size);
+    icon.map_err(io::Error::other)
+}
 
 /// A function of a library, before it is known what it takes.
 type Function = unsafe extern "system" fn() -> isize;
@@ -108,9 +145,9 @@ pub fn run<A: Clone + PartialEq + 'static>(mut tray: Tray<A>, turn: Turn<A>) -> 
     let mut before = tray.before.take().unwrap_or_else(|| Box::new(|_| false));
     let mut bar = {
         let _sharp = Sharp::new();
-        Bar::new(tray, turn, None)?
+        Bar::new(tray, turn)?
     };
-    let window = HWND(bar.icon().window_handle().cast());
+    let window = HWND(bar.icon().0.window_handle().cast());
     let end = End::hear(&end, window)?;
     // SAFETY: the window is of this thread, and the function is there for good.
     if !unsafe { SetWindowSubclass(window, Some(hear), 1, new_bar() as usize) }.as_bool() {

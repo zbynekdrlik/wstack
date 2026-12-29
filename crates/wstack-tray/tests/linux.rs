@@ -3,10 +3,12 @@
 
 use std::collections::HashMap;
 use std::fs::{self, Permissions};
+use std::future::poll_fn;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -20,6 +22,8 @@ use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{ConnectionExt, CreateWindowAux, SelectionNotifyEvent, WindowClass};
 use x11rb::rust_connection::RustConnection;
 use zbus::connection::Builder;
+use zbus::export::futures_core::Stream;
+use zbus::proxy::CacheProperties;
 use zbus::{Connection, OwnedObjectPath, OwnedVariant, Proxy, Structure, Variant};
 
 const LONG: Duration = Duration::from_secs(10);
@@ -136,6 +140,17 @@ fn start(started: &str, screen: &str, address: &str, folder: &Path) -> Command {
     tray
 }
 
+/// A desktop without a bar: what it runs on, its screen and the address of its bus.
+fn desktop() -> ([Process; 2], String, String) {
+    let mut screen = Command::new("Xvfb");
+    screen.args(["-displayfd", "1", "-noreset", "-nolisten", "tcp"]);
+    let (desktop, number) = Process::start(screen.stderr(Stdio::null()));
+    let mut daemon = Command::new("dbus-daemon");
+    let (daemon, address) =
+        Process::start(daemon.args(["--session", "--nofork", "--print-address"]));
+    ([desktop, daemon], format!(":{number}"), address)
+}
+
 impl Desk {
     /// The icon as systemd starts it.
     fn new(says: &str) -> Self {
@@ -145,13 +160,7 @@ impl Desk {
     /// `started` is the process that systemd has started.
     fn with(says: &str, started: &str) -> Self {
         let folder = tempfile::tempdir().unwrap();
-        let mut screen = Command::new("Xvfb");
-        screen.args(["-displayfd", "1", "-noreset", "-nolisten", "tcp"]);
-        let (desktop, number) = Process::start(screen.stderr(Stdio::null()));
-        let screen = format!(":{number}");
-        let mut daemon = Command::new("dbus-daemon");
-        let (daemon, address) =
-            Process::start(daemon.args(["--session", "--nofork", "--print-address"]));
+        let (others, screen, address) = desktop();
         let (hears, icons) = channel();
         let bus = Builder::address(address.as_str())
             .serve_at("/StatusNotifierWatcher", Bar(hears))
@@ -192,27 +201,31 @@ impl Desk {
             tray,
             screen,
             address,
-            _others: [desktop, daemon],
+            _others: others,
         }
     }
 
-    /// The menu of the first icon that came to the bar, and the folder of its pictures.
-    fn menu(&self) -> (Proxy<'static>, String) {
+    /// The menu of the first icon that came to the bar, and the icon.
+    fn menu(&self) -> (Proxy<'static>, Proxy<'static>) {
         let icon = self.icons.recv_timeout(LONG).expect("no icon came");
         let (name, path) = icon.split_at(icon.find('/').unwrap());
         let proxy = |path: String, interface| {
-            let proxy = Proxy::new_owned(self.bus.clone(), name.to_owned(), path, interface);
-            block_on(proxy).unwrap()
+            let proxy = zbus::proxy::Builder::<Proxy<'_>>::new(&self.bus)
+                .destination(name.to_owned())
+                .path(path)
+                .interface(interface)
+                // The icon tells of its changes in a way of its own.
+                .cache_properties(CacheProperties::No);
+            block_on(proxy.build()).unwrap()
         };
-        let item = proxy(path.into(), "org.kde.StatusNotifierItem");
+        let item: Proxy<'static> = proxy(path.into(), "org.kde.StatusNotifierItem");
         // A bar keeps by it which icons are shown, so it is the same after each start.
         let id: String = block_on(item.get_property("Id")).unwrap();
         assert_eq!(id, "tray-icon tray app wstack-tray-example");
         let title: String = block_on(item.get_property("Title")).unwrap();
         assert_eq!(title, "The example");
         let menu: OwnedObjectPath = block_on(item.get_property("Menu")).unwrap();
-        let pictures = block_on(item.get_property("IconThemePath")).unwrap();
-        (proxy(menu.to_string(), "com.canonical.dbusmenu"), pictures)
+        (proxy(menu.to_string(), "com.canonical.dbusmenu"), item)
     }
 
     /// What the browser was started with.
@@ -228,6 +241,19 @@ impl Desk {
     fn run(&self) -> PathBuf {
         self.folder.path().join("run")
     }
+}
+
+/// The word in the next of these signals of the icon.
+fn told(icon: &Proxy<'static>, signal: &'static str) -> Receiver<String> {
+    let (tell, news) = channel();
+    let mut signals = block_on(icon.receive_signal(signal)).unwrap();
+    thread::spawn(move || {
+        let next = poll_fn(|cx| Pin::new(&mut signals).poll_next(cx));
+        if let Some(message) = block_on(next) {
+            let _ = tell.send(message.body().deserialize().unwrap());
+        }
+    });
+    news
 }
 
 /// Whether a program on the bus has an icon.
@@ -330,7 +356,8 @@ fn until(what: &str, mut is: impl FnMut() -> bool) {
 #[test]
 fn its_menu_says_how_the_application_is_and_does_what_it_is_given() {
     let mut desk = Desk::new(r#""all is well""#);
-    let (menu, pictures) = desk.menu();
+    let (menu, icon) = desk.menu();
+    let pictures: String = block_on(icon.get_property("IconThemePath")).unwrap();
     let own = desk.folder.path().join(PICTURES);
     let is_own = Path::new(&pictures).starts_with(&own);
     assert!(is_own, "other icons have the usual one: {pictures}");
@@ -348,11 +375,8 @@ fn its_menu_says_how_the_application_is_and_does_what_it_is_given() {
     let labels: Vec<_> = all_lines(&menu).into_iter().map(|line| line.1).collect();
     assert_eq!(labels, ["all is well", "", "Open", "Copy", "", "Exit"]);
 
-    // A bar keeps the place of each picture for good, so the same one is not given again.
-    let picture = || {
-        let all = fs::read_dir(&own).unwrap();
-        all.map(|one| one.unwrap().path()).collect::<Vec<_>>()
-    };
+    // A bar may keep each picture that it is given, so the same one is not given again.
+    let picture = || -> String { block_on(icon.get_property("IconName")).unwrap() };
     let before = picture();
     *desk.says.lock().unwrap() = Some(r#""all is still well""#.into());
     first("all is still well");
@@ -410,7 +434,13 @@ fn its_menu_says_how_the_application_is_and_does_what_it_is_given() {
         copied(&desk.screen).as_deref() == Some(PAGE)
     });
 
+    let gone = told(&icon, "NewStatus");
     click(&menu, "Exit");
+    let status = gone.recv_timeout(LONG).expect("the icon stays");
+    assert_eq!(
+        status, "Passive",
+        "an application may go on without its icon"
+    );
     until("it did not end", || {
         desk.tray.0.try_wait().unwrap().is_some()
     });
@@ -425,6 +455,18 @@ fn started_by_hand_it_opens_the_page_itself() {
     click(&menu, "Open");
     assert_eq!(desk.opened(), format!("--new-window {PAGE}\n"));
     assert!(!desk.run().exists());
+}
+
+/// Without a bar GTK draws the icon, and looks for each new picture in every place it was ever given.
+/// After a day that took a whole core.
+#[test]
+fn a_new_picture_costs_no_more_than_the_first() {
+    let folder = tempfile::tempdir().unwrap();
+    let (_others, screen, address) = desktop();
+    let mut tray = start("1", &screen, &address, folder.path());
+    let ended = tray.arg("--many").output().unwrap();
+    let said = String::from_utf8_lossy(&ended.stderr);
+    assert!(ended.status.success(), "{said}");
 }
 
 #[test]

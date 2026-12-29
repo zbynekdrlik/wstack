@@ -2,6 +2,10 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.18.1
+
+- `wstack-tray` on Linux: a new picture costs the same after a week as in the first minute. Each one had a folder of its own, and GTK, which draws the icon while there is no bar, looked for every picture in all folders that it was ever given: an icon that changed every few seconds took a whole core after a day. The pictures have one folder now, each different one is written once and is named again when it comes back, and the last 100 are kept. Nothing to do but take the tag.
+
 ## 0.18.0
 
 - `wstack-look`: `Dialog` takes a signal for `beside`, so a press beside it may close it only while nothing is written in it. `beside=true` is as before.
