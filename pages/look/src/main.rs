@@ -24,6 +24,8 @@ fn Page() -> impl IntoView {
     let delay = RwSignal::new(12.0);
     let input = RwSignal::new(-35.0);
     let late = RwSignal::new(-1_000.0);
+    let kept = RwSignal::new(5.0);
+    let kept_here = Signal::from(kept);
     let point = RwSignal::new(-23.0);
     let level = RwSignal::new(-60.0);
     let pressed = RwSignal::new(0);
@@ -69,6 +71,14 @@ fn Page() -> impl IntoView {
                 <Stepper label="Late" setting=LATE value=late set=move |new| late.set(new) by=0.1 />
                 <Stepper label="Point" setting=POINT value=point set=move |new| point.set(new) by=0.5 />
                 {move || is_there.get().then(|| view! { <Level scale=DB value=level lying=true top=true /> })}
+                // The value of the first goes with it, and that of the second stays.
+                {move || is_there.get().then(|| {
+                    let own = RwSignal::new(5.0);
+                    view! {
+                        <Turn label="Own" setting=DELAY value=own set=move |new| own.set(new) />
+                        <Turn label="Kept" setting=DELAY value=kept_here set=move |new| kept.set(new) />
+                    }
+                })}
                 <p>
                     <button class="ws-key" on:click=move |_| level.set(-6.0)>"LOUD"</button>
                     " "
@@ -82,6 +92,7 @@ fn Page() -> impl IntoView {
                     " "
                     <Careful label="RESTART" sure="REALLY?" press=move || pressed.update(|n| *n += 1) />
                 </p>
+                <p>"Kept " <b aria-label="Kept now">{move || DELAY.words(kept.get())}</b></p>
                 <p>"Restarted " <b aria-label="Restarted">{pressed}</b> ", žltá čiara, Ľubľana"</p>
             </section>
         </main>

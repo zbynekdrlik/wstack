@@ -2,6 +2,11 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.24.1
+
+- `wstack-login`: `page::who`, `enter` and `leave` end after ten seconds without an answer, as if there was no server, and at once when their future is dropped. Before, a login that hung locked the keys of `PinPage` without a word, and Chromium kept each new question back for about 20 s while an old one was open. Nothing to do; a limit of the application's own can go.
+- `wstack-look`: the typed value of `Turn` and `Stepper` is no panic any more when it goes away with the focus in it, and what was typed only in part is not set then. Nothing to do.
+
 ## 0.24.0
 
 - `wstack-tray`: `Application` is new, the icon of an application of the rig that says at `/api/status` how it is. It has the words, the point in the corner of the picture and the menu that vswitcher has, in Slovak; the application gives its name, the server, the address of its page and its picture. Who has words and a menu of its own goes on with `Tray`. Nothing to do.

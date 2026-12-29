@@ -8,6 +8,8 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
+futures-util = { version = "0.3", default-features = false }
+gloo-timers = { version = "0.3", features = ["futures"] }
 leptos = { version = "0.8.23", features = ["csr"] }
 wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = ["Location", "UrlSearchParams", "Window"] }

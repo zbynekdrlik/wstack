@@ -77,7 +77,7 @@ dependencies = [
  "objc2-foundation",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
  "x11rb",
 ]
 
@@ -904,7 +904,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -950,9 +950,9 @@ dependencies = [
 
 [[package]]
 name = "field-offset"
-version = "0.3.7"
+version = "0.3.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3b0a5cff589680ff103df1735af675a35ebc6c8cf4e380414febcd1d08c7e26a"
+checksum = "ad8997c5852f91b33ca373ba3682ce7bb3f17e42f92b801a138cd9ecec0b596c"
 dependencies = [
  "memoffset",
 ]
@@ -1238,7 +1238,7 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2029,7 +2029,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "listen-page"
-version = "0.24.0"
+version = "0.24.1"
 dependencies = [
  "futures-util",
  "gloo-net",
@@ -2060,7 +2060,7 @@ checksum = "6ad15f50a17d7e86af5786f050dac3c624d55d4a0ce932af5252d5c74fc87248"
 dependencies = [
  "libc",
  "neli",
- "windows-sys 0.101.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2080,8 +2080,10 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "login-page"
-version = "0.24.0"
+version = "0.24.1"
 dependencies = [
+ "futures-util",
+ "gloo-timers",
  "leptos",
  "wasm-bindgen-futures",
  "web-sys",
@@ -2091,7 +2093,7 @@ dependencies = [
 
 [[package]]
 name = "look-page"
-version = "0.24.0"
+version = "0.24.1"
 dependencies = [
  "leptos",
  "wstack-look",
@@ -2519,7 +2521,7 @@ dependencies = [
 
 [[package]]
 name = "parts-page"
-version = "0.24.0"
+version = "0.24.1"
 dependencies = [
  "leptos",
  "wstack-look",
@@ -2989,7 +2991,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.101.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3045,7 +3047,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3294,7 +3296,7 @@ dependencies = [
 
 [[package]]
 name = "serve-pages"
-version = "0.24.0"
+version = "0.24.1"
 dependencies = [
  "aide",
  "axum",
@@ -3477,7 +3479,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "state-page"
-version = "0.24.0"
+version = "0.24.1"
 dependencies = [
  "leptos",
  "schemars",
@@ -3606,10 +3608,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.4",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4137,7 +4139,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "view-page"
-version = "0.24.0"
+version = "0.24.1"
 dependencies = [
  "leptos",
  "web-sys",
@@ -4292,7 +4294,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4541,7 +4543,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "wstack-https"
-version = "0.24.0"
+version = "0.24.1"
 dependencies = [
  "axum",
  "axum-server",
@@ -4566,7 +4568,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-listen"
-version = "0.24.0"
+version = "0.24.1"
 dependencies = [
  "js-sys",
  "opus",
@@ -4577,11 +4579,12 @@ dependencies = [
 
 [[package]]
 name = "wstack-login"
-version = "0.24.0"
+version = "0.24.1"
 dependencies = [
  "argon2",
  "axum",
  "gloo-net",
+ "gloo-timers",
  "hmac",
  "local-ip-address",
  "serde",
@@ -4593,11 +4596,12 @@ dependencies = [
  "tower",
  "tracing",
  "tracing-subscriber",
+ "web-sys",
 ]
 
 [[package]]
 name = "wstack-look"
-version = "0.24.0"
+version = "0.24.1"
 dependencies = [
  "js-sys",
  "leptos",
@@ -4607,7 +4611,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-page"
-version = "0.24.0"
+version = "0.24.1"
 dependencies = [
  "axum",
  "http-body-util",
@@ -4617,7 +4621,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-state"
-version = "0.24.0"
+version = "0.24.1"
 dependencies = [
  "aide",
  "axum",
@@ -4642,7 +4646,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-tray"
-version = "0.24.0"
+version = "0.24.1"
 dependencies = [
  "arboard",
  "gtk",
@@ -4663,7 +4667,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-view"
-version = "0.24.0"
+version = "0.24.1"
 dependencies = [
  "axum",
  "bytes",
@@ -4759,9 +4763,9 @@ dependencies = [
 
 [[package]]
 name = "zbus"
-version = "6.9.0"
+version = "6.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e4adc72f1c326825fe21d3f56b348c70f0c300910f33154204b9b661f0803142"
+checksum = "8be2b504253f0d71dd7b6ac3c8e192b8074715b8a1ab368be6701223a8f35788"
 dependencies = [
  "async-trait",
  "bitflags",
@@ -4788,9 +4792,9 @@ dependencies = [
 
 [[package]]
 name = "zbus_macros"
-version = "6.9.0"
+version = "6.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20a1d9475002d1c9c4384c132dc115c530a26780472885d271202e1c7366e375"
+checksum = "18e51f77d7cf7051b9b5857d3e9b96f441b6465aa7b32c50010ee87b67b9b404"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4800,9 +4804,9 @@ dependencies = [
 
 [[package]]
 name = "zbus_utils"
-version = "6.2.0"
+version = "6.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b180774785a9d3ae6695dbf0d0baac91eb4facef62f7be0007d3e3965d86fc6"
+checksum = "a7e8e49bed430910cae6500b5908ba2ed2cecdcf7a1a545a28cf0b7b31bc7434"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4914,19 +4918,19 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zocket"
-version = "0.2.1"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c1011bb7a399425406a26c6f596feccb54832e0aa26faec7281561a5c514cc1"
+checksum = "be8eafa6d56f6eb4297814ce6df32f8a08a4f48a045e6afcc64704ef7c5cb291"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
 name = "zoter"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f443372a23cd604c033c0ada0ac496fab76f72d77bc994ab6a25b71a293bb71b"
+checksum = "b726c9307cab4f40398255f35c4fcab7388ab2a842a1833cef0c33d25c7e35b8"
 dependencies = [
  "libc",
  "tracing",
@@ -4935,14 +4939,14 @@ dependencies = [
 
 [[package]]
 name = "zruntime"
-version = "0.2.5"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "48c0667dd8e1db295f4b839a567215743351653ab1668026f47bf8ebc848eb23"
+checksum = "e2cd8a3fd6e3ebdf7f59450972a15f22d86fb97c6e6b07b574f9c7391ec20e4f"
 dependencies = [
  "futures-core",
  "futures-io",
  "libc",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
  "zocket",
 ]
