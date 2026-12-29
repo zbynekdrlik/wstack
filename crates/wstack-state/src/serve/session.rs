@@ -23,6 +23,8 @@ const ALIVE: Duration = Duration::from_secs(1);
 /// behind a network that stands still, and what it has sent would be done when nobody expects it any
 /// more.
 const SILENCE: Duration = Duration::from_secs(3);
+/// How long a client has to say that it closes too.
+const GOODBYE: Duration = Duration::from_secs(1);
 const NOT_HEARD: End = "the client is not heard";
 const NO_ANSWER: End = "the owner of the state does not answer";
 const LARGEST: usize = 256 * 1024;
@@ -71,7 +73,10 @@ impl<A: Api> Session<A> {
         let watch = match self.start().await {
             Ok(watch) => watch,
             // Everybody comes back twice a second, and the owner may be off for days.
-            Err(end) => return debug!(client = %self.who, "not connected: {end}"),
+            Err(end) => {
+                debug!(client = %self.who, "not connected: {end}");
+                return self.close().await;
+            }
         };
         info!(client = %self.who, "connected");
         let end = match self.talk(watch).await {
@@ -79,6 +84,21 @@ impl<A: Api> Session<A> {
             Err(end) => end,
         };
         info!(client = %self.who, "disconnected: {end}");
+        self.close().await;
+    }
+
+    /// What the client has sent meanwhile is read and not done. Left unread, it would make the system
+    /// break the connection, and the client could lose the last that it was told.
+    async fn close(mut self) {
+        // What the client told last need not wait for its goodbye.
+        self.told = None;
+        let goodbye = async {
+            if self.socket.send(Message::Close(None)).await.is_ok() {
+                while let Some(Ok(_)) = self.socket.recv().await {}
+            }
+        };
+        // One that is not heard any more says none.
+        let _ = timeout(GOODBYE, goodbye).await;
     }
 
     async fn talk(&mut self, mut watch: Watch<A>) -> Result<(), End> {
