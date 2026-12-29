@@ -10,16 +10,35 @@ repository.workspace = true
 # Without a feature there is what the two sides say to each other, and how a client follows it.
 [features]
 link = ["dep:tokio", "dep:tracing"]
+page = [
+  "dep:futures-channel", "dep:futures-util", "dep:gloo-net", "dep:gloo-timers", "dep:js-sys", "dep:leptos",
+  "dep:wasm-bindgen", "dep:web-sys",
+]
 serve = ["link", "dep:aide", "dep:axum", "dep:schemars"]
 
 [dependencies]
 aide = { version = "0.15.1", features = ["axum", "axum-json", "axum-ws", "scalar"], optional = true }
 axum = { version = "0.8.9", features = ["ws"], optional = true }
+futures-channel = { version = "0.3", optional = true }
+futures-util = { version = "0.3", features = ["sink"], optional = true }
+gloo-net = { version = "0.6", default-features = false, features = ["http", "json", "websocket"], optional = true }
+gloo-timers = { version = "0.3", features = ["futures"], optional = true }
+js-sys = { version = "0.3", optional = true }
+leptos = { version = "0.8.23", optional = true }
 schemars = { version = "0.9", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"], optional = true }
 tracing = { version = "0.1", optional = true }
+wasm-bindgen = { version = "0.2", optional = true }
+
+[dependencies.web-sys]
+version = "0.3"
+optional = true
+features = [
+  "AbortController", "AbortSignal", "Document", "EventTarget", "Location", "RequestCache", "RequestRedirect",
+  "ResponseType", "Storage", "Window",
+]
 
 [dev-dependencies]
 futures-util = { version = "0.3", features = ["sink"] }

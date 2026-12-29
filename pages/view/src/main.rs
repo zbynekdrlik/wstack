@@ -1,15 +1,18 @@
-//! A page with a live picture, as an application has it. `?of=name` is the picture of that name.
+//! A page with a live picture, as an application has it. `?of=name` is the picture of that name, and
+//! with `&parts` two canvases show a part of it each.
 
 use leptos::prelude::*;
 use web_sys::UrlSearchParams;
-use wstack_view::page::{Player, Shown};
+use wstack_view::page::{Area, Player, Shown};
+
+fn asked(what: &str) -> Option<String> {
+    let search = window().location().search().unwrap_or_default();
+    UrlSearchParams::new_with_str(&search).ok()?.get(what)
+}
 
 /// The picture asked for, `/ws/picture/name`.
 fn path() -> String {
-    let search = window().location().search().unwrap_or_default();
-    let of = UrlSearchParams::new_with_str(&search).ok();
-    let of = of.and_then(|all| all.get("of")).unwrap_or_default();
-    format!("/ws/picture/{of}")
+    format!("/ws/picture/{}", asked("of").unwrap_or_default())
 }
 
 #[component]
@@ -23,6 +26,29 @@ fn Picture(shown: RwSignal<Shown>) -> impl IntoView {
         }
     });
     view! { <canvas node_ref=canvas aria-label="Picture"></canvas> }
+}
+
+/// The upper half, and the middle one, which has the number of the picture too.
+#[component]
+fn Parts(shown: RwSignal<Shown>) -> impl IntoView {
+    let (upper, middle) = (NodeRef::new(), NodeRef::new());
+    let player = StoredValue::new_local(None);
+    let half = |top| Area {
+        top,
+        height: 0.5,
+        ..Area::WHOLE
+    };
+    Effect::new(move || {
+        if let (Some(upper), Some(middle)) = (upper.get(), middle.get()) {
+            let tell = move |now: &Shown| shown.set(now.clone());
+            let parts = [(upper, half(0.0)), (middle, half(0.25))];
+            player.set_value(Some(Player::of(parts, &path(), tell)));
+        }
+    });
+    view! {
+        <canvas node_ref=upper aria-label="Upper"></canvas>
+        <canvas node_ref=middle aria-label="Middle"></canvas>
+    }
 }
 
 /// Everything that the player tells, for the tests to read.
@@ -62,7 +88,11 @@ fn Page() -> impl IntoView {
     view! {
         <button on:click=move |_| there.update(|there| *there = !*there)>"THERE"</button>
         <Show when=move || there.get()>
-            <Picture shown />
+            {if asked("parts").is_some() {
+                view! { <Parts shown /> }.into_any()
+            } else {
+                view! { <Picture shown /> }.into_any()
+            }}
         </Show>
         <Told shown />
     }

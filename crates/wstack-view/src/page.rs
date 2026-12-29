@@ -20,6 +20,7 @@ use web_sys::HtmlCanvasElement;
 use self::webcodecs::{Canvas2d, EncodedVideoChunk, VideoDecoder, VideoFrame, object};
 use crate::codec;
 use crate::message::{Ask, Message, PICTURE_HEAD, PictureHead, State, WireError};
+pub use crate::rules::Area;
 use crate::rules::{
     CONNECT_MS, Clock, Decoder, Drawn, Facts, Flow, Link, Numbers, Recent, Step, Why, is_silent,
     is_unseen, pause_ms, refused, why,
@@ -34,9 +35,9 @@ const HARDWARE_TRIES: u32 = 2;
 /// A server that says nothing for so long when it is asked how it stands is not there, ms.
 const LOOK_MS: u32 = 5000;
 
-/// A live picture in a canvas, until this is dropped.
+/// A live picture in a canvas or in several, until this is dropped.
 ///
-/// The canvas gets the size of the picture; how large it is on the page is said in CSS. Nothing is
+/// A canvas gets the size of what it shows; how large it is on the page is said in CSS. Nothing is
 /// written over it when no picture comes: the last one stays, and [`Shown::why`] says what to tell.
 pub struct Player {
     work: Shared,
@@ -73,15 +74,27 @@ impl Player {
     /// When the canvas has given another kind of context than 2D before.
     #[must_use]
     pub fn new(canvas: HtmlCanvasElement, path: &str, tell: impl FnMut(&Shown) + 'static) -> Self {
-        let opaque = object(&[("alpha", false.into())]);
-        let context = canvas
-            .get_context_with_context_options("2d", &opaque)
-            .ok()
-            .flatten()
-            .expect("the canvas has a 2D context");
+        Self::of([(canvas, Area::WHOLE)], path, tell)
+    }
+
+    /// The same with several canvases, each with a part of the picture. It is decoded once, and all
+    /// of them get the same picture at once.
+    ///
+    /// # Panics
+    ///
+    /// When a canvas has given another kind of context than 2D before.
+    #[must_use]
+    pub fn of(
+        parts: impl IntoIterator<Item = (HtmlCanvasElement, Area)>,
+        path: &str,
+        tell: impl FnMut(&Shown) + 'static,
+    ) -> Self {
+        let parts = parts
+            .into_iter()
+            .map(|(canvas, area)| Part::new(canvas, area));
         let window = web_sys::window().expect("a page has a window");
         let work = Shared {
-            work: Rc::new(RefCell::new(Work::new(canvas, context.unchecked_into()))),
+            work: Rc::new(RefCell::new(Work::new(parts.collect()))),
             told: Rc::new(RefCell::new(Told {
                 last: None,
                 tell: Box::new(tell),
@@ -165,9 +178,44 @@ impl Shared {
     }
 }
 
-struct Work {
+/// A canvas and what it shows.
+struct Part {
     canvas: HtmlCanvasElement,
     context: Canvas2d,
+    area: Area,
+}
+
+impl Part {
+    fn new(canvas: HtmlCanvasElement, area: Area) -> Self {
+        let opaque = object(&[("alpha", false.into())]);
+        let context = canvas
+            .get_context_with_context_options("2d", &opaque)
+            .ok()
+            .flatten()
+            .expect("the canvas has a 2D context");
+        Self {
+            canvas,
+            context: context.unchecked_into(),
+            area,
+        }
+    }
+
+    fn draw(&self, frame: &VideoFrame) -> Result<(), JsValue> {
+        let (all_width, all_height) = (frame.display_width(), frame.display_height());
+        let [left, top, width, height] = self.area.pixels(all_width, all_height);
+        // setting the size clears the canvas
+        if (self.canvas.width(), self.canvas.height()) != (width, height) {
+            self.canvas.set_width(width);
+            self.canvas.set_height(height);
+        }
+        let [left, top, width, height] = [left, top, width, height].map(f64::from);
+        self.context
+            .draw(frame, left, top, width, height, 0.0, 0.0, width, height)
+    }
+}
+
+struct Work {
+    parts: Vec<Part>,
     ended: bool,
     /// Since when nobody can see the page.
     hidden: Option<f64>,
@@ -478,10 +526,9 @@ fn message(shared: &Shared, bytes: &js_sys::Uint8Array, came: f64) -> bool {
 }
 
 impl Work {
-    fn new(canvas: HtmlCanvasElement, context: Canvas2d) -> Self {
+    fn new(parts: Vec<Part>) -> Self {
         Self {
-            canvas,
-            context,
+            parts,
             ended: false,
             hidden: None,
             asleep: false,
@@ -676,13 +723,7 @@ impl Work {
 
     fn draw(&mut self, frame: &VideoFrame) {
         let at = frame.timestamp() as u32;
-        let (width, height) = (frame.display_width(), frame.display_height());
-        // setting the size clears the canvas
-        if (self.canvas.width(), self.canvas.height()) != (width, height) {
-            self.canvas.set_width(width);
-            self.canvas.set_height(height);
-        }
-        let drawn = self.context.draw(frame, 0.0, 0.0);
+        let drawn: Result<(), _> = self.parts.iter().try_for_each(|part| part.draw(frame));
         frame.close();
         if let Err(e) = drawn {
             return log(&format!("not drawn: {e:?}"));

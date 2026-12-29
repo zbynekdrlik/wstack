@@ -6,15 +6,20 @@
 //! - Without a feature: the messages, and [`Follower`], with which a page or a program follows them.
 //! - `link`: the way from the server to whoever owns the state, in the same program or at a socket.
 //! - `serve`: the server's side, over HTTP and WebSocket, with a description of both.
+//! - `page`: a page's side, for Leptos 0.8.
 
 mod follow;
 #[cfg(feature = "link")]
 mod link;
 mod messages;
+#[cfg(feature = "page")]
+pub mod page;
 #[cfg(feature = "serve")]
 mod serve;
 #[cfg(all(feature = "link", unix))]
 mod socket;
+#[cfg(feature = "page")]
+mod talk;
 
 use std::fmt::Debug;
 

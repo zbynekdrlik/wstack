@@ -437,9 +437,90 @@ pub fn pause_ms(attempts: u32) -> u32 {
     (250 << attempts.min(4)).min(3000)
 }
 
+/// A part of the picture, in shares of its width and height, so that it holds for every size of the
+/// picture.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Area {
+    pub left: f64,
+    pub top: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl Area {
+    pub const WHOLE: Self = Self {
+        left: 0.0,
+        top: 0.0,
+        width: 1.0,
+        height: 1.0,
+    };
+
+    /// Which pixels of a picture of this size are in it: left, top, width, height. They are whole
+    /// ones, so that nothing of what is beside it is mixed in, and two areas that touch leave none
+    /// out. There is always one.
+    #[must_use]
+    pub fn pixels(self, width: u32, height: u32) -> [u32; 4] {
+        let along = |from: f64, share: f64, all: u32| {
+            // Where one ends and the next begins is not the same number to the last digit.
+            let near = |line: f64| (line * 1e6).round() / 1e6;
+            let at = |share: f64| near(share.clamp(0.0, 1.0) * f64::from(all)).round() as u32;
+            let first = at(from).min(all.saturating_sub(1));
+            (first, at(from + share).saturating_sub(first).max(1))
+        };
+        let (left, width) = along(self.left, self.width, width);
+        let (top, height) = along(self.top, self.height, height);
+        [left, top, width, height]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parts_of_a_picture_are_whole_pixels_of_it() {
+        assert_eq!(Area::WHOLE.pixels(1280, 1440), [0, 0, 1280, 1440]);
+        let row = |top, height| Area {
+            top,
+            height,
+            ..Area::WHOLE
+        };
+        assert_eq!(row(0.0, 0.5).pixels(1280, 1440), [0, 0, 1280, 720]);
+        assert_eq!(row(0.5, 0.5).pixels(1280, 1440), [0, 720, 1280, 720]);
+        // Three that touch leave no line out, whatever the size.
+        for height in [3, 10, 719, 1081] {
+            let thirds = [0.0, 1.0 / 3.0, 2.0 / 3.0].map(|top| row(top, 1.0 / 3.0));
+            let mut next = 0;
+            for [_, top, _, lines] in thirds.map(|it| it.pixels(8, height)) {
+                assert_eq!(top, next);
+                next += lines;
+            }
+            assert_eq!(next, height);
+        }
+        // 0.1 + 0.35 is a little less than 0.45, and 364.5 lines lie between.
+        assert_eq!(row(0.1, 0.35).pixels(8, 810), [0, 81, 8, 284]);
+        assert_eq!(row(0.45, 0.1).pixels(8, 810), [0, 365, 8, 81]);
+        let column = Area {
+            left: 0.25,
+            width: 0.5,
+            ..Area::WHOLE
+        };
+        assert_eq!(column.pixels(100, 10), [25, 0, 50, 10]);
+    }
+
+    #[test]
+    fn an_area_never_leaves_the_picture_and_is_never_empty() {
+        let area = |left, width| Area {
+            left,
+            width,
+            ..Area::WHOLE
+        };
+        assert_eq!(area(-1.0, 1.5).pixels(100, 10), [0, 0, 50, 10]);
+        assert_eq!(area(0.9, 0.9).pixels(100, 10), [90, 0, 10, 10]);
+        assert_eq!(area(1.0, 1.0).pixels(100, 10), [99, 0, 1, 10]);
+        assert_eq!(area(0.5, 0.0).pixels(100, 10), [50, 0, 1, 10]);
+        assert_eq!(area(f64::NAN, 1.0).pixels(100, 10), [0, 0, 1, 10]);
+    }
     use crate::message::Codec;
 
     fn head(number: u64, key: bool) -> PictureHead {
