@@ -48,7 +48,11 @@ impl Icon {
     }
 
     pub fn set_picture(&mut self, picture: &Picture) -> io::Result<()> {
+        let before = self.pictures.count;
         let name = self.pictures.name(picture)?;
+        if self.pictures.count != before {
+            look_again();
+        }
         self.indicator.set_icon_full(&name, "tray icon");
         Ok(())
     }
@@ -57,6 +61,25 @@ impl Icon {
     #[allow(clippy::unused_self, clippy::unnecessary_wraps)] // As on Windows.
     pub fn set_over(&self, _over: &str) -> io::Result<()> {
         Ok(())
+    }
+}
+
+/// Has GTK read its folders anew. By itself it looks only every few seconds whether there is a new file,
+/// and until then it draws a sign for a picture that is missing. It may stay for hours: until the
+/// next change.
+#[allow(unsafe_code)] // The library has only a way to add a place.
+fn look_again() {
+    let (mut places, mut count) = (std::ptr::null_mut(), 0);
+    // SAFETY: on the thread of GTK, which `run` has started. The list is ours and is freed once; the
+    // theme is GTK's own, or nothing without a screen.
+    unsafe {
+        let theme = gtk::ffi::gtk_icon_theme_get_default();
+        if theme.is_null() {
+            return;
+        }
+        gtk::ffi::gtk_icon_theme_get_search_path(theme, &mut places, &mut count);
+        gtk::ffi::gtk_icon_theme_set_search_path(theme, places.cast(), count);
+        gtk::glib::ffi::g_strfreev(places);
     }
 }
 
@@ -102,7 +125,12 @@ impl Pictures {
         let name = format!("picture-{}-{}", std::process::id(), self.count);
         self.count += 1;
         fs::create_dir_all(&self.folder)?;
-        write(picture, &self.file(&name))?;
+        let file = self.file(&name);
+        if let Err(error) = write(picture, &file) {
+            // It is tried again and again, each time under a new name.
+            let _ = fs::remove_file(file);
+            return Err(error);
+        }
         self.kept.push((picture.clone(), name.clone()));
         if self.kept.len() > MOST {
             let (_, oldest) = self.kept.remove(0);
@@ -179,6 +207,16 @@ mod tests {
         let name = pictures.name(&picture(1)).unwrap();
         assert!(pictures.file(&name).is_file());
         assert_eq!(files(&pictures), 1);
+    }
+
+    #[test]
+    fn a_picture_that_cannot_be_written_leaves_no_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut pictures = Pictures::new(folder.path().join("pictures"));
+        // Nothing can be written of it.
+        let nothing = Picture::draw(0, |_, _| None);
+        assert!(pictures.name(&nothing).is_err());
+        assert_eq!((files(&pictures), pictures.kept.len()), (0, 0));
     }
 
     #[test]
