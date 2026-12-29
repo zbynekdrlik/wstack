@@ -32,6 +32,8 @@ const TICK_MS: u32 = 250;
 const CLOCK_EVERY: u32 = 8;
 /// So many failures of the hardware decoder and the software one gets the picture.
 const HARDWARE_TRIES: u32 = 2;
+/// So many failures without one picture and the browser has no decoder for it, whatever it says.
+const TRIES: u32 = 6;
 /// A server that says nothing for so long when it is asked how it stands is not there, ms.
 const LOOK_MS: u32 = 5000;
 
@@ -248,6 +250,10 @@ struct Work {
     /// The browser is being asked about it.
     choosing: bool,
     hardware_failures: u32,
+    /// Of any decoder for this kind of stream, until it gives a first picture.
+    failures: u32,
+    /// Pictures of this kind were drawn. One that worked is tried for ever.
+    has_drawn: bool,
     /// Counts up through all decoders; the browser gives it back with the picture.
     timestamp: u32,
 }
@@ -397,6 +403,11 @@ fn connect(shared: &Shared) {
             work.flow.new_connection();
             work.recent = Recent::default();
             work.clock = Clock::default();
+            if work.failures >= TRIES {
+                // It may have been this computer, and it is worth another try.
+                work.failures = 0;
+                work.chosen = None;
+            }
             work.ask(Ask::Seen(0));
             work.trying = false;
             work.heard = now();
@@ -550,6 +561,8 @@ impl Work {
             chosen: None,
             choosing: false,
             hardware_failures: 0,
+            failures: 0,
+            has_drawn: false,
             timestamp: 0,
         }
     }
@@ -714,6 +727,8 @@ impl Work {
             let mut work = shared.work.borrow_mut();
             work.choosing = false;
             work.hardware_failures = 0;
+            work.failures = 0;
+            work.has_drawn = false;
             work.chosen = Some((stream, found));
             work.ask(Ask::Key);
             drop(work);
@@ -728,6 +743,8 @@ impl Work {
         if let Err(e) = drawn {
             return log(&format!("not drawn: {e:?}"));
         }
+        self.failures = 0;
+        self.has_drawn = true;
         let Some(running) = &mut self.decoder else {
             return;
         };
@@ -779,6 +796,16 @@ impl Work {
             self.hardware_failures += 1;
         }
         self.stop_decoder();
+        if !self.has_drawn {
+            self.failures += 1;
+        }
+        if self.failures >= TRIES
+            && let Some((stream, decoder)) = &mut self.chosen
+        {
+            log(&format!("given up: no picture of {stream:?}"));
+            *decoder = Decoder::None;
+            return;
+        }
         self.ask(Ask::Key);
     }
 

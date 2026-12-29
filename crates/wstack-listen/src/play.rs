@@ -120,6 +120,7 @@ pub fn player() -> Player {
         1 => Player::Sounds,
         2 => Player::Stopped,
         3 => Player::Fault,
+        4 => Player::Never,
         _ => Player::Starts,
     }
 }

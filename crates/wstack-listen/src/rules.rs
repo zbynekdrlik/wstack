@@ -35,6 +35,8 @@ pub enum Player {
     Stopped,
     /// It cannot play what comes.
     Fault,
+    /// It tried often enough and never could.
+    Never,
 }
 
 /// Where the listening stands.
@@ -59,6 +61,8 @@ pub enum Phase {
     TooOld,
     /// The page was not opened with `https`.
     NotSecure,
+    /// The browser said that it can play it, and cannot.
+    NotPlayable,
     /// No connection ever opened.
     NoServer,
 }
@@ -98,7 +102,12 @@ impl Listen {
     pub fn is_on(&self) -> bool {
         !matches!(
             self.phase,
-            Phase::Off | Phase::Ended(_) | Phase::TooOld | Phase::NotSecure | Phase::NoServer
+            Phase::Off
+                | Phase::Ended(_)
+                | Phase::TooOld
+                | Phase::NotSecure
+                | Phase::NotPlayable
+                | Phase::NoServer
         )
     }
 
@@ -130,15 +139,18 @@ impl Listen {
     }
 
     /// A packet came, and so it stands with the player.
-    pub fn packet(&mut self, player: Player) {
+    #[must_use = "a player that never plays has to be ended"]
+    pub fn packet(&mut self, player: Player) -> Vec<Act> {
         if self.is_on() {
             self.phase = match player {
                 Player::Starts => Phase::Opening,
                 Player::Sounds => Phase::Playing,
                 Player::Stopped => Phase::Stopped,
                 Player::Fault => Phase::Fault,
+                Player::Never => return self.end(Phase::NotPlayable),
             };
         }
+        Vec::new()
     }
 
     /// The server said why there is nothing to hear. An empty word says only that it is there.
