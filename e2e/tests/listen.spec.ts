@@ -160,6 +160,76 @@ test('a browser that cannot play says which it is', async ({ page }) => {
   await expect(page.getByRole('status')).toHaveText('NotSecure');
 });
 
+/** A browser that promises Opus and then has none, but for what `reads` takes. */
+const failing = (page: Page, reads: 'nothing' | 'with a head' | 'the first hundred') =>
+  page.addInitScript((reads) => {
+    const Real = window.AudioDecoder;
+    const seen = Object.assign(window, { decoders: 0 });
+    let packets = 0;
+    window.AudioDecoder = class extends Real {
+      private takes = false;
+      private readonly tell: WebCodecsErrorCallback;
+      constructor(init: AudioDecoderInit) {
+        super(init);
+        this.tell = init.error;
+        seen.decoders++;
+      }
+      configure(config: AudioDecoderConfig) {
+        this.takes = reads === 'with a head' && config.description !== undefined;
+        super.configure(config);
+      }
+      decode(chunk: EncodedAudioChunk) {
+        const isFirst = reads === 'the first hundred' && ++packets <= 100;
+        if (this.takes || isFirst) return super.decode(chunk);
+        this.close();
+        this.tell(new DOMException('Decode error', 'EncodingError'));
+      }
+    };
+  }, reads);
+const decoders = (page: Page) =>
+  page.evaluate(() => (window as unknown as { decoders: number }).decoders);
+
+test('a browser that promises Opus and has none is given up', async ({ page }) => {
+  await failing(page, 'nothing');
+  await page.goto('/');
+  const status = page.getByRole('status');
+  await page.getByRole('button', { name: 'LISTEN' }).click();
+  await expect(status).toHaveText('NotPlayable');
+  const tried = await decoders(page);
+  expect(tried).toBeLessThan(30);
+  await page.waitForTimeout(500);
+  expect(await decoders(page)).toBe(tried);
+  expect(await player(page)).toBeNull();
+  // Once, and not for each packet.
+  expect(said).toEqual([expect.stringMatching(/^\[listen\] EncodingError: Decode error/)]);
+  said = [];
+});
+
+test('a browser that wants to be told what Opus it is gets that', async ({ page }) => {
+  await failing(page, 'with a head');
+  await page.goto('/');
+  await page.getByRole('button', { name: 'LISTEN' }).click();
+  await expect(page.getByRole('status')).toHaveText('Playing');
+  await expect.poll(() => played(page)).toBeGreaterThan(100);
+  // The form that worked stays.
+  expect(await decoders(page)).toBe(2);
+  expect(said).toHaveLength(1);
+  said = [];
+});
+
+test('a player that has played is not given up', async ({ page }) => {
+  await failing(page, 'the first hundred');
+  await page.goto('/');
+  const status = page.getByRole('status');
+  await page.getByRole('button', { name: 'LISTEN' }).click();
+  await expect(status).toHaveText('Playing');
+  await expect(status).toHaveText('Fault');
+  await expect.poll(() => decoders(page)).toBeGreaterThan(60);
+  await expect(status).toHaveText('Fault');
+  expect(said).toHaveLength(1);
+  said = [];
+});
+
 test('a connection that died without a word is made again', async ({ page }) => {
   let connections = 0;
   let deaf = false;

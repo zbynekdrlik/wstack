@@ -225,12 +225,12 @@ mod tests {
         let mut listen = pressed();
         listen.opened();
         assert!(listen.is_on());
-        listen.packet(Player::Sounds);
+        assert_eq!(listen.packet(Player::Sounds), []);
         assert_eq!(*listen.phase(), Phase::Playing);
         assert_eq!(listen.press(Can::Play), END);
         assert_eq!(*listen.phase(), Phase::Off);
         // What still comes changes nothing.
-        listen.packet(Player::Sounds);
+        assert_eq!(listen.packet(Player::Sounds), []);
         listen.told("off".into());
         assert_eq!(listen.closed(), []);
         assert_eq!(*listen.phase(), Phase::Off);
@@ -242,7 +242,7 @@ mod tests {
         listen.told("the mixer is off".into());
         assert_eq!(*listen.phase(), Phase::Silent("the mixer is off".into()));
         assert!(listen.is_on());
-        listen.packet(Player::Sounds);
+        assert_eq!(listen.packet(Player::Sounds), []);
         assert_eq!(*listen.phase(), Phase::Playing);
         listen.told(String::new());
         assert_eq!(*listen.phase(), Phase::Playing, "it is only there");
@@ -257,11 +257,24 @@ mod tests {
             (Player::Fault, Phase::Fault),
             (Player::Sounds, Phase::Playing),
         ] {
-            listen.packet(player);
+            assert_eq!(listen.packet(player), []);
             assert_eq!(*listen.phase(), phase);
             // So that the key ends it.
             assert!(listen.is_on(), "{phase:?}");
         }
+    }
+
+    #[test]
+    fn a_player_that_never_played_anything_is_given_up() {
+        let mut listen = pressed();
+        assert_eq!(listen.packet(Player::Fault), []);
+        assert!(listen.is_on(), "it is tried again");
+        assert_eq!(listen.packet(Player::Never), END);
+        assert_eq!(*listen.phase(), Phase::NotPlayable);
+        assert!(!listen.is_on());
+        assert_eq!(listen.packet(Player::Never), []);
+        assert_eq!(listen.closed(), []);
+        assert_eq!(listen.press(Can::Play), [Act::Play, Act::Open]);
     }
 
     #[test]
@@ -292,7 +305,7 @@ mod tests {
         }
         listen.opened();
         assert_eq!(*listen.phase(), Phase::Opening, "it is there again");
-        listen.packet(Player::Sounds);
+        assert_eq!(listen.packet(Player::Sounds), []);
         listen.opened();
         assert_eq!(*listen.phase(), Phase::Playing);
     }

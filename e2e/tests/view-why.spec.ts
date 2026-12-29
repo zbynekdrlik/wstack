@@ -38,6 +38,44 @@ test('a browser that cannot decode this stream says so', async ({ page }, info) 
   expect(said).toEqual([]);
 });
 
+test('a browser that promises this stream and has no decoder says so', async ({ page }, info) => {
+  const said = listen(page);
+  await page.addInitScript(() => {
+    const Real = window.VideoDecoder;
+    const seen = Object.assign(window, { decoders: 0 });
+    window.VideoDecoder = class extends Real {
+      private readonly tell: WebCodecsErrorCallback;
+      constructor(init: VideoDecoderInit) {
+        super(init);
+        this.tell = init.error;
+        seen.decoders++;
+      }
+      static async isConfigSupported(config: VideoDecoderConfig) {
+        return { supported: true, config };
+      }
+      decode() {
+        this.close();
+        // Not from inside this call, as a browser does it.
+        queueMicrotask(() => this.tell(new DOMException('Decode error', 'EncodingError')));
+      }
+    };
+  });
+  const picture = new Picture(page, info);
+  await picture.is('play');
+  await picture.open();
+  await expect(picture.told('Why')).toHaveText('NotThisCodec');
+  await expect(picture.told('Decoder')).toHaveText('None');
+  const decoders = () => page.evaluate(() => (window as unknown as { decoders: number }).decoders);
+  const tried = await decoders();
+  await page.waitForTimeout(1500);
+  expect(await decoders()).toBe(tried);
+  // It may have been the computer: a new connection tries it again.
+  await picture.is('end');
+  await expect.poll(decoders, { timeout: 15_000 }).toBeGreaterThan(tried);
+  await picture.is('kill');
+  expect(said).toEqual([]);
+});
+
 for (const [of, why, words] of [
   ['locked', 'NotLoggedIn', /401|Authentication failed/],
   ['nothing', 'NotThere', /404/],
