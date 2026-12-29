@@ -310,7 +310,7 @@ test('who has to sign in again gets the page for it', async ({ page, server }) =
     // The page itself is where the person signs in.
     if (route.request().resourceType() === 'document') isSignedIn = true;
     if (isSignedIn) return route.continue();
-    return route.fulfill({ status: 302, headers: { location: 'https://sign-in.example.org/' } });
+    return route.continue({ url: `${server.address}/elsewhere` });
   });
   await press(page, 'GET');
   await expect.poll(() => loads).toBe(1);
@@ -325,7 +325,7 @@ test('a sign-in that runs out again loads the page again', async ({ page, server
   await page.route('**/api/v1/state', (route) =>
     isSignedIn
       ? route.continue()
-      : route.fulfill({ status: 302, headers: { location: 'https://sign-in.example.org/' } }),
+      : route.continue({ url: `${server.address}/elsewhere` }),
   );
   await press(page, 'GET');
   await expect.poll(() => loads).toBe(1);
@@ -348,7 +348,7 @@ test('a sign-in that does not help loads the page once for each address, and no 
   page.on('load', () => loads++);
   // Somebody on the way lets the page through, and nothing of what it asks for.
   await page.route('**/api/**', (route) =>
-    route.fulfill({ status: 302, headers: { location: 'https://sign-in.example.org/' } }),
+    route.continue({ url: `${server.address}/elsewhere` }),
   );
   await page.routeWebSocket(/\/api\/v1\/ws$/, (socket) => void socket.close());
   let looks = 0;
@@ -366,7 +366,7 @@ test('one address behind a sign-in loads the page only once, though others answe
   let loads = 0;
   page.on('load', () => loads++);
   await page.route('**/api/v1/state', (route) =>
-    route.fulfill({ status: 302, headers: { location: 'https://sign-in.example.org/' } }),
+    route.continue({ url: `${server.address}/elsewhere` }),
   );
   await press(page, 'GET');
   await expect.poll(() => loads).toBe(1);

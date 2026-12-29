@@ -3307,6 +3307,7 @@ dependencies = [
  "wstack-listen",
  "wstack-login",
  "wstack-look",
+ "wstack-page",
  "wstack-state",
  "wstack-view",
 ]

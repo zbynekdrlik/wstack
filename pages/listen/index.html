@@ -9,5 +9,11 @@
      from the same server. An application needs the same. -->
 <link data-trunk rel="rust" href="Cargo.toml" data-integrity="none">
 </head>
-<body></body>
+<body>
+<p id="loading">Loading…</p>
+<div id="failed" hidden>
+<p>The page did not load.</p>
+<button onclick="location.reload()">Try again</button>
+</div>
+</body>
 </html>

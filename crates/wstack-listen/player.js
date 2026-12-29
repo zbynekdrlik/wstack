@@ -146,8 +146,11 @@ function fail(it, error) {
 }
 
 function undecoded(it, error) {
-  if (it.failures++ === 0) fail(it, error);
-  else it.error = String(error);
+  it.failures++;
+  // The first may only have wanted the other form, and a row of them is one fault.
+  const first = it.played > 0 ? 1 : 2;
+  if (it.failures === first) fail(it, error);
+  else if (it.failures > first) it.error = String(error);
   // One that has played had it, and may have it again.
   if (it.played > 0) return;
   it.head = !it.head;

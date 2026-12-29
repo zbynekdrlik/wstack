@@ -19,6 +19,7 @@ tower-http = { version = "0.6", features = ["fs", "set-header"] }
 wstack-listen = { path = "../../crates/wstack-listen", features = ["encode", "send"] }
 wstack-login = { path = "../../crates/wstack-login", features = ["serve"] }
 wstack-look = { path = "../../crates/wstack-look", default-features = false }
+wstack-page = { path = "../../crates/wstack-page" }
 wstack-state = { path = "../../crates/wstack-state", features = ["serve"] }
 wstack-view = { path = "../../crates/wstack-view", features = ["serve"] }
 

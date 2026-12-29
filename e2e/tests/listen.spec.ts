@@ -213,8 +213,6 @@ test('a browser that wants to be told what Opus it is gets that', async ({ page 
   await expect.poll(() => played(page)).toBeGreaterThan(100);
   // The form that worked stays.
   expect(await decoders(page)).toBe(2);
-  expect(said).toHaveLength(1);
-  said = [];
 });
 
 test('a player that has played is not given up', async ({ page }) => {
