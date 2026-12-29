@@ -1,10 +1,10 @@
 //! An application's icon, as small as it can be: the tests start it. It asks the address it is
-//! given, `--end` ends the one that runs, `--panel` has no menu, and `--many` has a new picture all
+//! given, `--application` is one of the rig at the server it is given, `--end` ends the one that runs, `--panel` has no menu, and `--many` has a new picture all
 //! the time.
 
 use std::ops::ControlFlow;
 use std::process::ExitCode;
-use wstack_tray::{Ended, Line, Picture, Shown, Tray, ask, copy, open};
+use wstack_tray::{Application, Ended, Line, Picture, Shown, Tray, ask, copy, open};
 
 const NAME: &str = "wstack-tray-example";
 const PAGE: &str = "https://page.example.org/?a=1&b=2";
@@ -49,6 +49,7 @@ fn shown(colour: [u8; 3], told: &str) -> Shown<Do> {
 fn main() -> ExitCode {
     let first = std::env::args().nth(1).unwrap_or_default();
     match first.as_str() {
+        "--application" => return application(),
         "--end" => return end(),
         "--panel" => return panel(),
         "--many" => return many(),
@@ -75,6 +76,25 @@ fn main() -> ExitCode {
         Ok(Ended::ByHand) => ExitCode::SUCCESS,
         Ok(Ended::ThereIsOne) => ExitCode::from(3),
         Ok(Ended::ByProgram) => ExitCode::from(6),
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn application() -> ExitCode {
+    let server = std::env::args().nth(2).unwrap_or_default();
+    let page = std::env::args().nth(3);
+    let application = Application {
+        name: "example",
+        program: "wstack-tray-application",
+        server: &server,
+        page: page.as_deref(),
+        picture: |x: u32, y: u32| (x > 2 && y > 2).then_some([0, 160, 80]),
+    };
+    match application.run() {
+        Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");
             ExitCode::FAILURE

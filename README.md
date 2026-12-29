@@ -180,6 +180,19 @@ What is pressed without a connection is not done later. `ask` in place of `send`
 
 The icon beside the clock is a program of its own in the user's session, with the words and the picture of the application: [its example](crates/wstack-tray/examples/tray.rs). Its menu is given anew with each look at the application, and only what is different in it is changed.
 
+An application of the rig, which says at `/api/status` how it is, has the words, the colours and the menu ready, in Slovak:
+
+```rust
+let ended = Application {
+    name: "example",
+    program: env!("CARGO_BIN_NAME"),
+    server: &args.server,       // 127.0.0.1:8080
+    page: args.url.as_deref(),  // as others open it; without it, the server's
+    picture: pixel,             // fn(x, y) -> Option<[u8; 3]>, 32 by 32
+}
+.run(); // an icon that is there already is an error, so systemd tries again
+```
+
 The controls draw the numbers they are given, and give back what somebody sets:
 
 ```rust

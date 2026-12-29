@@ -1,7 +1,7 @@
 //! The icon as somebody has it: the example runs on a desktop of its own, with a bar that shows icons.
 #![cfg(target_os = "linux")]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, Permissions};
 use std::future::poll_fn;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -122,7 +122,7 @@ fn serve(says: Arc<Mutex<Option<String>>>) -> String {
             }
         }
     });
-    format!("http://{address}/api/status")
+    address
 }
 
 /// The example on this desktop, as if the process `started` was the one that systemd has started.
@@ -154,11 +154,14 @@ fn desktop() -> ([Process; 2], String, String) {
 impl Desk {
     /// The icon as systemd starts it.
     fn new(says: &str) -> Self {
-        Self::with(says, "$$")
+        Self::with(says, "$$", |server| {
+            vec![format!("http://{server}/api/status")]
+        })
     }
 
-    /// `started` is the process that systemd has started.
-    fn with(says: &str, started: &str) -> Self {
+    /// `started` is the process that systemd has started, and `arguments` those of the example for
+    /// this server.
+    fn with(says: &str, started: &str, arguments: fn(&str) -> Vec<String>) -> Self {
         let folder = tempfile::tempdir().unwrap();
         let (others, screen, address) = desktop();
         let (hears, icons) = channel();
@@ -187,7 +190,9 @@ impl Desk {
         let path = format!("{}:/usr/bin:/bin", folder.path().display());
         let says = Arc::new(Mutex::new(Some(says.to_owned())));
         let mut tray = start(started, &screen, &address, folder.path());
-        let tray = tray.arg(serve(Arc::clone(&says))).env("PATH", path);
+        let tray = tray
+            .args(arguments(&serve(Arc::clone(&says))))
+            .env("PATH", path);
         let tray = Process(tray.spawn().unwrap());
         // The bar comes when the icon is on the bus. The library (0.5.93) never tells a bar of its icon when it
         // hears of the bar a moment before it has the bus itself.
@@ -219,11 +224,6 @@ impl Desk {
             block_on(proxy.build()).unwrap()
         };
         let item: Proxy<'static> = proxy(path.into(), "org.kde.StatusNotifierItem");
-        // A bar keeps by it which icons are shown, so it is the same after each start.
-        let id: String = block_on(item.get_property("Id")).unwrap();
-        assert_eq!(id, "tray-icon tray app wstack-tray-example");
-        let title: String = block_on(item.get_property("Title")).unwrap();
-        assert_eq!(title, "The example");
         let menu: OwnedObjectPath = block_on(item.get_property("Menu")).unwrap();
         (proxy(menu.to_string(), "com.canonical.dbusmenu"), item)
     }
@@ -241,6 +241,12 @@ impl Desk {
     fn run(&self) -> PathBuf {
         self.folder.path().join("run")
     }
+}
+
+/// The name of the icon for the bar, which keeps by it which icons are shown, so it is the same after
+/// each start, and the one for people.
+fn names(icon: &Proxy<'_>) -> [String; 2] {
+    ["Id", "Title"].map(|name| block_on(icon.get_property(name)).unwrap())
 }
 
 /// The word in the next of these signals of the icon.
@@ -357,6 +363,8 @@ fn until(what: &str, mut is: impl FnMut() -> bool) {
 fn its_menu_says_how_the_application_is_and_does_what_it_is_given() {
     let mut desk = Desk::new(r#""all is well""#);
     let (menu, icon) = desk.menu();
+    let expected = ["tray-icon tray app wstack-tray-example", "The example"];
+    assert_eq!(names(&icon), expected);
     let pictures: String = block_on(icon.get_property("IconThemePath")).unwrap();
     let own = desk.folder.path().join(PICTURES);
     let is_own = Path::new(&pictures).starts_with(&own);
@@ -447,10 +455,84 @@ fn its_menu_says_how_the_application_is_and_does_what_it_is_given() {
     assert!(desk.tray.0.wait().unwrap().success());
 }
 
+const WELL: &str =
+    r#"{"app":"example","version":"1.2.3","health":"ok","problems":[],"state":"on"}"#;
+
+#[test]
+fn an_application_of_the_rig_has_its_words_its_point_and_its_menu() {
+    let arguments = |server: &str| ["--application", server, PAGE].map(String::from).to_vec();
+    let mut desk = Desk::with(WELL, "1", arguments);
+    let (menu, icon) = desk.menu();
+    let expected = ["tray-icon tray app wstack-tray-application", "example"];
+    assert_eq!(names(&icon), expected);
+    let labels = || -> Vec<_> { all_lines(&menu).into_iter().map(|line| line.1).collect() };
+    // The picture that goes with the line.
+    let picture = |line: &str| -> String {
+        until(line, || labels().first().is_some_and(|first| first == line));
+        block_on(icon.get_property("IconName")).unwrap()
+    };
+    let well = picture("example 1.2.3 beží");
+    let expected = [
+        "example 1.2.3 beží",
+        "",
+        "Otvoriť example",
+        "Kopírovať adresu",
+        "",
+        "Skryť ikonu (example beží ďalej)",
+    ];
+    assert_eq!(labels(), expected);
+    let says = |text: Option<String>| *desk.says.lock().unwrap() = text;
+    says(Some(WELL.replace("\"on\"", "\"off\"")));
+    let off = picture("example je vypnutý");
+    says(None);
+    let gone = picture("example neodpovedá");
+    let late = WELL.replace("[]", "[\"A & B mešká\"]");
+    says(Some(late.replace("ok", "warn")));
+    let warned = picture("example: A & B mešká");
+    let all = HashSet::from([&well, &off, &gone, &warned]);
+    assert_eq!(all.len(), 4, "each has its own");
+
+    // systemd starts it again, until the other one is gone.
+    let mut second = start("1", &desk.screen, &desk.address, desk.folder.path());
+    let second = second.args(["--application", "127.0.0.1:1"]);
+    assert_eq!(second.status().unwrap().code(), Some(1));
+
+    click(&menu, "Otvoriť example");
+    assert_eq!(desk.opened(), format!("--new-window {PAGE}\n"));
+    click(&menu, "Kopírovať adresu");
+    until("nothing was copied", || {
+        copied(&desk.screen).as_deref() == Some(PAGE)
+    });
+    click(&menu, "Skryť ikonu (example beží ďalej)");
+    until("it did not end", || {
+        desk.tray.0.try_wait().unwrap().is_some()
+    });
+    assert!(desk.tray.0.wait().unwrap().success());
+}
+
+#[test]
+fn without_a_page_it_is_the_one_of_the_server() {
+    let arguments = |server: &str| ["--application", server].map(String::from).to_vec();
+    let desk = Desk::with(WELL, "1", arguments);
+    let (menu, _) = desk.menu();
+    click(&menu, "Otvoriť example");
+    let opened = desk.opened();
+    let page = opened
+        .trim_end()
+        .strip_prefix("--new-window http://127.0.0.1:");
+    let port = page.and_then(|page| page.strip_suffix('/'));
+    assert!(
+        port.is_some_and(|port| port.parse::<u16>().is_ok()),
+        "{opened}"
+    );
+}
+
 /// Whoever starts it in a terminal has the number of the terminal's process there.
 #[test]
 fn started_by_hand_it_opens_the_page_itself() {
-    let desk = Desk::with(r#""x""#, "1");
+    let desk = Desk::with(r#""x""#, "1", |server| {
+        vec![format!("http://{server}/api/status")]
+    });
     let (menu, _) = desk.menu();
     click(&menu, "Open");
     assert_eq!(desk.opened(), format!("--new-window {PAGE}\n"));
