@@ -188,3 +188,26 @@ async fn what_the_application_asks_is_answered_or_not_known() {
     let other = link.ask::<Hours>(Ask::Moon).await.unwrap_err();
     assert_eq!(other.error.code, Why::NotSupported);
 }
+
+/// An owner writes into its log what it is asked for.
+#[tokio::test]
+async fn a_question_says_what_it_is() {
+    let (link, mut requests) = Link::<Lamp>::new();
+    let level = Told::Level { watts: Watts(1.5) };
+    tokio::spawn(async move {
+        link.command(percent(1)).await;
+        let _ = link.watch().await;
+        link.tell(level).await;
+        let _ = link.ask::<Hours>(Ask::Hours).await;
+    });
+    let level = "Told(Level { watts: Watts(1.5) })";
+    for said in [
+        "Command(Percent { percent: 1 })",
+        "Watch",
+        level,
+        "Ask(Hours)",
+    ] {
+        // Without an answer the next one comes at once.
+        assert_eq!(format!("{:?}", requests.recv().await.unwrap()), said);
+    }
+}
