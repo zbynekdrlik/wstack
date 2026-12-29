@@ -23,6 +23,8 @@ ureq = { version = "3", default-features = false, features = ["json"] }
 # Those that `tray-icon` has.
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
+libappindicator = "0.10"
+png = "0.18"
 
 [target.'cfg(windows)'.dependencies]
 arboard = { version = "3", default-features = false }

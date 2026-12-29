@@ -4494,6 +4494,8 @@ version = "0.18.1"
 dependencies = [
  "arboard",
  "gtk",
+ "libappindicator",
+ "png",
  "pollster",
  "serde",
  "tempfile",

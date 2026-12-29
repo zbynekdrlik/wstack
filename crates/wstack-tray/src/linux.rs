@@ -1,5 +1,9 @@
 //! Linux: GTK's loop, and a bar that shows icons.
 
+mod icon;
+
+pub use icon::Icon;
+
 use crate::bar::{Bar, TURN};
 use crate::{Ended, Tray, Turn};
 use gtk::glib::{self, ControlFlow};
@@ -11,13 +15,16 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 use std::rc::Rc;
 
-pub fn run<A: Clone + PartialEq + 'static>(tray: Tray<A>, turn: Turn<A>) -> io::Result<Ended> {
-    // The session has this folder; without a session there is no icon either.
+/// The session has this folder; without a session there is no icon either.
+fn folder() -> io::Result<PathBuf> {
     let folder = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
-    let folder = folder.ok_or_else(|| io::Error::other("XDG_RUNTIME_DIR is not set"))?;
+    folder.ok_or_else(|| io::Error::other("XDG_RUNTIME_DIR is not set"))
+}
+
+pub fn run<A: Clone + PartialEq + 'static>(tray: Tray<A>, turn: Turn<A>) -> io::Result<Ended> {
     let mut lock = File::options();
     let lock = lock.create(true).truncate(false).write(true);
-    let lock = lock.open(folder.join(format!("{}.lock", tray.name)))?;
+    let lock = lock.open(folder()?.join(format!("{}.lock", tray.name)))?;
     match lock.try_lock() {
         Ok(()) => {}
         Err(TryLockError::WouldBlock) => {
@@ -29,13 +36,7 @@ pub fn run<A: Clone + PartialEq + 'static>(tray: Tray<A>, turn: Turn<A>) -> io::
     glib::set_prgname(Some(&tray.name));
     glib::set_application_name(tray.title.as_ref().unwrap_or(&tray.name));
     gtk::init().map_err(io::Error::other)?;
-    // The usual one is shared by all icons of the library, and each would write over the others.
-    let folder = folder.join(format!("{}-pictures", tray.name));
-    // One that was killed leaves its own there.
-    if folder.exists() {
-        std::fs::remove_dir_all(&folder)?;
-    }
-    let mut bar = Bar::new(tray, turn, Some(&folder))?;
+    let mut bar = Bar::new(tray, turn)?;
     let ended = Rc::new(Cell::new(Ok(Ended::ByHand)));
     let ends = Rc::clone(&ended);
     glib::timeout_add_local(TURN, move || {
