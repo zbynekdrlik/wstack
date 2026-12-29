@@ -6,7 +6,6 @@ use crate::common::*;
 use futures_util::SinkExt;
 use serde_json::{Value, json};
 use tokio::sync::mpsc::Receiver;
-use tokio::sync::oneshot;
 use tokio_tungstenite::tungstenite::Message;
 use wstack_state::{Failed, Link, Request};
 
@@ -228,8 +227,8 @@ async fn of_what_is_told_only_the_newest_waits_and_nothing_waits_behind_it() {
     c.set("1", 1).await;
 
     let mut levels = Vec::new();
-    let mut waits = None;
-    while waits.is_none() || levels.last() != Some(&16.0) {
+    let (mut waits, mut is_set) = (None, false);
+    while !is_set || levels.last() != Some(&16.0) {
         match requests.recv().await.unwrap() {
             Request::Told { told, reply } => {
                 let Told::Level {
@@ -237,15 +236,18 @@ async fn of_what_is_told_only_the_newest_waits_and_nothing_waits_behind_it() {
                 } = told;
                 levels.push(watts);
                 // The first one is not taken before all of them and the command are here.
-                match waits {
-                    None => waits = Some(reply),
-                    Some(_) => reply.send(done(1)).unwrap(),
+                if is_set {
+                    reply.send(done(1)).unwrap();
+                } else {
+                    waits = Some(reply);
                 }
             }
             Request::Command { reply, .. } => {
                 reply.send(done(1)).unwrap();
-                let first = waits.replace(oneshot::channel().0).unwrap();
-                first.send(done(1)).unwrap();
+                is_set = true;
+                if let Some(first) = waits.take() {
+                    first.send(done(1)).unwrap();
+                }
             }
             other => panic!("{other:?}"),
         }
