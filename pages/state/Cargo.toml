@@ -1,0 +1,18 @@
+[package]
+name = "state-page"
+description = "The small page that the browser tests of wstack-state open"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+leptos = { version = "0.8.23", features = ["csr"] }
+schemars = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wstack-state = { path = "../../crates/wstack-state", features = ["page"] }
+
+[lints]
+workspace = true

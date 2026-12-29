@@ -51,8 +51,21 @@ extern "C" {
     /// The canvas's 2D context, which web-sys lets draw no `VideoFrame`.
     pub type Canvas2d;
 
+    /// Draws the part of the frame at `x` and `y`, as large as it is there.
     #[wasm_bindgen(method, js_name = drawImage, catch)]
-    pub fn draw(this: &Canvas2d, frame: &VideoFrame, x: f64, y: f64) -> Result<(), JsValue>;
+    #[allow(clippy::too_many_arguments)] // The browser's.
+    pub fn draw(
+        this: &Canvas2d,
+        frame: &VideoFrame,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        to_x: f64,
+        to_y: f64,
+        to_width: f64,
+        to_height: f64,
+    ) -> Result<(), JsValue>;
 }
 
 /// Whether this page has a decoder. Browsers give one to secure pages only.

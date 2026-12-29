@@ -10,6 +10,7 @@ exclude_globs = [
   "crates/wstack-login/src/page.rs",
   "crates/wstack-look/src/page.rs",
   "crates/wstack-look/src/page/**",
+  "crates/wstack-state/src/page.rs",
   "crates/wstack-view/src/page.rs",
   "crates/wstack-view/src/page/**",
   # A graphics card: scripts/card.sh.

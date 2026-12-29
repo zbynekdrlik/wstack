@@ -24,6 +24,37 @@ test('the picture moves, and the page knows how old it is', async () => {
   expect(said).toEqual([]);
 });
 
+test('several canvases show parts of the same picture', async ({ page }) => {
+  await picture.open('&parts');
+  await expect(picture.told('Why')).toHaveText('');
+  const [upper, middle] = [picture.told('Upper'), picture.told('Middle')];
+  for (const canvas of [upper, middle]) {
+    await expect(canvas).toHaveJSProperty('width', 1280);
+    await expect(canvas).toHaveJSProperty('height', 360);
+  }
+  // The middle half begins 180 lines lower, and has the number of the picture so much higher.
+  const pairs = await page.evaluate(async () => {
+    const copy = new OffscreenCanvas(32 * 24, 1).getContext('2d', { willReadFrequently: true })!;
+    const number = (name: string, y: number) => {
+      copy.drawImage(document.querySelector<HTMLCanvasElement>(`[aria-label=${name}]`)!, -48, -y);
+      const row = copy.getImageData(0, 0, 32 * 24, 1).data;
+      let number = 0;
+      for (let bit = 0; bit < 32; bit++) number = number * 2 + (row[(bit * 24 + 12) * 4] > 127 ? 1 : 0);
+      return number;
+    };
+    const seen = new Map<number, number>();
+    const end = performance.now() + 10_000;
+    while (performance.now() < end && seen.size < 8) {
+      await new Promise(requestAnimationFrame);
+      seen.set(number('Upper', 196), number('Middle', 16));
+    }
+    return [...seen];
+  });
+  expect(pairs.length).toBeGreaterThan(3);
+  for (const [above, below] of pairs) expect(below).toBe(above);
+  expect(said).toEqual([]);
+});
+
 test('it goes on by itself when the program or the server was away', async ({ page }) => {
   const sockets: WebSocketRoute[] = [];
   /** How many messages of the server do not get through. */

@@ -27,8 +27,8 @@ export class Picture {
     return Number(await answer.text());
   }
 
-  async open(): Promise<void> {
-    await this.page.goto(`/view/?of=${this.name}`);
+  async open(more = ''): Promise<void> {
+    await this.page.goto(`/view/?of=${this.name}${more}`);
   }
 
   told(what: string) {

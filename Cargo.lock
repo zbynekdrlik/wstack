@@ -3296,13 +3296,18 @@ dependencies = [
 name = "serve-pages"
 version = "0.22.0"
 dependencies = [
+ "aide",
  "axum",
+ "schemars",
+ "serde",
+ "serde_json",
  "tempfile",
  "tokio",
  "tower-http",
  "wstack-listen",
  "wstack-login",
  "wstack-look",
+ "wstack-state",
  "wstack-view",
 ]
 
@@ -3468,6 +3473,17 @@ name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
+
+[[package]]
+name = "state-page"
+version = "0.22.0"
+dependencies = [
+ "leptos",
+ "schemars",
+ "serde",
+ "serde_json",
+ "wstack-state",
+]
 
 [[package]]
 name = "strsim"
@@ -4594,7 +4610,12 @@ version = "0.22.0"
 dependencies = [
  "aide",
  "axum",
+ "futures-channel",
  "futures-util",
+ "gloo-net",
+ "gloo-timers",
+ "js-sys",
+ "leptos",
  "schemars",
  "serde",
  "serde_json",
@@ -4604,6 +4625,8 @@ dependencies = [
  "tower",
  "tracing",
  "tracing-subscriber",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]

@@ -4,6 +4,7 @@
 #[cfg(unix)]
 mod film;
 mod picture;
+mod state;
 
 use axum::Router;
 use axum::body::Bytes;
@@ -70,6 +71,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .nest_service("/login", page("login"))
         .nest_service("/look", page("look"))
         .nest_service("/parts", page("parts"))
+        .nest_service("/state", page("state"))
         .nest_service("/view", page("view"))
         .fallback_service(page("listen"))
         .layer(policy)
@@ -77,7 +79,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .route("/plain", get(Html(plain(""))))
         .route("/plain/blue", get(Html(plain(r#" data-ws-theme="blue""#))));
     let listener = TcpListener::bind(("127.0.0.1", port)).await?;
-    let web = web.into_make_service_with_connect_info::<SocketAddr>();
+    let web = state::router(web).into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, web).await?;
     Ok(())
 }

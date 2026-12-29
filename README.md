@@ -16,10 +16,10 @@ wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.22.0" 
 | `wstack-https` | `Https`, how it stands with the public name | `serve`: listens, gets the certificate from Let's Encrypt by a record at Cloudflare, renews it |
 | `wstack-listen` | the rules of when a page plays, connects and gives up | `encode` (server): an Opus packet of 20 ms of sound; `send` (server): no page falls behind or stays for ever; `play` (page): the player with its volume and limiter |
 | `wstack-login` | what the two halves say to each other | `serve`: the PINs, the logins, and a guard that makes guessing slow; `page`: logs in and out, and asks who is in |
-| `wstack-state` | the messages of the door to an application's state, and how a client follows it | `link`: the way from the server to whoever owns the state, in the same program or at a socket of Linux; `serve` (server): the door over HTTP and WebSocket, with its description |
+| `wstack-state` | the messages of the door to an application's state, and how a client follows it | `link`: the way from the server to whoever owns the state, in the same program or at a socket of Linux; `serve` (server): the door over HTTP and WebSocket, with its description; `page`: a page's end of it, which comes back by itself, for Leptos 0.8 |
 | `wstack-tray` | the icon beside the clock with its menu, on Windows and on Linux | |
 | `wstack-look` | how a control's way is shared among its values, how a finger moves a fader, how a level falls, what is asked for and not answered yet, what is typed on a keypad | `page`: our colours, letters and controls, and the page that wants a PIN, for Leptos 0.8; `letters` (on by default): the letters, 90 kB |
-| `wstack-view` | what a page decides about a live picture, what the three say to each other, and the program's end of the socket | `card` (Linux with an NVIDIA card): takes a picture from the card and encodes it there; `serve` (server): gives it to every page, and in fewer bits to a narrow line; `page`: decodes it into a canvas |
+| `wstack-view` | what a page decides about a live picture, what the three say to each other, and the program's end of the socket | `card` (Linux with an NVIDIA card): takes a picture from the card and encodes it there; `serve` (server): gives it to every page, and in fewer bits to a narrow line; `page`: decodes it into a canvas, or parts of it into several |
 
 The server serves the page that it has on its own port under the public name too:
 
@@ -123,6 +123,28 @@ let service = router.into_make_service_with_connect_info::<SocketAddr>();
 ```
 
 It is under `/api/v1`: `state`, `ws`, what the application adds (`own`, a router of `aide`), and the description of all of it in `docs`, `openapi.json` and `messages.json`. A page from elsewhere is refused. A program or a page follows the messages with `Follower`. A whole small application is in [the tests](crates/wstack-state/tests/common/mod.rs).
+
+A page has all of it as signals of Leptos. It connects again by itself, says when the state may be old, tells a refusal in the application's words, and loads itself anew when the server has another version:
+
+```rust
+use wstack_state::page::{Page, Remote};
+
+// Once, at the root of the page. `words` makes of a refusal or a warning what the person reads.
+let remote = Remote::<Lamp>::start(Page {
+    client: concat!("page ", env!("CARGO_PKG_VERSION")).into(),
+    version: env!("CARGO_PKG_VERSION"),
+    status: "/api/status", // where the server says its version, as `rig-service` of vstack does
+    words,
+});
+let percent = remote.show(|light| light.percent);
+view! {
+    <main class:old=move || remote.is_away.get()>{percent}</main>
+    <p role="status">{move || remote.notice.get()}</p>
+    <button on:click=move |_| remote.send(Command::Percent { percent: 40 })>"40 %"</button>
+}
+```
+
+What is pressed without a connection is not done later. `ask` in place of `send` says what came of it. [pages/state](pages/state/src/main.rs) is such a page.
 
 The icon beside the clock is a program of its own in the user's session, with the words and the picture of the application: [its example](crates/wstack-tray/examples/tray.rs). Its menu is given anew with each look at the application, and only what is different in it is changed.
 
@@ -233,7 +255,7 @@ The page gives a canvas and says in its own words why there is no picture:
 let player = Player::new(canvas, "/ws/picture", move |now: &Shown| shown.set(now.clone()));
 ```
 
-The picture is the size it has on the card; on the page the canvas is as large as CSS says, and what the application draws over it, or does with a click, is its own. A browser decodes only on `https://` or on its own computer. [pages/view](pages/view/src/main.rs) is such a page, [pages/serve](pages/serve/src/picture.rs) the server's side, and [examples/card](crates/wstack-view/examples/card/main.rs) the program, which can also draw a picture to try it with.
+The picture is the size it has on the card; on the page the canvas is as large as CSS says, and what the application draws over it, or does with a click, is its own. `Player::of` puts parts of the one picture into several canvases, which stand where the page wants them. A browser decodes only on `https://` or on its own computer. [pages/view](pages/view/src/main.rs) is such a page, [pages/serve](pages/serve/src/picture.rs) the server's side, and [examples/card](crates/wstack-view/examples/card/main.rs) the program, which can also draw a picture to try it with.
 
 The letters are Inter and JetBrains Mono, under the [SIL Open Font License](crates/wstack-look/fonts).
 
