@@ -348,6 +348,13 @@ pub fn is_hardwares_turn(failures: u32) -> bool {
     (failures / TRIES_OF_EACH).is_multiple_of(2)
 }
 
+/// The failures that count when a decoder has shown that it works: it has its whole turn before it, so
+/// single ones, hours apart, do not add up.
+#[must_use]
+pub fn failures_of_one_that_works(is_hardware: bool) -> u32 {
+    if is_hardware { 0 } else { TRIES_OF_EACH }
+}
+
 /// What decodes the picture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decoder {
@@ -493,6 +500,11 @@ mod tests {
     fn hardware_and_software_take_turns_of_two() {
         let turns: Vec<bool> = (0..6).map(is_hardwares_turn).collect();
         assert_eq!(turns, [true, true, false, false, true, true]);
+        for is_hardware in [true, false] {
+            let failures = failures_of_one_that_works(is_hardware);
+            let turns = [0, 1, 2].map(|more| is_hardwares_turn(failures + more));
+            assert_eq!(turns, [is_hardware, is_hardware, !is_hardware]);
+        }
     }
 
     #[test]

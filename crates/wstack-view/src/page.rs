@@ -23,7 +23,7 @@ use crate::message::{Ask, Message, PICTURE_HEAD, PictureHead, State, WireError};
 pub use crate::rules::Area;
 use crate::rules::{
     CONNECT_MS, Clock, Decoder, Drawn, Facts, Flow, Link, Numbers, Recent, Step, Why,
-    is_hardwares_turn, is_silent, is_unseen, pause_ms, refused, why,
+    failures_of_one_that_works, is_hardwares_turn, is_silent, is_unseen, pause_ms, refused, why,
 };
 
 /// How the picture goes is looked at this often, ms.
@@ -250,7 +250,7 @@ struct Work {
     chosen: Option<(Stream, Decoder)>,
     /// The browser is being asked about it.
     choosing: bool,
-    /// Of any decoder since the hardware one worked, where there is one.
+    /// Of any decoder since one worked, where there is a hardware one; says whose turn it is.
     hardware_failures: u32,
     /// Of any decoder for this kind of stream, until it gives a first picture.
     failures: u32,
@@ -768,8 +768,8 @@ impl Work {
         if self.flow.gave_back(left) {
             self.ask(Ask::Key);
         }
-        if is_hardware && self.flow.works() {
-            self.hardware_failures = 0;
+        if self.flow.works() {
+            self.hardware_failures = failures_of_one_that_works(is_hardware);
         }
     }
 
