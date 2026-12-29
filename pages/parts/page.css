@@ -2,6 +2,10 @@
 header { display: flex; flex-wrap: wrap; align-items: center; padding: 10px; background: var(--bar); }
 header > * { margin: 4px; }
 header .ws-field { flex: 1 1 220px; width: auto; }
+:root { --ws-bar: 56px; }
+body { padding-bottom: 72px; }
+.ws-tabs { position: fixed; right: 0; bottom: 0; left: 0; }
+@media (min-width: 761px) { body { padding-bottom: 0; } .ws-tabs { position: static; max-width: 300px; } }
 main { display: grid; grid-template-columns: 300px minmax(0, 1fr); max-width: 1000px; }
 nav { padding: 6px 10px 16px; background: var(--bar); }
 h1, h2 { margin: 12px 10px 6px; font-size: 13px; font-weight: 600; color: var(--muted); }

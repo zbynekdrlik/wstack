@@ -24,8 +24,9 @@ wasm-bindgen = { version = "0.2", optional = true }
 version = "0.3"
 optional = true
 features = [
-  "CssStyleSheet", "Document", "DomRect", "Element", "EventTarget", "FontFace", "FontFaceDescriptors",
-  "FontFaceSet", "HtmlHeadElement", "HtmlInputElement", "KeyboardEvent", "Node", "Performance", "PointerEvent", "Window",
+  "CssStyleDeclaration", "CssStyleSheet", "Document", "DomRect", "DomRectList", "Element", "EventTarget", "FocusEvent",
+  "FontFace", "FontFaceDescriptors", "FontFaceSet", "HtmlElement", "HtmlHeadElement", "HtmlInputElement",
+  "KeyboardEvent", "MouseEvent", "Node", "NodeList", "Performance", "PointerEvent", "ScrollIntoViewOptions", "ScrollLogicalPosition", "TouchEvent", "VisualViewport", "WheelEvent", "Window",
 ]
 
 [lints]

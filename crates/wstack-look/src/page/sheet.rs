@@ -48,7 +48,8 @@ const FONTS: &[Font] = &[
 const PAGE: &str = include_str!("../../page.css");
 const CONTROLS: &str = concat!(
     include_str!("../../look.css"),
-    include_str!("../../parts.css")
+    include_str!("../../parts.css"),
+    include_str!("../../over.css")
 );
 
 fn in_layer() -> String {
@@ -198,7 +199,7 @@ mod tests {
     const FIRST: &str = r#":root, [data-ws-theme="turquoise"]"#;
     const BLUE: &str = r#"[data-ws-theme="blue"]"#;
     /// These mean something, and that is the same everywhere.
-    const SAME: [&str; 9] = [
+    const SAME: [&str; 11] = [
         "--mute",
         "--on-mute",
         "--cap-mark",
@@ -208,6 +209,8 @@ mod tests {
         "--live",
         "--warn",
         "--ok",
+        "--said-ok",
+        "--said-bad",
     ];
 
     #[test]
@@ -237,7 +240,7 @@ mod tests {
 
     #[test]
     fn every_text_can_be_read_where_it_stands() {
-        const PAIRS: [(&str, &[&str]); 9] = [
+        const PAIRS: [(&str, &[&str]); 10] = [
             (
                 "--text",
                 &[
@@ -249,6 +252,8 @@ mod tests {
                     "--hi",
                     "--chosen",
                     "--field",
+                    "--said-ok",
+                    "--said-bad",
                 ],
             ),
             (
@@ -265,6 +270,7 @@ mod tests {
             ("--accent", &["--bg", "--bar", "--panel"]),
             ("--warn", &["--bg", "--bar", "--panel"]),
             ("--ok", &["--bg", "--bar", "--panel"]),
+            ("--red", &["--panel", "--hi"]),
         ];
         let root = tones(FIRST);
         for theme in [FIRST, BLUE] {

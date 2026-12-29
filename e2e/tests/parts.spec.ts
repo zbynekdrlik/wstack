@@ -13,7 +13,8 @@ test.beforeEach(async ({ page }) => {
 test.afterEach(() => expect(said).toEqual([]));
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const row = (page: Page, name: string) => page.getByRole('navigation').getByRole('button', { name });
+const songs = (page: Page) => page.getByRole('navigation', { name: 'Piesne' });
+const row = (page: Page, name: string) => songs(page).getByRole('button', { name });
 const ground = (of: Locator, colour: string) => expect(of).toHaveCSS('background-color', colour);
 /** The dot of what is on the screens. */
 const dot = (of: Locator, side: string) =>
@@ -127,7 +128,7 @@ test('the attributes and elements of an application do what they do elsewhere', 
 });
 
 test('a row may be a link', async ({ page, isMobile }) => {
-  await page.getByRole('navigation').evaluate((nav) => nav.insertAdjacentHTML('beforeend', '<a class="ws-row" href="#x" aria-current="page"><span>Odkaz</span></a>'));
+  await songs(page).evaluate((nav) => nav.insertAdjacentHTML('beforeend', '<a class="ws-row" href="#x" aria-current="page"><span>Odkaz</span></a>'));
   const link = page.getByRole('link', { name: 'Odkaz' });
   await ground(link, THEMES.Modrá.chosen);
   await expect(link).toHaveCSS('text-decoration-line', 'none');
@@ -145,7 +146,7 @@ test('a field is typed into and shows that it is the one', async ({ page }) => {
   await expect(field).toBeFocused();
   await expect(page.locator('header .ws-field')).toHaveCSS('box-shadow', /rgb\(100, 166, 254\)/);
   await page.keyboard.type('svit');
-  await expect(page.getByRole('navigation').getByRole('button')).toHaveText([/Nad mestom svitá/]);
+  await expect(songs(page).getByRole('button')).toHaveText([/Nad mestom svitá/]);
 });
 
 test('everything is within the page, and what is pressed most is big enough for a finger on a phone', async ({ page, isMobile }) => {
@@ -154,7 +155,7 @@ test('everything is within the page, and what is pressed most is big enough for 
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   }
   if (!isMobile) return;
-  for (const one of await page.locator('.ws-button, .ws-row, .ws-field').all()) {
+  for (const one of await page.locator('.ws-button:visible, .ws-row:visible, .ws-field:visible').all()) {
     expect((await one.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   }
   // The switch is as high as on the page that the owner approved.
