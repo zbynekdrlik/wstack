@@ -2029,7 +2029,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "listen-page"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "futures-util",
  "gloo-net",
@@ -2080,7 +2080,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "login-page"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "leptos",
  "wasm-bindgen-futures",
@@ -2091,7 +2091,7 @@ dependencies = [
 
 [[package]]
 name = "look-page"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "leptos",
  "wstack-look",
@@ -2519,7 +2519,7 @@ dependencies = [
 
 [[package]]
 name = "parts-page"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "leptos",
  "wstack-look",
@@ -3294,7 +3294,7 @@ dependencies = [
 
 [[package]]
 name = "serve-pages"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "axum",
  "tempfile",
@@ -4119,7 +4119,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "view-page"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "leptos",
  "web-sys",
@@ -4523,7 +4523,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "wstack-https"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "axum",
  "axum-server",
@@ -4548,7 +4548,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-listen"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "js-sys",
  "opus",
@@ -4559,7 +4559,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-login"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "argon2",
  "axum",
@@ -4579,7 +4579,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-look"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "js-sys",
  "leptos",
@@ -4589,7 +4589,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-state"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "aide",
  "axum",
@@ -4607,7 +4607,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-tray"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "arboard",
  "gtk",
@@ -4628,7 +4628,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-view"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "axum",
  "bytes",

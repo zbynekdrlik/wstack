@@ -140,7 +140,8 @@ fn panel() -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// Ends well when GTK looks for the last picture in no more places than for the first.
+/// Ends well when GTK looks for the last picture in no more places than for the first, and has found
+/// each of them at once.
 #[cfg(target_os = "linux")]
 fn many() -> ExitCode {
     use std::cell::RefCell;
@@ -150,8 +151,14 @@ fn many() -> ExitCode {
     let picture = |number| shown([number, 160, 80], "many");
     let counts = Rc::new(RefCell::new(Vec::new()));
     let (counted, mut number) = (Rc::clone(&counts), 0);
+    let missing = Rc::new(RefCell::new(Vec::new()));
+    let missed = Rc::clone(&missing);
     let ended = Tray::<Do>::new("wstack-tray-many", picture(0)).drive(move |_| {
         counted.borrow_mut().push(places());
+        // The first is not looked for while a bar may still come.
+        if number > 5 {
+            missed.borrow_mut().extend(unknown());
+        }
         number += 1;
         if number == 40 {
             return Next::End;
@@ -160,11 +167,32 @@ fn many() -> ExitCode {
     });
     // GTK draws it itself only after a moment without a bar.
     let is_well = counts.borrow().last() == Some(&1);
-    if matches!(ended, Ok(Ended::ByHand)) && is_well {
+    if matches!(ended, Ok(Ended::ByHand)) && is_well && missing.borrow().is_empty() {
         return ExitCode::SUCCESS;
     }
-    eprintln!("{ended:?}, places: {:?}", counts.borrow());
+    let (counts, missing) = (counts.borrow(), missing.borrow());
+    eprintln!("{ended:?}, places: {counts:?}, not found: {missing:?}");
     ExitCode::FAILURE
+}
+
+/// The pictures that GTK does not find.
+#[cfg(target_os = "linux")]
+fn unknown() -> Vec<String> {
+    use gtk::prelude::IconThemeExt;
+
+    let folder = std::env::var("XDG_RUNTIME_DIR").expect("the test sets it");
+    let files = std::fs::read_dir(format!("{folder}/wstack-tray-many-pictures"));
+    let theme = gtk::IconTheme::default().expect("there is a screen");
+    // Before 0.18.1 each had a folder of its own.
+    let names = files.into_iter().flatten().flatten();
+    let names = names.map(|file| file.path().with_extension(""));
+    let names = names.filter_map(|name| Some(name.file_name()?.to_str()?.to_owned()));
+    // `has_icon` knows only those of a whole theme.
+    let is_there = |name: &str| {
+        let found = theme.lookup_icon(name, 16, gtk::IconLookupFlags::empty());
+        found.is_some()
+    };
+    names.filter(|name| !is_there(name)).collect()
 }
 
 /// In how many places of this icon GTK looks for a picture.
