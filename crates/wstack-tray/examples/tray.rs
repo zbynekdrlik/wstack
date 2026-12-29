@@ -1,5 +1,6 @@
 //! An application's icon, as small as it can be: the tests start it. It asks the address it is
-//! given, `--end` ends the one that runs, and `--panel` has no menu.
+//! given, `--end` ends the one that runs, `--panel` has no menu, and `--many` has a new picture all
+//! the time.
 
 use std::ops::ControlFlow;
 use std::process::ExitCode;
@@ -50,6 +51,7 @@ fn main() -> ExitCode {
     match first.as_str() {
         "--end" => return end(),
         "--panel" => return panel(),
+        "--many" => return many(),
         _ => {}
     }
     let look = move || match ask::<String>(&first) {
@@ -133,5 +135,54 @@ fn end() -> ExitCode {
 
 #[cfg(not(windows))]
 fn panel() -> ExitCode {
+    ExitCode::FAILURE
+}
+
+/// Ends well when GTK looks for the last picture in no more places than for the first.
+#[cfg(target_os = "linux")]
+fn many() -> ExitCode {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use wstack_tray::Next;
+
+    let picture = |number| shown([number, 160, 80], "many");
+    let counts = Rc::new(RefCell::new(Vec::new()));
+    let (counted, mut number) = (Rc::clone(&counts), 0);
+    let ended = Tray::<Do>::new("wstack-tray-many", picture(0)).drive(move |_| {
+        counted.borrow_mut().push(places());
+        number += 1;
+        if number == 40 {
+            return Next::End;
+        }
+        Next::Show(picture(number))
+    });
+    // GTK draws it itself only after a moment without a bar.
+    let is_well = counts.borrow().last() == Some(&1);
+    if matches!(ended, Ok(Ended::ByHand)) && is_well {
+        return ExitCode::SUCCESS;
+    }
+    eprintln!("{ended:?}, places: {:?}", counts.borrow());
+    ExitCode::FAILURE
+}
+
+/// In how many places of this icon GTK looks for a picture.
+#[cfg(target_os = "linux")]
+#[allow(unsafe_code)] // The library does not give it.
+fn places() -> usize {
+    use gtk::glib::translate::FromGlibPtrContainer;
+
+    let (mut all, mut count) = (std::ptr::null_mut(), 0);
+    // SAFETY: on the thread of GTK, and the list is ours afterwards.
+    let all: Vec<String> = unsafe {
+        let theme = gtk::ffi::gtk_icon_theme_get_default();
+        gtk::ffi::gtk_icon_theme_get_search_path(theme, &mut all, &mut count);
+        FromGlibPtrContainer::from_glib_full(all)
+    };
+    let is_ours = |place: &&String| place.contains("wstack-tray-many");
+    all.iter().filter(is_ours).count()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn many() -> ExitCode {
     ExitCode::FAILURE
 }

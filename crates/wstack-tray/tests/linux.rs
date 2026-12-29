@@ -136,6 +136,17 @@ fn start(started: &str, screen: &str, address: &str, folder: &Path) -> Command {
     tray
 }
 
+/// A desktop without a bar: what it runs on, its screen and the address of its bus.
+fn desktop() -> ([Process; 2], String, String) {
+    let mut screen = Command::new("Xvfb");
+    screen.args(["-displayfd", "1", "-noreset", "-nolisten", "tcp"]);
+    let (desktop, number) = Process::start(screen.stderr(Stdio::null()));
+    let mut daemon = Command::new("dbus-daemon");
+    let (daemon, address) =
+        Process::start(daemon.args(["--session", "--nofork", "--print-address"]));
+    ([desktop, daemon], format!(":{number}"), address)
+}
+
 impl Desk {
     /// The icon as systemd starts it.
     fn new(says: &str) -> Self {
@@ -145,13 +156,7 @@ impl Desk {
     /// `started` is the process that systemd has started.
     fn with(says: &str, started: &str) -> Self {
         let folder = tempfile::tempdir().unwrap();
-        let mut screen = Command::new("Xvfb");
-        screen.args(["-displayfd", "1", "-noreset", "-nolisten", "tcp"]);
-        let (desktop, number) = Process::start(screen.stderr(Stdio::null()));
-        let screen = format!(":{number}");
-        let mut daemon = Command::new("dbus-daemon");
-        let (daemon, address) =
-            Process::start(daemon.args(["--session", "--nofork", "--print-address"]));
+        let (others, screen, address) = desktop();
         let (hears, icons) = channel();
         let bus = Builder::address(address.as_str())
             .serve_at("/StatusNotifierWatcher", Bar(hears))
@@ -192,7 +197,7 @@ impl Desk {
             tray,
             screen,
             address,
-            _others: [desktop, daemon],
+            _others: others,
         }
     }
 
@@ -425,6 +430,18 @@ fn started_by_hand_it_opens_the_page_itself() {
     click(&menu, "Open");
     assert_eq!(desk.opened(), format!("--new-window {PAGE}\n"));
     assert!(!desk.run().exists());
+}
+
+/// Without a bar GTK draws the icon, and looks for each new picture in every place it was ever given.
+/// After a day that took a whole core.
+#[test]
+fn a_new_picture_costs_no_more_than_the_first() {
+    let folder = tempfile::tempdir().unwrap();
+    let (_others, screen, address) = desktop();
+    let mut tray = start("1", &screen, &address, folder.path());
+    let ended = tray.arg("--many").output().unwrap();
+    let said = String::from_utf8_lossy(&ended.stderr);
+    assert!(ended.status.success(), "{said}");
 }
 
 #[test]
