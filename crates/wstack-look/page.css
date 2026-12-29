@@ -1,6 +1,6 @@
-/* What the whole page looks like. It is in the layer `ws`, which gives way to every rule of the
-   application; one with layers of its own names `ws` first. Only a browser that is too old for
-   layers has it as the first rules of the page instead. */
+/* What the whole page looks like. `look()` has it in the layer `ws`, which gives way to every rule of
+   the application; one with layers of its own names `ws` first. A browser that is too old for layers,
+   and a page that a server writes, have it as the first rules of the page instead. */
 :root, [data-ws-theme="turquoise"] {
   color-scheme: dark;
   --bg: #090913; --page: #0c0c16; --bar: #0f0f19; --section: #12111c; --panel: #14131f; --hi: #1e1e2b;

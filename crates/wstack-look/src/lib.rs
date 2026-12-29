@@ -25,8 +25,10 @@ mod setting;
 
 /// The colours of both themes as variables, and what the page itself looks like, as `page::look`
 /// gives them to a page with a program. This is for one without: the server writes it into a
-/// `<style>` in front of its own rules, so that it gives way to them. `data-ws-theme` of `<html>`
-/// chooses the theme here too.
+/// `<style>` in front of its own rules. It gives way to those that say as much as its own:
+/// `a:focus-visible` does, and `a` alone does not. A page with layers puts it into the first of them,
+/// `@layer ws { … }`, and an old Safari then has none of it. `data-ws-theme` of `<html>` chooses the
+/// theme here too.
 ///
 /// The letters are not in it. Without an `@font-face` of the page's own for Inter it has those of the
 /// system.
