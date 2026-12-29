@@ -3,10 +3,12 @@
 
 use std::collections::HashMap;
 use std::fs::{self, Permissions};
+use std::future::poll_fn;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -20,6 +22,7 @@ use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{ConnectionExt, CreateWindowAux, SelectionNotifyEvent, WindowClass};
 use x11rb::rust_connection::RustConnection;
 use zbus::connection::Builder;
+use zbus::export::futures_core::Stream;
 use zbus::proxy::CacheProperties;
 use zbus::{Connection, OwnedObjectPath, OwnedVariant, Proxy, Structure, Variant};
 
@@ -240,6 +243,19 @@ impl Desk {
     }
 }
 
+/// The word in the next of these signals of the icon.
+fn told(icon: &Proxy<'static>, signal: &'static str) -> Receiver<String> {
+    let (tell, news) = channel();
+    let mut signals = block_on(icon.receive_signal(signal)).unwrap();
+    thread::spawn(move || {
+        let next = poll_fn(|cx| Pin::new(&mut signals).poll_next(cx));
+        if let Some(message) = block_on(next) {
+            let _ = tell.send(message.body().deserialize().unwrap());
+        }
+    });
+    news
+}
+
 /// Whether a program on the bus has an icon.
 fn is_there(bus: &Connection) -> bool {
     let ask = |name: &str, path, interface, what| {
@@ -418,7 +434,13 @@ fn its_menu_says_how_the_application_is_and_does_what_it_is_given() {
         copied(&desk.screen).as_deref() == Some(PAGE)
     });
 
+    let gone = told(&icon, "NewStatus");
     click(&menu, "Exit");
+    let status = gone.recv_timeout(LONG).expect("the icon stays");
+    assert_eq!(
+        status, "Passive",
+        "an application may go on without its icon"
+    );
     until("it did not end", || {
         desk.tray.0.try_wait().unwrap().is_some()
     });

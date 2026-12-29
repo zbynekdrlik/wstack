@@ -69,6 +69,8 @@ fn main() -> ExitCode {
             }
             ControlFlow::Continue(())
         });
+    // An application may go on without its icon.
+    std::thread::sleep(std::time::Duration::from_millis(300));
     match ended {
         Ok(Ended::ByHand) => ExitCode::SUCCESS,
         Ok(Ended::ThereIsOne) => ExitCode::from(3),
