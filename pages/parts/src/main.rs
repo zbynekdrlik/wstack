@@ -1,8 +1,8 @@
 //! The parts of a page for reading and editing, in the theme that is chosen, with two of the
-//! controls among them. The page is in the theme `blue` from its first picture on.
+//! controls among them, and what lies over it. The page is in the theme `blue` from its first picture on.
 
 use leptos::prelude::*;
-use wstack_look::page::{Careful, Fader, Turn, look};
+use wstack_look::page::{Careful, Dialog, Fader, How, Menu, Message, Said, Turn, look};
 use wstack_look::{Scale, Setting, Unit};
 
 const GAIN: Setting = Setting::new(Scale::even(-60.0, 12.0), Unit::Db);
@@ -14,6 +14,15 @@ const SONGS: [(&str, usize); 4] = [
     ("Keď ráno príde a loď a hoď a žiaľ, veľmi dlhý názov", 6),
     ("Ticho pred tebou", 3),
 ];
+
+/// What lies over the page.
+#[derive(Clone, Copy, PartialEq)]
+enum Open {
+    Song,
+    Sure,
+    Books,
+    More,
+}
 
 fn wear(theme: &str) {
     let page = document()
@@ -32,6 +41,14 @@ fn Page() -> impl IntoView {
     let follows = RwSignal::new(true);
     let sought = RwSignal::new(String::new());
     let gain = RwSignal::new(-20.0);
+    // One may lie over another.
+    let open = RwSignal::new(Vec::<Open>::new());
+    let is = move |one: Open| Signal::derive(move || open.with(|open| open.contains(&one)));
+    let lay = move |one: Open| open.update(|open| open.push(one));
+    let close = move || open.update(|open| _ = open.pop());
+    let said = RwSignal::new(None::<Said>);
+    let say = move |how, words: &str| said.set(Some(Said::new(how, words)));
+    let book = RwSignal::new("Chvály");
     let themes = THEMES.map(|(called, of)| {
         let press = move |_| {
             theme.set(of);
@@ -85,9 +102,17 @@ fn Page() -> impl IntoView {
                 </button>
             </div>
             <div class="ws-modes" role="group" aria-label="Téma">{themes}</div>
+            <Menu label=|| view! { <span>"Pripojenia"</span> }>
+                <button type="button" class="ws-row" on:click=move |_| say(How::Good, "Stena je pripojená")>
+                    <span>"Stena"</span>
+                </button>
+                <button type="button" class="ws-row" on:click=move |_| say(How::Bad, "Server neodpovedá, skúste to o chvíľu znova")>
+                    <span>"Server"</span>
+                </button>
+            </Menu>
         </header>
         <main>
-            <nav>
+            <nav aria-label="Piesne">
                 <h2>"Piesne"</h2>
                 {rows}
             </nav>
@@ -109,7 +134,12 @@ fn Page() -> impl IntoView {
                 <button type="button" class="ws-button ws-icon" aria-label="Pridať">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12" /></svg>
                 </button>
+                " "
+                <button type="button" class="ws-button" on:click=move |_| lay(Open::Song)>"Upraviť"</button>
                 <p><input class="ws-field" aria-label="Názov" placeholder="Názov piesne" /></p>
+                <button type="button" class="ws-row ws-two" on:click=move |_| lay(Open::Books)>
+                    <span>"Knižnica"<small>{book}</small></span>
+                </button>
                 <div class="desk">
                     <Fader label="Hlas" setting=GAIN value=gain set=move |new| gain.set(new) />
                     <div>
@@ -119,6 +149,86 @@ fn Page() -> impl IntoView {
                 </div>
             </article>
         </main>
+        <nav class="ws-tabs" aria-label="Sekcie">
+            <a href="#songs" aria-current="page">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12" /><circle cx="6.5" cy="18" r="2.5" /><circle cx="16.5" cy="16" r="2.5" /></svg>
+                <span>"Piesne"</span>
+            </a>
+            <button type="button" on:click=move |_| lay(Open::More)>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="3" d="M5 12h.01M12 12h.01M19 12h.01" /></svg>
+                <span>"Viac"</span>
+            </button>
+        </nav>
+
+        // It stands before the others in the page, and lies over them when it opens.
+        <Dialog name="Zmazať pieseň?" open=is(Open::Sure) close closes="Zavrieť">
+            <p>"Pieseň zmizne aj zo zoznamov. Vrátiť sa to nedá."</p>
+            <div class="ws-foot">
+                <button
+                    type="button"
+                    class="ws-button ws-bad"
+                    on:click=move |_| {
+                        open.set(Vec::new());
+                        say(How::Plain, "Pieseň je zmazaná");
+                    }
+                >
+                    "Zmazať pieseň"
+                </button>
+                <button type="button" class="ws-button" data-ws-first on:click=move |_| close()>"Nechať"</button>
+            </div>
+        </Dialog>
+        <Dialog name="Upraviť pieseň" open=is(Open::Song) close closes="Zavrieť">
+            <form on:submit=move |event| {
+                event.prevent_default();
+                close();
+                say(How::Good, "Pieseň je uložená");
+            }>
+                <label class="ws-named">
+                    <span>"Názov piesne"</span>
+                    <input class="ws-field" data-ws-first required=true />
+                </label>
+                <label class="ws-named">
+                    <span>"Zoznam"</span>
+                    <div class="ws-select">
+                        <select class="ws-field">
+                            <option>"Nedeľa"</option>
+                            <option>"Mládež"</option>
+                        </select>
+                    </div>
+                </label>
+                <label class="ws-named">
+                    <span>"Text"</span>
+                    <textarea class="ws-field"></textarea>
+                </label>
+                <label class="ws-tick">
+                    <input type="checkbox" />
+                    <span>"Zobraziť v zozname vľavo"</span>
+                </label>
+                <div class="ws-foot">
+                    <button type="button" class="ws-button ws-bad" on:click=move |_| lay(Open::Sure)>"Zmazať"</button>
+                    <button type="button" class="ws-button" on:click=move |_| close()>"Zrušiť"</button>
+                    <button type="submit" class="ws-button ws-main">"Uložiť"</button>
+                </div>
+            </form>
+        </Dialog>
+        <Dialog name="Knižnice" open=is(Open::Books) close closes="Zavrieť" beside=true>
+            {["Chvály", "Detské", "Vianočné"]
+                .map(|name| {
+                    let choose = move |_| {
+                        book.set(name);
+                        close();
+                    };
+                    view! {
+                        <button type="button" class="ws-row" aria-current=move || (book.get() == name).then_some("true") on:click=choose>
+                            <span>{name}</span>
+                        </button>
+                    }
+                })}
+        </Dialog>
+        <Dialog name="Viac" open=is(Open::More) close closes="Zavrieť" beside=true sheet=true>
+            <a class="ws-row" href="#settings" on:click=move |_| close()><span>"Nastavenia"</span></a>
+        </Dialog>
+        <Message said />
     }
 }
 

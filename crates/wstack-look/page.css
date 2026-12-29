@@ -10,6 +10,7 @@
   /* What means the same in every theme. */
   --mute: #e63946; --on-mute: #fff; --cap-mark: #fff; --green: #36d67a; --yellow: #f5d547; --red: #ff6b78;
   --live: #e31d2d; --warn: #ddb049; --ok: #4cc38a;
+  --said-ok: #14532d; --said-bad: #8f1620; --behind: rgba(2, 6, 16, .66); --lifted: 0 16px 48px rgba(0, 0, 0, .5);
   --display: Inter, system-ui, sans-serif;
   --ui: Inter, system-ui, sans-serif;
   --mono: "JetBrains Mono", Menlo, Consolas, monospace;

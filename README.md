@@ -136,6 +136,30 @@ Its parts are classes on the application's own elements. What is on is said once
 <!-- with ws-live it is on the screens; that is said in words elsewhere -->
 <button class="ws-row" aria-current="true"><span>Name</span><i>11</i></button>
 <label class="ws-field"><svg>…</svg><input aria-label="Search"></label> <input class="ws-field">
+<button class="ws-row ws-two"><span>Name<small>what is said quietly</small></span></button>
+<!-- in a form; `ws-main` is what it is for, `ws-bad` cannot be taken back -->
+<label class="ws-named"><span>Name</span><input class="ws-field"></label>
+<label class="ws-named"><span>List</span><div class="ws-select"><select class="ws-field">…</select></div></label>
+<label class="ws-tick"><input type="checkbox"><span>Show it</span></label>
+<div class="ws-foot">
+  <button type="button" class="ws-button ws-bad">Delete</button> <button class="ws-button ws-main">Save</button>
+</div>
+<!-- the bar of a phone; the application says where it stands, and how high it is by --ws-bar -->
+<nav class="ws-tabs"><a href="/" aria-current="page"><svg>…</svg><span>Songs</span></a> …</nav>
+```
+
+What lies over the page behaves too: the focus, Escape, one over another, the keyboard of a phone.
+
+```rust
+use wstack_look::page::{Dialog, How, Menu, Message, Said};
+
+view! {
+    // Also with `beside=true`, where a press beside it closes it, and `sheet=true`, from the lower edge.
+    <Dialog name="Edit" open close=move || open.set(false)> <form>…</form> </Dialog>
+    <Menu label=|| "Screens"> <a class="ws-row" href="/stage"><span>"Stage"</span></a> </Menu>
+    // Once in the page: `said.set(Some(Said::new(How::Good, "It is saved")))`.
+    <Message said />
+}
 ```
 
 They are on [pages/parts](pages/parts/src/main.rs).

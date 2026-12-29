@@ -16,6 +16,10 @@
 .ws-button.ws-icon { width: 36px; padding: 0; border-radius: 8px; background: none; }
 .ws-icon svg { width: 18px; height: 18px; }
 .ws-button[aria-pressed="true"] { background: var(--chosen); color: var(--link); }
+/* What a dialog is for, one in it; and what cannot be taken back. */
+.ws-button.ws-main { background: var(--accent); color: var(--on-accent); }
+.ws-button.ws-bad { background: none; color: var(--red); }
+.ws-button.ws-main:disabled, .ws-button.ws-bad:disabled { opacity: .5; }
 
 /* The switch between two or three ways to work: a group of buttons, one of them pressed. */
 .ws-modes { display: inline-flex; vertical-align: middle; padding: 3px; border-radius: 10px; background: var(--hi); }
@@ -30,8 +34,10 @@
 .ws-row > * + * { margin-left: 10px; }
 .ws-row > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ws-row > i { flex: none; color: var(--muted); font-style: normal; font-weight: 400; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.ws-row small { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-weight: 400; font-size: 12.5px; }
+.ws-row.ws-two { height: 52px; }
 .ws-row[aria-current]:not([aria-current="false"]) { background: var(--chosen); color: var(--text); }
-.ws-row[aria-current]:not([aria-current="false"]) > i { color: var(--soft); }
+.ws-row[aria-current]:not([aria-current="false"]) > i, .ws-row[aria-current]:not([aria-current="false"]) small { color: var(--soft); }
 .ws-row.ws-live::after { content: ""; flex: none; width: 8px; height: 8px; margin-left: 10px; border-radius: 50%; background: var(--live); }
 .ws-row.ws-live > i { display: none; }
 
@@ -41,11 +47,40 @@
 .ws-field input { flex: 1; min-width: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; -webkit-appearance: none; appearance: none; }
 .ws-field::placeholder, .ws-field input::placeholder { color: var(--muted); opacity: 1; }
 .ws-field:disabled, .ws-field input:disabled { opacity: .45; }
+textarea.ws-field { display: block; height: auto; min-height: 110px; padding: 8px 12px; line-height: 1.5; resize: vertical; }
+/* A <label> with the name of the field in a <span> above it. */
+.ws-named { display: block; }
+.ws-named > span { display: block; margin-bottom: 6px; color: var(--muted); font: 500 13px/1.4 var(--ui); }
+/* A <label> with an <input type="checkbox"> and its words in a <span>. */
+.ws-tick { display: flex; align-items: center; min-height: 36px; color: var(--soft); font: 400 14px/1.4 var(--ui); cursor: pointer; touch-action: manipulation; }
+.ws-tick input { flex: none; width: 18px; height: 18px; margin: 0 10px 0 0; accent-color: var(--accent); cursor: inherit; }
+/* Around a <select class="ws-field">, for its arrow. */
+.ws-select { position: relative; display: block; }
+.ws-select > .ws-field { padding-right: 34px; cursor: pointer; }
+.ws-select::after { content: ""; position: absolute; top: 50%; right: 15px; width: 7px; height: 7px; margin-top: -6px; border: solid var(--muted); border-width: 0 1.7px 1.7px 0; transform: rotate(45deg); pointer-events: none; }
+.ws-select option { background: var(--panel); color: var(--text); }
+.ws-named[hidden], .ws-tick[hidden], .ws-select[hidden] { display: none; }
 /* The outline is for the user's own colours, in which there are no shadows. */
 .ws-field:focus, .ws-field:focus-within { outline: 2px solid transparent; box-shadow: 0 0 0 2px var(--accent); }
 
+/* The keys at the end of a form: one after another from the right, a `ws-bad` at the far end. */
+.ws-foot { display: flex; justify-content: flex-end; }
+.ws-foot > * + * { margin-left: 8px; }
+.ws-foot > .ws-bad { margin-right: auto; }
+
+/* The bar at the lower edge of a phone: a <nav> of up to five links or buttons, each with a picture
+   and its name in a <span>, and one of them `aria-current`. Where it stands the application says. */
+.ws-tabs { display: flex; padding-bottom: env(safe-area-inset-bottom); background: var(--bar); }
+.ws-tabs > * { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 44px; height: 56px; margin: 0; padding: 0; border: 0; background: none; color: var(--muted); font: 500 11.5px/1.2 var(--ui); text-decoration: none; cursor: pointer; touch-action: manipulation; -webkit-appearance: none; appearance: none; }
+.ws-tabs svg { display: block; flex: none; width: 22px; height: 22px; margin-bottom: 3px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.ws-tabs > [aria-current]:not([aria-current="false"]) { color: var(--accent); font-weight: 600; }
+.ws-tabs > :focus-visible { outline-offset: -3px; }
+.ws-tabs[hidden], .ws-tabs > [hidden], .ws-foot[hidden] { display: none; }
+
 @media (hover: hover) {
   .ws-button:hover:not(:disabled) { background: var(--line); color: var(--text); }
+  .ws-button.ws-main:hover:not(:disabled) { background: var(--link); color: var(--on-accent); }
+  .ws-button.ws-bad:hover:not(:disabled) { background: var(--hi); color: var(--red); }
   .ws-button.ws-quiet:hover:not(:disabled), .ws-button.ws-icon:hover:not(:disabled) { background: var(--hi); }
   .ws-button[aria-pressed="true"]:hover:not(:disabled) { background: var(--chosen); color: var(--link); }
   .ws-modes > button:hover:not(:disabled) { color: var(--text); }
@@ -55,13 +90,15 @@
 /* A finger, and iOS makes the page bigger for a field with smaller letters. */
 @media (max-width: 760px), (pointer: coarse) {
   .ws-field { height: 44px; font-size: 16px; }
+  .ws-tick { min-height: 44px; font-size: 16px; }
 }
 @media (max-width: 760px) {
   .ws-button { height: 44px; }
   .ws-button.ws-icon { width: 44px; }
   .ws-modes > button { height: 38px; }
   .ws-row { height: 48px; padding: 0 12px; border-radius: 10px; font-size: 16px; }
-  .ws-row > i { font-size: 14px; }
+  .ws-row.ws-two { height: 60px; }
+  .ws-row > i, .ws-row small { font-size: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ws-button, .ws-modes > button, .ws-modes > .ws-live::before, .ws-row { transition: none; }
@@ -71,6 +108,8 @@
 @media (forced-colors: active) {
   .ws-button, .ws-modes, .ws-field { border: 1px solid; }
   .ws-button[aria-pressed="true"], .ws-modes > [aria-pressed="true"], .ws-row[aria-current]:not([aria-current="false"]) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
-  .ws-row[aria-current]:not([aria-current="false"]) > i { color: inherit; }
+  .ws-row[aria-current]:not([aria-current="false"]) > i, .ws-row[aria-current]:not([aria-current="false"]) small { color: inherit; }
+  .ws-tabs { border-top: 1px solid; }
+  .ws-tabs > [aria-current]:not([aria-current="false"]) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .ws-modes > .ws-live::before, .ws-row.ws-live::after { forced-color-adjust: none; background: currentColor; }
 }

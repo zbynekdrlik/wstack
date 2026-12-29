@@ -2,6 +2,12 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.17.0
+
+- `wstack-look`: what lies over a page, as components: `Dialog` (also a question before something is deleted, a list to choose from, and with `sheet` a sheet from the lower edge of a phone), `Menu` under a button, and `Message`, which says how something went and goes by itself. The focus goes into a dialog, stays there and comes back; Escape closes the topmost alone; it stands above the keyboard of a phone. What to do: take them in place of the application's own and of the browser's `confirm` and `alert`.
+- `wstack-look`: more classes on the application's own elements: `ws-main` and `ws-bad` for a `ws-button`, `ws-two` for a row with a second line, `ws-named`, `ws-tick`, `ws-select` and `ws-foot` for a form, a `<textarea>` as a `ws-field`, `ws-tabs` for the bar of a phone, `ws-panel` for a list of the application's own over the page: [pages/parts](pages/parts/src/main.rs).
+- `wstack-look`: four names more: `--said-ok`, `--said-bad`, `--lifted` and `--behind`. An application that has a variable of such a name keeps its own value. Nothing else to do.
+
 ## 0.16.0
 
 - `wstack-look`: the approved turquoise is the look of a page that names no theme, so there is one turquoise in place of two. The tones are a little different, the letters are Inter in place of Barlow and Barlow Condensed, with a space that is seen after "ď", and the page's text has the weight 400 in place of 600. A key (`ws-key`) has letters of 14 px and weight 600. `data-ws-theme="turquoise"` says the same as no attribute; `blue` is as before. What to do in an application that wears the look: go through the pages on a computer and on a phone, because Inter is wider than Barlow Condensed and what was narrow may not fit; delete the application's own files of Barlow and its own tones where they repeat ours; and change its tests that name the old letters or colours.
