@@ -336,6 +336,18 @@ pub enum Link {
     NotThere,
 }
 
+/// So many failures of the hardware decoder and the software one gets the picture, and the other way
+/// round.
+const TRIES_OF_EACH: u32 = 2;
+
+/// Whether the next decoder is the hardware one, after so many failures since it worked. A browser may
+/// have that one alone and may lose it for a moment, so the software one does not get the picture for
+/// ever.
+#[must_use]
+pub fn is_hardwares_turn(failures: u32) -> bool {
+    (failures / TRIES_OF_EACH).is_multiple_of(2)
+}
+
 /// What decodes the picture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decoder {
@@ -476,6 +488,12 @@ impl Area {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hardware_and_software_take_turns_of_two() {
+        let turns: Vec<bool> = (0..6).map(is_hardwares_turn).collect();
+        assert_eq!(turns, [true, true, false, false, true, true]);
+    }
 
     #[test]
     fn parts_of_a_picture_are_whole_pixels_of_it() {

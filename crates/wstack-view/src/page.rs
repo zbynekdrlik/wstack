@@ -22,16 +22,14 @@ use crate::codec;
 use crate::message::{Ask, Message, PICTURE_HEAD, PictureHead, State, WireError};
 pub use crate::rules::Area;
 use crate::rules::{
-    CONNECT_MS, Clock, Decoder, Drawn, Facts, Flow, Link, Numbers, Recent, Step, Why, is_silent,
-    is_unseen, pause_ms, refused, why,
+    CONNECT_MS, Clock, Decoder, Drawn, Facts, Flow, Link, Numbers, Recent, Step, Why,
+    is_hardwares_turn, is_silent, is_unseen, pause_ms, refused, why,
 };
 
 /// How the picture goes is looked at this often, ms.
 const TICK_MS: u32 = 250;
 /// The clock is asked at each tick at first, and then at each of so many.
 const CLOCK_EVERY: u32 = 8;
-/// So many failures of the hardware decoder and the software one gets the picture.
-const HARDWARE_TRIES: u32 = 2;
 /// So many failures without one picture and the page says that the browser has no decoder for it.
 const TRIES: u32 = 6;
 /// It is tried again so long after that, and after each failure then, ms: the program of the browser
@@ -252,6 +250,7 @@ struct Work {
     chosen: Option<(Stream, Decoder)>,
     /// The browser is being asked about it.
     choosing: bool,
+    /// Of any decoder since the hardware one worked, where there is one.
     hardware_failures: u32,
     /// Of any decoder for this kind of stream, until it gives a first picture.
     failures: u32,
@@ -672,7 +671,7 @@ impl Work {
         }
         let hardware = match &self.chosen {
             Some((of, Decoder::Hardware)) if *of == stream => {
-                self.hardware_failures < HARDWARE_TRIES
+                is_hardwares_turn(self.hardware_failures)
             }
             Some((of, Decoder::Software)) if *of == stream => false,
             Some((of, _)) if *of == stream => return false,
