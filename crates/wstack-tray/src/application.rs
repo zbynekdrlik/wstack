@@ -6,8 +6,8 @@ use std::fmt;
 use std::io;
 use std::ops::ControlFlow;
 
-/// An application that answers `GET /api/status` with `version`, `state` (`on`, `off`), `health`
-/// (`ok`, `warn`, `bad`) and `problems`. Its icon has the words, the colours and the menu that all
+/// An application that answers `GET /api/status` with `version`, `health` (`ok`, `warn`, `bad`),
+/// `problems` and, where somebody can switch it off, `state` (`on`, `off`). Its icon has the words, the colours and the menu that all
 /// such applications have, in Slovak; who wants others takes [`Tray`].
 ///
 /// ```no_run
@@ -108,14 +108,16 @@ enum Do {
 #[derive(Deserialize)]
 struct Status {
     version: String,
+    #[serde(default)]
     state: State,
     health: Health,
     problems: Vec<String>,
 }
 
-#[derive(Clone, Copy, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum State {
+    #[default]
     On,
     Off,
 }
