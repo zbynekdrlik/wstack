@@ -52,8 +52,11 @@ fn Door(there: There) -> impl IntoView {
 async fn who_is_in() -> Option<String> {
     loop {
         let asked = pin!(page::who());
-        if let Either::Left((Ok(who), _)) = select(asked, TimeoutFuture::new(2000)).await {
-            return who;
+        match select(asked, TimeoutFuture::new(2000)).await {
+            Either::Left((Ok(who), _)) => return who,
+            // Not at once: whoever refuses does it a thousand times otherwise.
+            Either::Left((Err(_), rest)) => rest.await,
+            Either::Right(_) => {}
         }
     }
 }

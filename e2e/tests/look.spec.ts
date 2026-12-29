@@ -288,8 +288,8 @@ test('a mouse whose release was lost does not move it any more', async ({ page }
   await expect(told(page, 'Voice now')).toHaveText('-20.0 dB');
 });
 
-test('a field that goes away while somebody types is no fault', async ({ page }) => {
-  const typed = page.getByRole('textbox', { name: 'Own' });
+for (const name of ['Own', 'Kept']) test(`a field that goes away while somebody types sets nothing: ${name}`, async ({ page }) => {
+  const typed = page.getByRole('textbox', { name });
   await typed.fill('7');
   // A click would take the focus away first.
   await page.getByRole('button', { name: 'AWAY' }).dispatchEvent('click');
@@ -297,6 +297,7 @@ test('a field that goes away while somebody types is no fault', async ({ page })
   // The page goes on.
   await page.getByRole('button', { name: '1 kHz' }).click();
   await expect(page.getByRole('textbox', { name: 'Tone' })).toHaveValue('1.00 kHz');
+  await expect(page.getByLabel('Kept now')).toHaveText('5 ms');
 });
 
 test('a value that comes does not go in between typed letters', async ({ page }) => {
