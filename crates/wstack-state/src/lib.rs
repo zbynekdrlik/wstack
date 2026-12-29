@@ -42,7 +42,7 @@ pub trait Api: Send + Sync + 'static {
     type Warning: Word;
     type Code: Code;
     /// What a client tells many times a second and gets no answer to, with a `type` of its own:
-    /// `#[serde(tag = "type")]`. Only the newest waits, so it is for one kind of thing. [`Never`]
+    /// an enum with `#[serde(tag = "type")]`, because serde does not look at the tag of a struct. Only the newest waits, so it is for one kind of thing. [`Never`]
     /// when there is none.
     type Told: Word + Clone;
     /// What else the server asks the owner of the state for. [`Never`] when there is nothing.

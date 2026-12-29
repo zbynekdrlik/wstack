@@ -29,7 +29,10 @@ use crate::{Api, Code, Failed, Link, Request, Watch};
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 enum Question<Command, Told, Ask> {
-    Command(Command),
+    Command {
+        command: Command,
+        client: Option<String>,
+    },
     Told(Told),
     Ask(Ask),
     Watch,
@@ -113,8 +116,8 @@ async fn answer<A: Api>(connection: UnixStream, link: Link<A>) -> io::Result<()>
 /// Every first line of an answer is a `Result`: whoever does not know a question has answered, too.
 async fn reply<A: Api>(line: &str, link: Link<A>, to: &mut OwnedWriteHalf) -> io::Result<()> {
     match serde_json::from_str::<QuestionOf<A>>(line) {
-        Ok(Question::Command(command)) => {
-            let outcome = link.command(command).await;
+        Ok(Question::Command { command, client }) => {
+            let outcome = link.command_of(client, command).await;
             say(to, &Ok::<_, FailedOf<A>>(outcome)).await
         }
         Ok(Question::Told(told)) => {
@@ -160,8 +163,13 @@ pub(crate) async fn carry<A: Api>(path: PathBuf, mut requests: mpsc::Receiver<Re
         let way = Arc::clone(&way);
         tokio::spawn(async move {
             match request {
-                Request::Command { command, reply } => {
-                    way.outcome::<A>(&Question::Command(command), reply).await;
+                Request::Command {
+                    command,
+                    client,
+                    reply,
+                } => {
+                    let question = Question::Command { command, client };
+                    way.outcome::<A>(&question, reply).await;
                 }
                 Request::Told { told, reply } => {
                     way.outcome::<A>(&Question::Told(told), reply).await;

@@ -1,3 +1,5 @@
+use std::any::TypeId;
+
 use aide::openapi::OpenApi;
 use aide::scalar::Scalar;
 use aide::transform::TransformOpenApi;
@@ -6,10 +8,10 @@ use axum::http::HeaderName;
 use axum::http::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE};
 use axum::response::Html;
 use axum::routing::get;
-use schemars::{JsonSchema, schema_for};
+use schemars::{JsonSchema, SchemaGenerator, schema_for};
 use serde_json::{Value, json};
 
-use crate::{Api, ClientMessage, ServerMessage};
+use crate::{Api, ClientMessage, Never, ServerMessage};
 
 const PAGE: &str = "/api/v1/docs";
 const OPENAPI: &str = "/api/v1/openapi.json";
@@ -58,27 +60,27 @@ where
     A::Command: JsonSchema,
     A::Told: JsonSchema,
 {
-    let mut all = json!(schema_for!(ClientMessage<A::Command>));
-    let mut told = json!(schema_for!(A::Told));
-    // Without a kind of its own there is nothing to say.
-    let Some(told) = told
-        .as_object_mut()
-        .filter(|told| told.get("not").is_none())
-    else {
-        return all;
-    };
-    told.remove("$schema");
-    if let Some(Value::Object(names)) = told.remove("$defs") {
-        for (name, is) in names {
-            all["$defs"][name] = is;
+    // One generator for both: two types with the same name stay two.
+    let mut names = SchemaGenerator::default();
+    let mut all = json!(ClientMessage::<A::Command>::json_schema(&mut names));
+    let mut told = json!(A::Told::json_schema(&mut names));
+    all["$schema"] = json!(names.settings().meta_schema);
+    all["title"] = json!(ClientMessage::<A::Command>::schema_name());
+    if let Some(kinds) = all["oneOf"].as_array_mut() {
+        if TypeId::of::<A::Command>() == TypeId::of::<Never>() {
+            kinds.retain(|kind| kind["properties"]["type"]["const"] != "command");
+        }
+        if TypeId::of::<A::Told>() != TypeId::of::<Never>() {
+            let more = told.as_object_mut().and_then(|told| told.remove("oneOf"));
+            match more {
+                Some(Value::Array(more)) => kinds.extend(more),
+                _ => kinds.push(told),
+            }
         }
     }
-    let kinds = match told.remove("oneOf") {
-        Some(Value::Array(kinds)) => kinds,
-        _ => vec![json!(told)],
-    };
-    if let Some(all) = all["oneOf"].as_array_mut() {
-        all.extend(kinds);
+    let names = names.take_definitions(true);
+    if !names.is_empty() {
+        all["$defs"] = Value::Object(names);
     }
     all
 }

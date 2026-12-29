@@ -164,7 +164,7 @@ impl fmt::Display for OneLine<'_> {
     }
 }
 
-/// Who asks, for the log: the name from the header `x-client`, and the address.
+/// Who asks: the name from the header `x-client`, or from `hello` at the WebSocket, and the address.
 #[derive(Clone, Debug)]
 pub struct Who {
     name: Option<String>,
@@ -172,8 +172,15 @@ pub struct Who {
 }
 
 impl Who {
+    /// What the client calls itself, at most 64 letters. It proves nothing.
+    #[must_use]
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     pub(super) fn named(mut self, name: &str) -> Self {
-        self.name = Some(name.chars().take(64).collect());
+        let name = name.trim();
+        self.name = (!name.is_empty()).then(|| name.chars().take(64).collect());
         self
     }
 }
@@ -199,9 +206,11 @@ impl<S: Send + Sync> FromRequestParts<S> for Who {
             name: None,
             address: address.map(|c| c.0),
         };
-        let name = parts.headers.get("x-client").and_then(|v| v.to_str().ok());
+        // Not every name is in the few letters that `to_str` takes.
+        let name = parts.headers.get("x-client");
+        let name = name.map(|name| String::from_utf8_lossy(name.as_bytes()));
         Ok(match name {
-            Some(name) => who.named(name),
+            Some(name) => who.named(&name),
             None => who,
         })
     }

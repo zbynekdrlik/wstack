@@ -188,7 +188,7 @@ async fn a_newer_server_is_told_what_this_owner_does_not_know() {
     let owner = owner();
     let connection = UnixStream::connect(owner.path()).await.unwrap();
     let (reader, mut writer) = connection.into_split();
-    let ask = "{\"command\":{\"name\":\"dance\",\"args\":{}}}\n";
+    let ask = "{\"command\":{\"command\":{\"name\":\"dance\",\"args\":{}},\"client\":null}}\n";
     writer.write_all(ask.as_bytes()).await.unwrap();
     let mut answer = String::new();
     let mut reader = BufReader::new(reader);
@@ -241,4 +241,20 @@ async fn a_question_without_an_end_is_not_read_for_ever() {
     let mut answer = Vec::new();
     let end = timeout(SOON, reader.read_to_end(&mut answer)).await;
     end.expect("it holds the connection").ok();
+}
+
+#[tokio::test]
+async fn the_name_of_a_client_gets_there_too() {
+    let (_owner, link, mut requests) = by_hand();
+    for name in [Some("desk"), None] {
+        let (asked, heard) =
+            tokio::join!(link.command_of(name.map(String::from), percent(1)), async {
+                let Some(Request::Command { client, reply, .. }) = requests.recv().await else {
+                    panic!("no command came");
+                };
+                reply.send(done(2)).unwrap();
+                client
+            });
+        assert_eq!((asked, heard.as_deref()), (done(2), name));
+    }
 }

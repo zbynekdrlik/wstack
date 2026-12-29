@@ -147,7 +147,7 @@ pub async fn own(mut requests: mpsc::Receiver<Request<Lamp>>) {
             continue;
         }
         match request {
-            Request::Command { command, reply } => {
+            Request::Command { command, reply, .. } => {
                 let outcome = command_of(&mut light, command, &changes);
                 let _ = reply.send(outcome);
             }

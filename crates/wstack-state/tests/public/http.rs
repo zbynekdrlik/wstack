@@ -1,12 +1,16 @@
 //! What is asked over HTTP.
 
 use crate::common::*;
+use aide::axum::ApiRouter;
+use aide::openapi::Info;
+use axum::Router;
 use axum::body::Body;
 use axum::http::{Request as Asked, StatusCode};
+use axum::routing::get;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use tower::ServiceExt;
-use wstack_state::{Link, Request};
+use wstack_state::{Door, Link, Place, Request};
 
 #[tokio::test]
 async fn a_command_changes_the_state_that_everybody_reads() {
@@ -107,6 +111,11 @@ async fn the_page_of_the_application_stays_its_own() {
     let (address, _) = server().await;
     let get = async |path| fetch(address, "GET", path, "", None).await;
     assert_eq!(get("/").await, (200, "the page".into()));
+    for path in ["/api/v1", "/api/v1/", "/api/v1/a/b"] {
+        let (status, answer) = get(path).await;
+        assert_eq!(status, 404, "{path}");
+        assert!(answer.contains(r#""code":"not_found""#), "{answer}");
+    }
     assert_eq!(get("/anything").await, (200, "the page's own".into()));
     // Such as a contract with another program.
     assert_eq!(get("/api/status").await, (200, "the page's own".into()));
@@ -157,6 +166,34 @@ async fn a_page_may_ask_the_machine_that_it_comes_from() {
     }
 }
 
+#[tokio::test]
+async fn an_application_may_have_a_name_right_below_the_door() {
+    let named = async |Place(name): Place<String>| name;
+    let own = ApiRouter::new().route("/{name}", get(named));
+    // The page takes whatever there is.
+    let page = Router::new().route("/{*file}", get(async || "the page"));
+    let router = Door::new(lamp()).router(Info::default(), own, page);
+    let status = async |path: &str| {
+        let asked = Asked::get(path).body(Body::empty()).unwrap();
+        router
+            .clone()
+            .oneshot(asked)
+            .await
+            .unwrap()
+            .status()
+            .as_u16()
+    };
+    for (path, wanted) in [
+        ("/api/v1/moon", 200),
+        ("/api/v1/state", 200),
+        ("/api/v1/a/b", 404),
+        ("/api/v1", 404),
+        ("/x/y", 200),
+    ] {
+        assert_eq!(status(path).await, wanted, "{path}");
+    }
+}
+
 /// Over HTTP/2 the name of the machine is in the address, and there is no `Host`.
 #[tokio::test]
 async fn a_page_over_http_2_may_ask_as_well() {
@@ -200,14 +237,37 @@ async fn a_question_says_what_it_is() {
         link.tell(level).await;
         let _ = link.ask::<Hours>(Ask::Hours).await;
     });
+    let command = "Command { command: Percent { percent: 1 }, client: None }";
     let level = "Told(Level { watts: Watts(1.5) })";
-    for said in [
-        "Command(Percent { percent: 1 })",
-        "Watch",
-        level,
-        "Ask(Hours)",
-    ] {
+    for said in [command, "Watch", level, "Ask(Hours)"] {
         // Without an answer the next one comes at once.
         assert_eq!(format!("{:?}", requests.recv().await.unwrap()), said);
+    }
+}
+
+/// An owner may refuse to a tool what a person may do.
+#[tokio::test]
+async fn the_owner_hears_who_sent_a_command() {
+    let (link, mut requests) = Link::<Lamp>::new();
+    let address = listen(link).await;
+    // The third command is one of those that are not in the log.
+    for (header, percent, name) in [
+        ("x-client: desk\r\n", 1, Some("desk")),
+        ("", 1, None),
+        ("x-client: desk\r\n", 33, Some("desk")),
+        ("x-client: réžia\r\n", 1, Some("réžia")),
+        ("x-client: \r\n", 1, None),
+    ] {
+        let set = json!({"name": "percent", "args": {"percent": percent}});
+        let asked = fetch(address, "POST", "/api/v1/set", header, Some(set));
+        let heard = async {
+            let Some(Request::Command { client, reply, .. }) = requests.recv().await else {
+                panic!("no command came");
+            };
+            reply.send(done(2)).unwrap();
+            client
+        };
+        let (answer, client) = tokio::join!(asked, heard);
+        assert_eq!((answer.0, client.as_deref()), (200, name));
     }
 }

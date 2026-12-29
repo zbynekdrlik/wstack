@@ -2,6 +2,11 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.20.0
+
+- `wstack-state`: the owner of the state hears with each command which client sent it: `Request::Command` has `client`, the name from `hello` or `x-client`, or `None`. It proves nothing and is for a guard against mistakes, such as a tool that may not do what a person may. `Door::run` passes it on; an application's own command goes with `Link::command`, and one of a client with `Link::command_of`. What to do: take the field in the owner's `match`, or `..`, and install the server and the owner together.
+- `wstack-state`: a thing that a client tells and that cannot be read is answered with what is wrong with it, and one of the door's own messages is never taken for it. The description of the messages keeps two types of the same name apart, and has no command where the application has none. `/api/v1` and `/api/v1/` are answered in the door's shape, whatever routes the page has, and an application may have an address like `/api/v1/{name}`. A name in `x-client` may have any letters. Nothing to do.
+
 ## 0.19.1
 
 - `wstack-tray` on Linux: a new picture is there at once also while there is no bar. In 0.18.1 and 0.19.0 GTK could draw the sign for a missing picture after a quick change, until the next one. What to do: take this tag in place of those two.

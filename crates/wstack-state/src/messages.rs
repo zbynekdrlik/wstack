@@ -74,7 +74,8 @@ pub struct Change {
     pub set: Map<String, Value>,
 }
 
-/// The answer to a command.
+/// The answer to a command. An application has one `Code` and one `Warning`: the description knows no
+/// second kind of this.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "serve", derive(JsonSchema), schemars(rename = "Outcome"))]
 #[serde(untagged)]
