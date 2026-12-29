@@ -1,4 +1,4 @@
-import { type Page, expect, test } from '@playwright/test';
+import { type Locator, type Page, expect, test } from '@playwright/test';
 
 let said: string[];
 test.beforeEach(async ({ page }) => {
@@ -15,7 +15,8 @@ test.afterEach(() => expect(said).toEqual([]));
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const dialog = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true });
 const name = (page: Page) => page.getByRole('textbox', { name: 'Názov piesne' });
-const message = (page: Page) => page.getByRole('status');
+const message = (page: Page) => page.locator('.ws-message');
+const move = (page: Page) => button(page, 'Presunúť');
 
 test('a dialog takes the focus, keeps it, and gives it back', async ({ page }) => {
   await button(page, 'Upraviť').focus();
@@ -97,6 +98,17 @@ test('the keys of a dialog are seen where the rest does not fit, and it is withi
   expect(await inside.evaluate((one) => [one.scrollHeight > one.clientHeight, one.scrollWidth <= one.clientWidth])).toEqual([true, true]);
   await page.getByRole('checkbox').check();
   await expect(page.getByRole('checkbox')).toBeInViewport({ ratio: 1 });
+  // The keys do not lie over what has the focus.
+  const isFree = (of: Locator) => of.evaluate((one) => {
+    const foot = document.querySelector('.ws-dialog form > .ws-foot')!.getBoundingClientRect();
+    return one.getBoundingClientRect().bottom <= foot.top;
+  });
+  await name(page).focus();
+  for (let n = 0; n < 2; n++) await page.keyboard.press('Tab');
+  await expect(page.locator('textarea')).toBeFocused();
+  await expect.poll(() => isFree(page.locator('textarea'))).toBe(true);
+  await page.keyboard.press('Tab');
+  await expect.poll(() => isFree(move(page))).toBe(true);
 });
 
 test('a dialog stands above the keyboard of a phone', async ({ page }) => {
@@ -106,6 +118,7 @@ test('a dialog stands above the keyboard of a phone', async ({ page }) => {
     Object.defineProperty(view, 'height', { get: () => innerHeight - 300, configurable: true });
   });
   await button(page, 'Upraviť').click();
+  await expect.poll(async () => (await page.locator('.ws-veil:visible').boundingBox())!.height).toBe(page.viewportSize()!.height - 300);
   const bottom = async () => {
     const { y, height } = (await dialog(page, 'Upraviť pieseň').boundingBox())!;
     return y + height;
@@ -168,12 +181,16 @@ test('a message goes by itself, and a new one has its whole time', async ({ page
   await choose('Server');
   await page.waitForTimeout(2500);
   await expect(seen).toHaveText('Server neodpovedá, skúste to o chvíľu znova');
-  await expect(message(page)).toHaveAttribute('aria-live', 'assertive');
+  await expect(page.getByRole('alert')).toHaveText('Server neodpovedá, skúste to o chvíľu znova');
+  await expect(page.getByRole('status')).toHaveText('');
   if (isMobile) {
     const [one, bar] = [(await seen.boundingBox())!, (await page.getByRole('navigation', { name: 'Sekcie' }).boundingBox())!];
     expect(one.y + one.height).toBeLessThanOrEqual(bar.y);
   }
   await expect(seen).toHaveCount(0);
+  // It is empty for the next one, which may say the same.
+  await expect(message(page)).toHaveText('');
+  await expect(page.getByRole('alert')).toHaveCount(1);
 });
 
 test('the bar of a phone shows where one is', async ({ page }) => {
@@ -181,4 +198,61 @@ test('the bar of a phone shows where one is', async ({ page }) => {
   await expect(bar.getByRole('link', { name: 'Piesne' })).toHaveCSS('color', 'rgb(100, 166, 254)');
   await expect(button(page, 'Viac')).toHaveCSS('color', 'rgb(135, 145, 164)');
   expect((await button(page, 'Viac').boundingBox())!.height).toBeGreaterThanOrEqual(44);
+});
+
+test('a menu in a dialog keeps the focus there, and gives it back after what it opened', async ({ page }) => {
+  await button(page, 'Upraviť').click();
+  await move(page).focus();
+  await page.keyboard.press('Enter');
+  const last = button(page, 'Na koniec');
+  // What is only said in it is no choice.
+  await page.getByText('Kam má ísť').click();
+  await expect(last).toBeVisible();
+  await button(page, 'Uložiť').focus();
+  await expect(last).toBeHidden();
+  await move(page).click();
+  await button(page, 'Uložiť').evaluate((one) => (one as HTMLButtonElement).disabled = true);
+  await page.locator('.ws-dialog .ws-foot > *, .ws-tick').evaluateAll((all) => all.forEach((one) => (one as HTMLElement).hidden = true));
+  await last.focus();
+  await page.keyboard.press('Tab');
+  await expect(button(page, 'Zavrieť')).toBeFocused();
+  await move(page).click();
+  await button(page, 'Do knižnice').focus();
+  await page.keyboard.press('Enter');
+  await expect(dialog(page, 'Knižnice')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(move(page)).toBeFocused();
+});
+
+test('two dialogs that close at once give the focus back', async ({ page }) => {
+  await button(page, 'Upraviť').click();
+  await move(page).click();
+  await button(page, 'Do knižnice').click();
+  await dialog(page, 'Knižnice').getByRole('button', { name: 'Detské' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(button(page, 'Upraviť')).toBeFocused();
+});
+
+test('a dialog has the focus also when its first field cannot take it', async ({ page }) => {
+  await name(page).or(page.locator('[data-ws-first][required]')).evaluate((one) => ((one as HTMLInputElement).disabled = true));
+  await button(page, 'Upraviť').click();
+  await expect(dialog(page, 'Upraviť pieseň')).toBeFocused();
+});
+
+test('a menu at the lower edge opens upwards, within the page', async ({ page }) => {
+  await page.locator('header .ws-menu').evaluate((one: HTMLElement) => Object.assign(one.style, { position: 'fixed', bottom: '60px', right: '4px' }));
+  await button(page, 'Pripojenia').click();
+  await expect(page.locator('.ws-panel:visible')).toBeInViewport({ ratio: 1 });
+  await expect(button(page, 'Stena')).toBeInViewport({ ratio: 1 });
+});
+
+test('the wheel over the veil moves nothing under it', async ({ page, isMobile }) => {
+  if (isMobile) return;
+  await page.setViewportSize({ width: 900, height: 400 });
+  await page.locator('main').evaluate((one) => (one.style.minHeight = '2000px'));
+  await button(page, 'Upraviť').click();
+  await page.mouse.move(10, 200);
+  await page.mouse.wheel(0, 200);
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
 });

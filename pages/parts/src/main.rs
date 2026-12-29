@@ -200,6 +200,11 @@ fn Page() -> impl IntoView {
                     <span>"Text"</span>
                     <textarea class="ws-field"></textarea>
                 </label>
+                <Menu label=|| view! { <span>"Presunúť"</span> }>
+                    <p>"Kam má ísť"</p>
+                    <button type="button" class="ws-row" on:click=move |_| lay(Open::Books)><span>"Do knižnice"</span></button>
+                    <button type="button" class="ws-row" on:click=move |_| say(How::Plain, "Pieseň je na konci")><span>"Na koniec"</span></button>
+                </Menu>
                 <label class="ws-tick">
                     <input type="checkbox" />
                     <span>"Zobraziť v zozname vľavo"</span>
@@ -216,7 +221,7 @@ fn Page() -> impl IntoView {
                 .map(|name| {
                     let choose = move |_| {
                         book.set(name);
-                        close();
+                        open.set(Vec::new());
                     };
                     view! {
                         <button type="button" class="ws-row" aria-current=move || (book.get() == name).then_some("true") on:click=choose>

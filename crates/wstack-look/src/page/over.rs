@@ -1,13 +1,25 @@
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 use leptos::ev::{KeyboardEvent, keydown};
 use leptos::prelude::*;
-use wasm_bindgen::JsCast;
+use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{Element, Event, HtmlElement};
 
+/// One of the things that lie over the page.
+struct Layer {
+    this: u32,
+    /// Its `z-index`.
+    height: u32,
+    key: Rc<dyn Fn(&KeyboardEvent)>,
+}
+
+/// The height of the first one; that of a message is above all of them.
+const LOWEST: u32 = 1000;
+
 thread_local! {
-    /// What lies over the page, the topmost last.
-    static OVER: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+    /// The topmost last.
+    static OVER: RefCell<Vec<Layer>> = const { RefCell::new(Vec::new()) };
     static NEXT: Cell<u32> = const { Cell::new(0) };
 }
 
@@ -18,15 +30,20 @@ pub(super) struct Over {
 }
 
 impl Over {
-    /// `key` hears the keys while nothing lies above it. One that it takes, by `prevent_default`, is
-    /// not heard by what lies under it.
+    /// `key` hears the keys that nothing above it took, by `prevent_default`.
     pub fn new(key: impl Fn(&KeyboardEvent) + 'static) -> Self {
         let this = NEXT.replace(NEXT.get().wrapping_add(1));
-        OVER.with_borrow_mut(|over| over.push(this));
+        OVER.with_borrow_mut(|over| {
+            let height = over.last().map_or(LOWEST, |top| top.height + 1);
+            let key = Rc::new(key);
+            over.push(Layer { this, height, key });
+        });
         let heard = window_event_listener(keydown, move |event| {
-            let is_top = OVER.with_borrow(|over| over.last() == Some(&this));
-            if is_top && !event.default_prevented() {
-                key(&event);
+            // A browser that fills in a form sends events with this name that are of no key.
+            let event: &JsValue = event.as_ref();
+            let is_top = OVER.with_borrow(|over| over.last().is_some_and(|top| top.this == this));
+            if let Some(event) = event.dyn_ref::<KeyboardEvent>().filter(|_| is_top) {
+                hear(event);
             }
         });
         Self {
@@ -35,15 +52,30 @@ impl Over {
         }
     }
 
-    /// How many things lie under it.
-    pub fn under(&self) -> usize {
-        OVER.with_borrow(|over| over.iter().take_while(|one| **one != self.this).count())
+    /// Its `z-index`: what opens later lies higher.
+    pub fn height(&self) -> u32 {
+        OVER.with_borrow(|over| {
+            let this = over.iter().find(|one| one.this == self.this);
+            this.map_or(LOWEST, |one| one.height)
+        })
+    }
+}
+
+/// From the topmost down, until one takes it.
+fn hear(event: &KeyboardEvent) {
+    let keys: Vec<_> =
+        OVER.with_borrow(|over| over.iter().rev().map(|one| one.key.clone()).collect());
+    for key in keys {
+        if event.default_prevented() {
+            return;
+        }
+        key(event);
     }
 }
 
 impl Drop for Over {
     fn drop(&mut self) {
-        OVER.with_borrow_mut(|over| over.retain(|one| *one != self.this));
+        OVER.with_borrow_mut(|over| over.retain(|one| one.this != self.this));
         if let Some(heard) = self.heard.take() {
             heard.remove();
         }

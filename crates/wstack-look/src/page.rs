@@ -11,6 +11,7 @@
 mod asked;
 mod dialog;
 mod fader;
+mod keyboard;
 mod keys;
 mod level;
 mod menu;

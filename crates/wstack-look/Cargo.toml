@@ -26,7 +26,7 @@ optional = true
 features = [
   "CssStyleDeclaration", "CssStyleSheet", "Document", "DomRect", "DomRectList", "Element", "EventTarget", "FocusEvent",
   "FontFace", "FontFaceDescriptors", "FontFaceSet", "HtmlElement", "HtmlHeadElement", "HtmlInputElement",
-  "KeyboardEvent", "MouseEvent", "Node", "NodeList", "Performance", "PointerEvent", "TouchEvent", "VisualViewport", "Window",
+  "KeyboardEvent", "MouseEvent", "Node", "NodeList", "Performance", "PointerEvent", "ScrollIntoViewOptions", "ScrollLogicalPosition", "TouchEvent", "VisualViewport", "WheelEvent", "Window",
 ]
 
 [lints]

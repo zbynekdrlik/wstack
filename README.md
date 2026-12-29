@@ -154,8 +154,8 @@ What lies over the page behaves too: the focus, Escape, one over another, the ke
 use wstack_look::page::{Dialog, How, Menu, Message, Said};
 
 view! {
-    // Also with `beside=true`, where a press beside it closes it, and `sheet=true`, from the lower edge.
-    <Dialog name="Edit" open close=move || open.set(false)> <form>…</form> </Dialog>
+    // At the end of the page. Also with `beside=true`, where a press beside it closes it, and `sheet=true`, from the lower edge.
+    <Dialog name="Edit" open close=move || open.set(false) closes="Close"> <form>…</form> </Dialog>
     <Menu label=|| "Screens"> <a class="ws-row" href="/stage"><span>"Stage"</span></a> </Menu>
     // Once in the page: `said.set(Some(Said::new(How::Good, "It is saved")))`.
     <Message said />

@@ -1,13 +1,18 @@
-use leptos::ev::{Event, KeyboardEvent};
+use std::cell::RefCell;
+
+use leptos::ev::{Event, KeyboardEvent, WheelEvent};
 use leptos::html::{Div, Section};
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
-use wasm_bindgen::closure::Closure;
-use web_sys::{HtmlElement, VisualViewport};
+use web_sys::{
+    Element, HtmlElement, HtmlInputElement, ScrollIntoViewOptions, ScrollLogicalPosition,
+};
 
+use super::keyboard::Keyboard;
 use super::over::{Over, focus, focused, is_escape, set, target};
 
-const FOCUSABLE: &str = "a[href], button, input, select, textarea, [tabindex]";
+const FOCUSABLE: &str =
+    "a[href], button, input, select, textarea, summary, [contenteditable], [tabindex]";
 
 /// A box over the darkened page, with its name and a cross on top.
 ///
@@ -18,6 +23,9 @@ const FOCUSABLE: &str = "a[href], button, input, select, textarea, [tabindex]";
 ///
 /// What is in it stays in the page while it is closed, so nothing typed is lost. The keys at its end
 /// stand in a `ws-foot`, which is seen also where the rest scrolls.
+///
+/// It lies as high as the element in which it stands: an application puts its dialogs at the end of
+/// the page, not into something with a `z-index` or a `transform` of its own.
 #[component]
 pub fn Dialog<C>(
     #[prop(into)] name: Signal<String>,
@@ -25,7 +33,7 @@ pub fn Dialog<C>(
     /// Somebody wants it closed. It closes when `open` says so.
     close: C,
     /// What the cross is called for whoever hears the page.
-    #[prop(default = "Close".into(), into)]
+    #[prop(into)]
     closes: String,
     /// A press beside it closes it too. Only for a list, not where something half written is lost.
     #[prop(optional)]
@@ -69,6 +77,20 @@ where
             class:ws-sheet=sheet
             hidden=true
             on:mousedown=move |event| began_beside.set_value(is_beside(&event))
+            on:focusin=move |event| {
+                // Not for a button that is pressed: it would move away under the finger.
+                let is_shown = |on: &Element| on.matches(".ws-inside :focus-visible").unwrap_or(false);
+                if let Some(on) = target(&event).filter(is_shown) {
+                    show(&on);
+                }
+            }
+            on:wheel=move |event: WheelEvent| {
+                // The page under it stays where it is. With Ctrl it is made bigger.
+                let on = target(&event).and_then(|on| on.closest(".ws-inside").ok().flatten());
+                if on.is_none() && !event.ctrl_key() {
+                    event.prevent_default();
+                }
+            }
             on:click=move |event| {
                 if beside && began_beside.get_value() && is_beside(&event) {
                     close();
@@ -96,22 +118,48 @@ where
     }
 }
 
+/// What had the focus before a dialog, for each one that is open.
+struct Before {
+    veil: HtmlElement,
+    focused: Option<HtmlElement>,
+}
+
+thread_local! {
+    static BEFORE: RefCell<Vec<Before>> = const { RefCell::new(Vec::new()) };
+}
+
 /// What there is while a dialog is open. It closes when this goes.
 struct Shown {
     veil: HtmlElement,
-    /// What had the focus before.
-    before: Option<HtmlElement>,
     _over: Over,
     _keyboard: Option<Keyboard>,
 }
 
 impl Shown {
     fn new(veil: &HtmlElement, frame: &HtmlElement, close: impl Fn() + 'static) -> Self {
-        let before = focused();
+        let before = Before {
+            veil: veil.clone(),
+            focused: focused(),
+        };
+        BEFORE.with_borrow_mut(|all| all.push(before));
         veil.set_hidden(false);
-        let first = frame.query_selector("[data-ws-first]").ok().flatten();
-        let first = first.and_then(|one| one.dyn_into().ok());
-        focus(first.as_ref().unwrap_or(frame));
+        let find = |what: &str| -> Option<HtmlElement> {
+            frame.query_selector(what).ok().flatten()?.dyn_into().ok()
+        };
+        // Words alone that do not fit are scrolled with the keys, for which they need the focus.
+        if let Some(inside) = find(".ws-inside")
+            && inside.scroll_height() > inside.client_height()
+            && inside.query_selector(FOCUSABLE).ok().flatten().is_none()
+        {
+            inside.set_tab_index(0);
+        }
+        if let Some(first) = find("[data-ws-first]") {
+            focus(&first);
+        }
+        // It may be one that takes no focus now.
+        if !focused().is_some_and(|one| frame.contains(Some(&one))) {
+            focus(frame);
+        }
         let over = Over::new({
             let frame = frame.clone();
             move |event| {
@@ -123,13 +171,20 @@ impl Shown {
                 }
             }
         });
-        // What opens later lies higher, wherever it stands in the page.
-        set(veil, "z-index", &(1000 + over.under()).to_string());
+        set(veil, "z-index", &over.height().to_string());
+        let keyboard = Keyboard::new(veil, {
+            let veil = veil.clone();
+            move || {
+                // Where somebody writes is seen also in what is left.
+                if let Some(one) = focused().filter(|one| veil.contains(Some(one))) {
+                    show(&one);
+                }
+            }
+        });
         Self {
             veil: veil.clone(),
-            before,
             _over: over,
-            _keyboard: Keyboard::new(veil),
+            _keyboard: keyboard,
         }
     }
 }
@@ -139,10 +194,30 @@ impl Drop for Shown {
         // Whoever went on somewhere else meanwhile stays there.
         let is_inside = focused().is_none_or(|one| self.veil.contains(Some(&one)));
         self.veil.set_hidden(true);
-        if let Some(before) = self.before.take().filter(|_| is_inside) {
+        let before = BEFORE.with_borrow_mut(|all| {
+            let this = all.iter().position(|one| one.veil == self.veil)?;
+            let before = all.remove(this).focused?;
+            // One that was opened from this one, and is open yet, gives it back in its place.
+            for other in all {
+                let was_here = other.focused.as_ref();
+                if was_here.is_some_and(|one| self.veil.contains(Some(one))) {
+                    other.focused = Some(before.clone());
+                }
+            }
+            Some(before)
+        });
+        if let Some(before) = before.filter(|_| is_inside) {
             focus(&before);
         }
     }
+}
+
+/// Scrolls to it if it is not seen whole. The style says how much the keys at the end cover, which a
+/// browser does not heed when the focus moves.
+fn show(one: &Element) {
+    let near = ScrollIntoViewOptions::new();
+    near.set_block(ScrollLogicalPosition::Nearest);
+    one.scroll_into_view_with_scroll_into_view_options(&near);
 }
 
 /// The key Tab goes round in the box.
@@ -160,14 +235,14 @@ fn stay(frame: &HtmlElement, event: &KeyboardEvent) {
     let last = all.next_back().or_else(|| first.clone());
     let now = target(event).filter(|one| frame.contains(Some(one)));
     let (end, other) = if event.shift_key() {
-        (&first, &last)
+        (first, last)
     } else {
-        (&last, &first)
+        (last, first)
     };
-    let is_at_end = match (&now, end) {
+    let is_at_end = match (&now, &end) {
         (Some(now), Some(end)) => {
-            let is_frame = event.shift_key() && now.is_same_node(Some(frame));
-            is_frame || now.is_same_node(Some(end))
+            let is_frame = event.shift_key() && **now == ***frame;
+            is_frame || is_one_stop(now, end)
         }
         _ => true,
     };
@@ -177,44 +252,12 @@ fn stay(frame: &HtmlElement, event: &KeyboardEvent) {
     }
 }
 
-/// Tells the style how much of the page the keyboard of a phone covers: `--ws-below`.
-struct Keyboard {
-    view: VisualViewport,
-    changed: Closure<dyn FnMut()>,
-}
-
-impl Keyboard {
-    /// Safari has it since 13.
-    fn new(veil: &HtmlElement) -> Option<Self> {
-        let view = window().visual_viewport()?;
-        let tell = {
-            let (view, veil) = (view.clone(), veil.clone());
-            move || {
-                let all = window().inner_height().ok().and_then(|all| all.as_f64());
-                let seen = view.height() + view.offset_top();
-                // Somebody who made the page bigger sees a part of it too, and that is no keyboard.
-                let is_plain = (view.scale() - 1.0).abs() < 0.01;
-                let below = all.map_or(0.0, |all| all - seen).max(0.0);
-                let below = if is_plain { below } else { 0.0 };
-                set(&veil, "--ws-below", &format!("{below}px"));
-            }
-        };
-        tell();
-        let changed = Closure::<dyn FnMut()>::new(tell);
-        for name in ["resize", "scroll"] {
-            view.add_event_listener_with_callback(name, changed.as_ref().unchecked_ref())
-                .ok()?;
-        }
-        Some(Self { view, changed })
-    }
-}
-
-impl Drop for Keyboard {
-    fn drop(&mut self) {
-        for name in ["resize", "scroll"] {
-            let _ = self
-                .view
-                .remove_event_listener_with_callback(name, self.changed.as_ref().unchecked_ref());
-        }
-    }
+/// Whether Tab goes over both at once: they are the same, or two of one group to choose from.
+fn is_one_stop(one: &Element, other: &Element) -> bool {
+    let group = |of: &Element| {
+        let input = of.dyn_ref::<HtmlInputElement>()?;
+        let is_of_group = input.type_() == "radio" && !input.name().is_empty();
+        is_of_group.then(|| input.name())
+    };
+    one == other || group(one).is_some_and(|name| group(other) == Some(name))
 }

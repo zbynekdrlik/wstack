@@ -64,7 +64,8 @@ textarea.ws-field { display: block; height: auto; min-height: 110px; padding: 8p
 .ws-field:focus, .ws-field:focus-within { outline: 2px solid transparent; box-shadow: 0 0 0 2px var(--accent); }
 
 /* The keys at the end of a form: one after another from the right, a `ws-bad` at the far end. */
-.ws-foot { display: flex; justify-content: flex-end; }
+.ws-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; }
+.ws-foot > * { margin-top: 8px; }
 .ws-foot > * + * { margin-left: 8px; }
 .ws-foot > .ws-bad { margin-right: auto; }
 
