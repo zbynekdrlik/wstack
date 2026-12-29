@@ -187,7 +187,12 @@ fn unknown() -> Vec<String> {
     let names = files.into_iter().flatten().flatten();
     let names = names.map(|file| file.path().with_extension(""));
     let names = names.filter_map(|name| Some(name.file_name()?.to_str()?.to_owned()));
-    names.filter(|name| !theme.has_icon(name)).collect()
+    // `has_icon` knows only those of a whole theme.
+    let is_there = |name: &str| {
+        let found = theme.lookup_icon(name, 16, gtk::IconLookupFlags::empty());
+        found.is_some()
+    };
+    names.filter(|name| !is_there(name)).collect()
 }
 
 /// In how many places of this icon GTK looks for a picture.
