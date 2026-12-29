@@ -44,12 +44,15 @@
 //! # Ok::<(), std::io::Error>(())
 //! ```
 //!
+//! One of the rig, which says at `/api/status` how it is, has all of that ready: [`Application`].
+//!
 //! An application with windows of its own has [`Tray::drive`] instead of `run`.
 //!
 //! On Linux it needs GTK 3 to build (`libgtk-3-dev`) and `libayatana-appindicator3-1` to run, and
 //! GTK's loop is the one that runs: windows of the application live in it.
 
 mod address;
+mod application;
 mod ask;
 mod bar;
 #[cfg(any(windows, test))]
@@ -61,6 +64,7 @@ mod menu;
 mod windows;
 
 pub use address::own_address;
+pub use application::Application;
 pub use ask::ask;
 #[cfg(target_os = "linux")]
 pub use linux::{copy, open};

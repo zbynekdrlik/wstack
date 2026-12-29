@@ -2,6 +2,10 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.24.0
+
+- `wstack-tray`: `Application` is new, the icon of an application of the rig that says at `/api/status` how it is. It has the words, the point in the corner of the picture and the menu that vswitcher has, in Slovak; the application gives its name, the server, the address of its page and its picture. Who has words and a menu of its own goes on with `Tray`. Nothing to do.
+
 ## 0.23.0
 
 - `wstack-page` is new: it gives a browser the page that Trunk built and the program carries, out of vswitcher and streamer. A file with Trunk's sum in its name is kept for ever, also when the sum has fewer than 16 digits; the others have an `ETag`, so they come again only when they changed. Its loader says when the program of the page did not come or cannot start.
