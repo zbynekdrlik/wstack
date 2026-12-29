@@ -6,9 +6,9 @@ An application takes a part by a tag, and of the part only the half that it need
 
 ```toml
 # the server
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.20.0", features = ["serve"] }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.21.0", features = ["serve"] }
 # the page, compiled to WebAssembly
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.20.0" }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.21.0" }
 ```
 
 | Part | Without a feature | Features |
@@ -147,6 +147,8 @@ The look is turquoise. A page may have another theme, `blue`, by an attribute. A
 ```html
 <html lang="sk" data-ws-theme="blue">
 ```
+
+A page that a server writes, with no program in it, has the same colours from `wstack_look::PAGE`, which needs no feature: it goes into a `<style>` in front of the page's own rules.
 
 Its parts are classes on the application's own elements. What is on is said once, for the eye and for a reader:
 

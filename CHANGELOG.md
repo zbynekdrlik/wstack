@@ -2,6 +2,10 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.21.0
+
+- `wstack-look`: `PAGE`, the colours of both themes and what the page itself looks like, for a page that a server writes as plain HTML. It needs no feature. Nothing to do.
+
 ## 0.20.0
 
 - `wstack-state`: the owner of the state hears with each command which client sent it: `Request::Command` has `client`, the name from `hello` or `x-client`, or `None`. It proves nothing and is for a guard against mistakes, such as a tool that may not do what a person may. `Door::run` passes it on; an application's own command goes with `Link::command`, and one of a client with `Link::command_of`. What to do: take the field in the owner's `match`, or `..`, and install the server and the owner together.

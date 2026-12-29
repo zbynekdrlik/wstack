@@ -9,6 +9,7 @@ use axum::Router;
 use axum::body::Bytes;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::http::{HeaderValue, header};
+use axum::response::Html;
 use axum::routing::get;
 use std::error::Error;
 use std::f32::consts::TAU;
@@ -71,11 +72,31 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .nest_service("/parts", page("parts"))
         .nest_service("/view", page("view"))
         .fallback_service(page("listen"))
-        .layer(policy);
+        .layer(policy)
+        // Its rules stand in the page, which the policy of the others forbids.
+        .route("/plain", get(Html(plain(""))))
+        .route("/plain/blue", get(Html(plain(r#" data-ws-theme="blue""#))));
     let listener = TcpListener::bind(("127.0.0.1", port)).await?;
     let web = web.into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, web).await?;
     Ok(())
+}
+
+/// A page without a program, with a rule of its own.
+fn plain(theme: &str) -> String {
+    format!(
+        r#"<!doctype html>
+<html lang="en"{theme}>
+<title>Plain</title>
+<link rel="icon" href="data:,">
+<style>{}
+body {{ margin: 24px; }}
+a {{ color: var(--link); }}
+</style>
+<a href="/look/">The controls</a>
+</html>"#,
+        wstack_look::PAGE
+    )
 }
 
 /// 1 kHz, half as loud as it can be, for ever.
