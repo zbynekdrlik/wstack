@@ -3,9 +3,10 @@
 use std::time::{Duration, Instant};
 
 use crate::common::*;
-use futures_util::SinkExt;
+use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::Receiver;
+use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::Message;
 use wstack_state::{Failed, Link, Request};
 
@@ -199,6 +200,30 @@ async fn commands_do_not_wait_behind_each_other_for_an_owner_that_stands_still()
         requests.recv().await,
         Some(Request::Command { .. })
     ));
+    assert!(requests.try_recv().is_err());
+}
+
+/// Without it the system resets the connection, and the client may lose what it has not read yet.
+#[tokio::test]
+async fn the_server_says_that_it_closes_and_does_nothing_more() {
+    let (mut c, mut requests, _lamp) = by_hand().await;
+    for id in ["1", "2", "3"] {
+        c.set(id, 1).await;
+    }
+    let refused = c.next().await;
+    assert_eq!(refused["error"]["code"], "unavailable");
+    let end = async {
+        loop {
+            match c.0.next().await {
+                Some(Ok(Message::Close(_))) => return,
+                Some(Ok(message)) => assert!(!message.to_string().contains("result")),
+                other => panic!("the connection broke: {other:?}"),
+            }
+        }
+    };
+    timeout(SOON, end).await.unwrap();
+    while let Some(Ok(_)) = c.0.next().await {}
+    assert!(requests.recv().await.is_some());
     assert!(requests.try_recv().is_err());
 }
 
