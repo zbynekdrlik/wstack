@@ -252,6 +252,16 @@ for (const [what, on] of [
   });
 }
 
+test('a double press on a key does not press the next one', async ({ page }) => {
+  await told(page, 'Obrázok');
+  await button(page, 'Späť').dblclick();
+  await expect(button(page, 'Znova')).toBeVisible();
+  await expect(page.locator('output')).toHaveText('0');
+  await page.waitForTimeout(500);
+  await button(page, 'Znova').click();
+  await expect(page.locator('output')).toHaveText('1');
+});
+
 test('the key gives the focus back', async ({ page }) => {
   await told(page, 'Záložka');
   const field = page.getByRole('textbox', { name: 'Hľadať pieseň' });
