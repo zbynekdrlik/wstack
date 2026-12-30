@@ -6,9 +6,9 @@ An application takes a part by a tag, and of the part only the half that it need
 
 ```toml
 # the server
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.27.0", features = ["serve"] }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.28.0", features = ["serve"] }
 # the page, compiled to WebAssembly
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.27.0" }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.28.0" }
 ```
 
 | Part | Without a feature | Features |
@@ -314,7 +314,7 @@ The page gives a canvas and says in its own words why there is no picture:
 let player = Player::new(canvas, "/ws/picture", move |now: &Shown| shown.set(now.clone()));
 ```
 
-The picture is the size it has on the card; on the page the canvas is as large as CSS says, and what the application draws over it, or does with a click, is its own. `Player::of` puts parts of the one picture into several canvases, which stand where the page wants them. A browser decodes only on `https://` or on its own computer. [pages/view](pages/view/src/main.rs) is such a page, [pages/serve](pages/serve/src/picture.rs) the server's side, and [examples/card](crates/wstack-view/examples/card/main.rs) the program, which can also draw a picture to try it with.
+The picture is the size it has on the card; on the page the canvas is as large as CSS says, and what the application draws over it, or does with a click, is its own. `Player::of` puts parts of the one picture into several canvases, which stand where the page wants them. A browser decodes only on `https://` or on its own computer. While pictures come and the page is seen, the player keeps the screen of the computer on, where the browser can (Chrome, Safari since 16.4, Firefox since 126). [pages/view](pages/view/src/main.rs) is such a page, [pages/serve](pages/serve/src/picture.rs) the server's side, and [examples/card](crates/wstack-view/examples/card/main.rs) the program, which can also draw a picture to try it with.
 
 The letters are Inter and JetBrains Mono, under the [SIL Open Font License](crates/wstack-look/fonts).
 

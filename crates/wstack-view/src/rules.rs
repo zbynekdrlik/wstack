@@ -34,6 +34,8 @@ const WORKS_AFTER: u32 = 90;
 /// A page that is hidden for so long is watched by nobody, ms. Who only looks at another page for a
 /// moment does not have to wait for a picture.
 const HIDDEN_MS: f64 = 10_000.0;
+/// The screen of the computer is kept on for so long after the last picture, ms.
+const WATCHED_MS: f64 = 60_000.0;
 /// The numbers are of this many last pictures (3 s).
 const RECENT: usize = 90;
 /// Answers about the clock that count: with one every 2 s it follows a clock that drifts.
@@ -321,6 +323,13 @@ pub fn is_silent(heard_ago: f64, unanswered: u32) -> bool {
 #[must_use]
 pub fn is_unseen(hidden_ms: f64) -> bool {
     hidden_ms >= HIDDEN_MS
+}
+
+/// Whether somebody watches whose last picture is so old, so that the screen of the computer is to
+/// stay on. A connection that breaks for a moment does not turn it off.
+#[must_use]
+pub fn is_watched(drawn_ago: f64) -> bool {
+    drawn_ago < WATCHED_MS
 }
 
 /// How the page's socket stands.
@@ -946,5 +955,12 @@ mod tests {
     fn a_page_that_nobody_sees_lets_go_after_a_while() {
         assert!(!is_unseen(HIDDEN_MS - 1.0));
         assert!(is_unseen(HIDDEN_MS));
+    }
+
+    #[test]
+    fn the_screen_stays_on_for_a_minute_after_the_last_picture() {
+        assert!(is_watched(0.0));
+        assert!(is_watched(WATCHED_MS - 1.0));
+        assert!(!is_watched(WATCHED_MS));
     }
 }

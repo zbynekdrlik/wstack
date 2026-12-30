@@ -5,6 +5,7 @@
 // `Work` in a `RefCell` is borrowed for a callback's whole length. The application is called only
 // when nothing is borrowed: it may drop its [`Player`] there.
 
+mod screen;
 mod webcodecs;
 
 use std::cell::RefCell;
@@ -17,13 +18,15 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::HtmlCanvasElement;
 
+use self::screen::Screen;
 use self::webcodecs::{Canvas2d, EncodedVideoChunk, VideoDecoder, VideoFrame, object};
 use crate::codec;
 use crate::message::{Ask, Message, PICTURE_HEAD, PictureHead, State, WireError};
 pub use crate::rules::Area;
 use crate::rules::{
     CONNECT_MS, Clock, Decoder, Drawn, Facts, Flow, Link, Numbers, Recent, Step, Why,
-    failures_of_one_that_works, is_hardwares_turn, is_silent, is_unseen, pause_ms, refused, why,
+    failures_of_one_that_works, is_hardwares_turn, is_silent, is_unseen, is_watched, pause_ms,
+    refused, why,
 };
 
 /// How the picture goes is looked at this often, ms.
@@ -71,6 +74,9 @@ impl Player {
     ///
     /// The server is connected only when the browser has decoders at all, and only while the page can
     /// be seen: a hidden page lets go of it after ten seconds.
+    ///
+    /// While pictures come and the page is seen, the screen of the computer stays on, where the
+    /// browser can do that.
     ///
     /// # Panics
     ///
@@ -131,6 +137,7 @@ impl Drop for Player {
     fn drop(&mut self) {
         let mut work = self.work.work.borrow_mut();
         work.ended = true;
+        work.screen.stays_on(false);
         work.again = None;
         let _ = work.take_decoder();
         let socket = work.socket.take();
@@ -224,6 +231,9 @@ struct Work {
     hidden: Option<f64>,
     /// It was hidden for so long that the picture was let go.
     asleep: bool,
+    /// When the last picture was drawn, on any connection.
+    drew_at: Option<f64>,
+    screen: Screen,
     /// The next attempt to connect.
     again: Option<Timeout>,
 
@@ -343,6 +353,8 @@ fn see_whether_it_is_seen(shared: &Shared) {
         .and_then(|window| window.document())
         .is_some_and(|document| document.hidden());
     let mut work = shared.work.borrow_mut();
+    let is_watched = !is_hidden && work.drew_at.is_some_and(|at| is_watched(now() - at));
+    work.screen.stays_on(is_watched);
     if is_hidden {
         let since = *work.hidden.get_or_insert_with(now);
         if is_unseen(now() - since) && !work.asleep {
@@ -544,6 +556,8 @@ impl Work {
             ended: false,
             hidden: None,
             asleep: false,
+            drew_at: None,
+            screen: Screen::default(),
             again: None,
             socket: None,
             link: Link::Connecting,
@@ -753,6 +767,7 @@ impl Work {
         }
         self.failures = 0;
         self.has_drawn = true;
+        self.drew_at = Some(now());
         let Some(running) = &mut self.decoder else {
             return;
         };
