@@ -219,7 +219,7 @@ test('the key of a message takes back what was done, once', async ({ page, isMob
 test('what the key says may stay', async ({ page }) => {
   await told(page, 'Kázeň');
   await button(page, 'Späť').click();
-  await expect(page.locator('.ws-message.ws-seen')).toHaveText('Kázeň sa nevrátila');
+  await expect(page.locator('.ws-message.ws-seen')).toContainText('Kázeň sa nevrátila');
   await page.waitForTimeout(500);
   await expect(page.locator('.ws-message.ws-seen')).toHaveCount(1);
 });
@@ -253,7 +253,7 @@ for (const [what, on] of [
 }
 
 test('a double press on a key does not press the next one', async ({ page }) => {
-  await told(page, 'Obrázok');
+  await told(page, 'Kázeň');
   await button(page, 'Späť').dblclick();
   await expect(button(page, 'Znova')).toBeVisible();
   await expect(page.locator('output')).toHaveText('0');

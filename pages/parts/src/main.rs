@@ -131,17 +131,14 @@ fn Page() -> impl IntoView {
                     <span>"Záložka"</span>
                 </button>
                 <button type="button" class="ws-row" on:click=move |_| {
-                    let back = move || said.set(Some(Said::new(How::Bad, "Kázeň sa nevrátila").staying()));
+                    let again = move || backs.update(|backs| *backs += 1);
+                    let back = move || {
+                        let failed = Said::new(How::Bad, "Kázeň sa nevrátila").with_key("Znova", again);
+                        said.set(Some(failed.staying()));
+                    };
                     said.set(Some(Said::new(How::Plain, "Kázeň je zmazaná").with_key("Späť", back)));
                 }>
                     <span>"Kázeň"</span>
-                </button>
-                <button type="button" class="ws-row" on:click=move |_| {
-                    let again = move || backs.update(|backs| *backs += 1);
-                    let back = move || said.set(Some(Said::new(How::Good, "Obrázok je späť").with_key("Znova", again)));
-                    said.set(Some(Said::new(How::Plain, "Obrázok je zmazaný").with_key("Späť", back)));
-                }>
-                    <span>"Obrázok"</span>
                 </button>
                 <button type="button" class="ws-row" on:click=move |_| {
                     said.set(Some(Said::new(How::Bad, "Nie je na stene: ťukni znova").staying()));

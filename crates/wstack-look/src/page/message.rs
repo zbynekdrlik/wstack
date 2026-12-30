@@ -1,4 +1,3 @@
-use std::cell::Cell;
 use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,7 +10,7 @@ use wasm_bindgen::JsCast;
 use web_sys::HtmlElement;
 
 use super::keyboard::Keyboard;
-use super::over::{focus, focused, target};
+use super::over::{focus, focused};
 
 /// Something that is said to whoever works on the page. It goes by itself, unless it is
 /// [`staying`](Said::staying).
@@ -128,8 +127,13 @@ pub fn Message(
             focus(&before);
         }
     };
-    // For a moment after a press: the second one of a double press ends here too.
+    // For a moment after it was put away by a press: the second one of a double press ends here too.
     let was_pressed = RwSignal::new(false);
+    let put_away = move || {
+        was_pressed.set(true);
+        set_timeout(move || _ = was_pressed.try_set(false), FADES);
+        said.set(None);
+    };
     // The words stay while it fades. The number is there so that the same words are said again.
     let last = RwSignal::new(None::<(u32, Said)>);
     Effect::new(move |count: Option<u32>| {
@@ -156,11 +160,10 @@ pub fn Message(
     let is = move |how: How| last.with(|last| last.as_ref().is_some_and(|(_, one)| one.how == how));
     let key_attrs = StoredValue::new_local(key_attrs);
     let key = move |key: Key| {
-        let is_done = Cell::new(false);
         let press = move |_| {
             // While it fades it is there yet, and does nothing more.
-            if said.with_untracked(Option::is_some) && !is_done.replace(true) {
-                said.set(None);
+            if !was_pressed.get_untracked() && said.with_untracked(Option::is_some) {
+                put_away();
                 // Before `does`, which may move it itself.
                 give_back();
                 (key.does)();
@@ -206,16 +209,11 @@ pub fn Message(
                     before.set_value(from);
                 }
             }
-            on:click=move |event| {
-                if was_pressed.get_untracked() {
-                    return;
-                }
-                was_pressed.set(true);
-                set_timeout(move || _ = was_pressed.try_set(false), FADES);
-                // What the key did may have said something that stays.
-                let is_of_key = target(&event).is_some_and(|on| on.closest("button").ok().flatten().is_some());
-                if !is_of_key && said.with_untracked(|said| said.as_ref().is_some_and(|said| said.stays)) {
-                    said.set(None);
+            on:click=move |_| {
+                // Not what the key has said by this same press.
+                let stays = said.with_untracked(|said| said.as_ref().is_some_and(|said| said.stays));
+                if stays && !was_pressed.get_untracked() {
+                    put_away();
                 }
             }
         >
