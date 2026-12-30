@@ -116,6 +116,7 @@ fn kind(name: &str) -> &'static str {
         "ico" => "image/x-icon",
         "jpg" => "image/jpeg",
         "webp" => "image/webp",
+        "mp3" => "audio/mpeg",
         "ttf" => "font/ttf",
         "woff2" => "font/woff2",
         _ => "application/octet-stream",

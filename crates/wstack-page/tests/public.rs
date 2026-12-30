@@ -17,7 +17,7 @@ const FOR_EVER: &str = "public, max-age=31536000, immutable";
 const DAY: &str = "public, max-age=86400";
 const ASKED: &str = "no-cache";
 
-const NAMES: [&str; 25] = [
+const NAMES: [&str; 26] = [
     "index.html",
     "ui-9111b446f7f10398.js",
     "ui-37821a3af9b6da2f_bg.wasm",
@@ -30,6 +30,7 @@ const NAMES: [&str; 25] = [
     "favicon.ico",
     "photo.jpg",
     "photo.webp",
+    "alert.mp3",
     "words.json",
     "manifest.webmanifest",
     "sw.js",
@@ -105,6 +106,7 @@ async fn a_browser_gets_the_page_and_knows_what_it_may_keep() {
         ("favicon.ico", "image/x-icon", ASKED),
         ("photo.jpg", "image/jpeg", ASKED),
         ("photo.webp", "image/webp", ASKED),
+        ("alert.mp3", "audio/mpeg", ASKED),
         ("words.json", "application/json", ASKED),
         ("manifest.webmanifest", "application/manifest+json", ASKED),
         ("sw.js", "text/javascript; charset=utf-8", ASKED),
