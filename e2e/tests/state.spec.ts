@@ -383,9 +383,11 @@ test('asking again and again never loads the page, and says that one has to sign
   page.on('load', () => loads++);
   await press(page, 'ASK');
   await expect(told(page, 'Answer')).toHaveText('50 %');
-  let answer: 'elsewhere' | 401 | 500 | 'nothing' = 'elsewhere';
+  const light = await server.light();
+  let answer: 'elsewhere' | 401 | 500 | 'nothing' | 'refused' = 'elsewhere';
   await page.route('**/api/v1/state', (route) => {
     if (answer === 'elsewhere') return route.continue({ url: `${server.address}/elsewhere` });
+    if (answer === 'refused') return route.fulfill({ status: 401, json: light });
     return answer === 'nothing' ? route.abort() : route.fulfill({ status: answer, body: 'no' });
   });
   await press(page, 'ASK');
@@ -394,6 +396,10 @@ test('asking again and again never loads the page, and says that one has to sign
   await press(page, 'ASK');
   await expect(told(page, 'Answer')).toHaveText('Nothing');
   answer = 401;
+  await press(page, 'ASK');
+  await expect(told(page, 'Answer')).toHaveText('SignedOut');
+  // Whatever is in it, also something that can be read.
+  answer = 'refused';
   await press(page, 'ASK');
   await expect(told(page, 'Answer')).toHaveText('SignedOut');
   answer = 'nothing';
