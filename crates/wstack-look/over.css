@@ -1,5 +1,5 @@
 /* What lies over the page: a menu under its button, a dialog, and above them what is said. */
-.ws-panel { padding: 6px; border-radius: 12px; background: var(--panel); box-shadow: 0 0 0 1px var(--line), var(--lifted); color: var(--text); }
+.ws-panel { padding: 6px; border-radius: var(--round-panel); background: var(--panel); box-shadow: 0 0 0 1px var(--line), var(--lifted); color: var(--text); }
 .ws-menu { position: relative; display: inline-block; vertical-align: middle; }
 .ws-menu > .ws-panel { position: absolute; top: calc(100% + 6px); left: 0; z-index: 900; min-width: 230px; max-width: calc(100vw - 24px); max-height: 70vh; overflow-y: auto; overscroll-behavior: contain; outline: 0; }
 .ws-panel[hidden], .ws-menu[hidden] { display: none; }
@@ -8,24 +8,24 @@
 /* It ends where the keyboard of a phone begins, and nothing under it is moved by a finger. */
 .ws-veil { position: fixed; top: var(--ws-above, 0); right: 0; bottom: var(--ws-below, 0); left: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 24px 12px; background: var(--behind); touch-action: pinch-zoom; animation: ws-come .15s; }
 .ws-veil[hidden] { display: none; }
-.ws-dialog { display: flex; flex-direction: column; width: 460px; max-width: 100%; max-height: 100%; border-radius: 14px; outline: 0; background: var(--panel); box-shadow: 0 0 0 1px var(--line), var(--lifted); color: var(--text); font: 400 14px/1.45 var(--ui); animation: ws-rise .2s cubic-bezier(.2, .7, .2, 1); }
+.ws-dialog { display: flex; flex-direction: column; width: 460px; max-width: 100%; max-height: 100%; border-radius: var(--round-panel); outline: 0; background: var(--panel); box-shadow: 0 0 0 1px var(--line), var(--lifted); color: var(--text); font: 400 var(--text-base)/1.45 var(--ui); animation: ws-rise .2s cubic-bezier(.2, .7, .2, 1); }
 .ws-head { flex: none; display: flex; align-items: center; padding: 14px 12px 10px 20px; }
-.ws-head h2 { flex: 1; min-width: 0; margin: 0; overflow-wrap: break-word; color: var(--text); font: 600 17px/1.3 var(--ui); }
+.ws-head h2 { flex: 1; min-width: 0; margin: 0; overflow-wrap: break-word; color: var(--text); font: 600 var(--text-head)/1.3 var(--ui); }
 .ws-head .ws-icon { flex: none; color: var(--muted); }
 .ws-inside { min-height: 0; padding: 4px 20px 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scroll-padding: 8px 0 84px; }
 .ws-inside::after { content: ""; display: block; height: 20px; }
 .ws-inside p { margin: 0 0 16px; }
 .ws-inside .ws-named { margin-bottom: 16px; }
 /* The keys are seen also where the rest does not fit. */
-.ws-inside .ws-foot { position: -webkit-sticky; position: sticky; bottom: 0; z-index: 1; margin: 6px -20px -20px; padding: 6px 20px 20px; border-radius: 0 0 14px 14px; background: var(--panel); }
+.ws-inside .ws-foot { position: -webkit-sticky; position: sticky; bottom: 0; z-index: 1; margin: 6px -20px -20px; padding: 6px 20px 20px; border-radius: 0 0 var(--round-panel) var(--round-panel); background: var(--panel); }
 /* Rows go nearly to the edge: their own room is within them. */
 .ws-inside > .ws-row { width: calc(100% + 20px); margin: 0 -10px; }
 
 .ws-veil.ws-sheet { align-items: flex-end; padding: 24px 0 0; }
-.ws-sheet > .ws-dialog { width: 100%; border-radius: 18px 18px 0 0; }
+.ws-sheet > .ws-dialog { width: 100%; border-radius: var(--round-sheet) var(--round-sheet) 0 0; }
 .ws-sheet .ws-inside { padding-bottom: env(safe-area-inset-bottom); }
 
-.ws-message { position: fixed; right: 24px; bottom: calc(28px + var(--ws-below, 0px)); z-index: 1100; max-width: 420px; padding: 12px 16px; border-radius: 11px; background: var(--line); box-shadow: var(--lifted); color: var(--text); font: 500 14px/1.4 var(--ui); overflow-wrap: break-word; opacity: 0; transform: translateY(8px); transition: opacity .2s, transform .2s cubic-bezier(.2, .7, .2, 1); pointer-events: none; }
+.ws-message { position: fixed; right: 24px; bottom: calc(28px + var(--ws-below, 0px)); z-index: 1100; max-width: 420px; padding: 12px 16px; border-radius: var(--round-panel); background: var(--line); box-shadow: var(--lifted); color: var(--text); font: 500 var(--text-base)/1.4 var(--ui); overflow-wrap: break-word; opacity: 0; transform: translateY(8px); transition: opacity .2s, transform .2s cubic-bezier(.2, .7, .2, 1); pointer-events: none; }
 .ws-message.ws-seen { opacity: 1; transform: none; }
 .ws-message.ws-takes { pointer-events: auto; }
 .ws-told { display: flex; align-items: center; }

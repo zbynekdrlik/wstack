@@ -175,3 +175,24 @@ test('a phone on its side has keys and rows for a finger too', async ({ page, is
   expect(Math.min(...(await heights('.ws-button:visible')))).toBe(isMobile ? 44 : 36);
   expect(Math.min(...(await heights('.ws-row:visible')))).toBe(isMobile ? 48 : 34);
 });
+
+test('texts have the sizes that have a name, and an application may give one another value', async ({ page, isMobile }) => {
+  const size = (of: Locator) => of.evaluate((one) => getComputedStyle(one).fontSize);
+  const follow = page.locator('.ws-button:visible').first();
+  const name = page.getByRole('textbox', { name: 'Názov' });
+  expect(await size(follow)).toBe('14px');
+  await expect(follow).toHaveCSS('border-top-left-radius', '9px');
+  const all = await page
+    .locator('[class*="ws-"]:visible')
+    .evaluateAll((all) => [...new Set(all.map((one) => getComputedStyle(one).fontSize))]);
+  expect(['11.5px', '13px', '14px', '16px', '18px', '24px']).toEqual(expect.arrayContaining(all));
+
+  // The first sheet is the page's own; ours is adopted beside it.
+  await page.evaluate(() => document.styleSheets[0].insertRule(':root { --text-base: 15px; --round-key: 2px; }'));
+  for (const theme of Object.keys(THEMES)) {
+    await button(page, theme).click();
+    expect(await size(follow)).toBe('15px');
+    await expect(follow).toHaveCSS('border-top-left-radius', '2px');
+    expect(await size(name)).toBe(isMobile ? '16px' : '15px');
+  }
+});
