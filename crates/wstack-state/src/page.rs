@@ -25,7 +25,7 @@ use std::time::Duration;
 use futures_channel::{mpsc, oneshot};
 use futures_util::future::{Either, select};
 use futures_util::{SinkExt, StreamExt};
-use gloo_net::http::{Headers, Request, RequestBuilder};
+use gloo_net::http::{Request, RequestBuilder, Response};
 use gloo_net::websocket::futures::WebSocket;
 use gloo_net::websocket::{Message, State as SocketState};
 use gloo_timers::future::TimeoutFuture;
@@ -47,6 +47,8 @@ use crate::{Api, ClientMessage, ErrorInfo, Outcome};
 const NOTICE_MS: u32 = 6000;
 /// How long the page takes answers that have come already from a connection that it gives up, ms.
 const LAST_WORDS_MS: u32 = 200;
+/// The status of an answer to somebody whom the server does not know.
+const UNAUTHORIZED: u16 = 401;
 /// With the path behind it: when the page loaded itself anew for a sign-in that was wanted there.
 const SIGNING_IN: &str = "wstack-signing-in:";
 
@@ -344,15 +346,15 @@ impl<A: Api> Remote<A> {
 
     async fn look_at_server(self) {
         let status = self.page.with_value(|page| page.status);
-        let said = exchange::<Server>(Request::get, status, None, SILENCE_MS).await;
+        let said = exchange_or_sign_in::<Server>(Request::get, status, None, SILENCE_MS).await;
         // Without the network nobody knows, and somebody on the way may have answered. Or the
         // application came meanwhile.
         let is_off = said.as_ref().is_some_and(|(_, server)| server.is_off());
         self.is_off.set(is_off && self.is_away.get_untracked());
-        let Some((headers, server)) = said else {
+        let Some((answer, server)) = said else {
             return;
         };
-        let date = headers.get("date");
+        let date = answer.headers().get("date");
         let date = date.map_or(f64::NAN, |date| js_sys::Date::parse(&date));
         if let Some(ms) = ahead(now(), date) {
             self.ahead.set(ms);
@@ -377,14 +379,41 @@ fn load_new(name: &str, own: &str, server: &Server) {
     }
 }
 
+/// Why there is nothing to an [`ask`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Silent {
+    /// No answer that can be read came within three seconds.
+    Nothing,
+    /// The person has to sign in again: at somebody between the page and the server, such as
+    /// Cloudflare Access, or at the server itself, which said 401.
+    SignedOut,
+}
+
+/// Asks the page's server for something that is not in the state, for a page that does so by itself
+/// again and again. Unlike [`get`] it never loads the page anew, which would take it from whoever
+/// works on it: the application says in its own words that one has to sign in again.
+///
+/// # Errors
+/// There was no answer that can be read, and why.
+pub async fn ask<T: DeserializeOwned>(path: &str) -> Result<T, Silent> {
+    match exchange(Request::get, path, None, SILENCE_MS).await {
+        // What is in it is about the refusal, and may still look like what was asked for.
+        Ok((answer, _)) if answer.status() == UNAUTHORIZED => Err(Silent::SignedOut),
+        Ok((_, answer)) => Ok(answer),
+        Err(Why::SentElsewhere | Why::Unauthorized) => Err(Silent::SignedOut),
+        Err(Why::Nothing) => Err(Silent::Nothing),
+    }
+}
+
 /// Asks the page's server for something that is not in the state, such as `/api/v1/settings`. `None`
 /// when no answer that can be read came within three seconds.
 ///
 /// Somebody between the page and the server, such as Cloudflare Access, may want the person to sign
 /// in again. Then the page is loaded anew, and the new one is where that is done: an installed page
-/// has no button for it. That happens at most once a minute for each `path`. [`put`] does the same.
+/// has no button for it. That happens at most once a minute for each `path`. [`put`] does the same, and
+/// [`ask`] does not.
 pub async fn get<T: DeserializeOwned>(path: &str) -> Option<T> {
-    let answer = exchange(Request::get, path, None, SILENCE_MS).await;
+    let answer = exchange_or_sign_in(Request::get, path, None, SILENCE_MS).await;
     answer.map(|(_, answer)| answer)
 }
 
@@ -398,8 +427,31 @@ pub async fn put<T: DeserializeOwned>(
     let body = serde_json::to_string(body).ok()?;
     // The most that a browser waits, 24 days.
     let limit = limit.as_millis().min(i32::MAX as u128) as u32;
-    let answer = exchange(Request::put, path, Some(body), limit).await;
+    let answer = exchange_or_sign_in(Request::put, path, Some(body), limit).await;
     answer.map(|(_, answer)| answer)
+}
+
+/// Loads the page anew where that lets the person sign in again. Not for a 401: that may be of one
+/// address that this person may not see.
+async fn exchange_or_sign_in<T: DeserializeOwned>(
+    request: fn(&str) -> RequestBuilder,
+    path: &str,
+    body: Option<String>,
+    limit_ms: u32,
+) -> Option<(Response, T)> {
+    let answer = exchange(request, path, body, limit_ms).await;
+    if let Err(Why::SentElsewhere) = answer {
+        sign_in(path);
+    }
+    answer.ok()
+}
+
+/// Why an exchange gave nothing.
+enum Why {
+    Nothing,
+    /// The answer is a redirect, which a page is not let see.
+    SentElsewhere,
+    Unauthorized,
 }
 
 async fn exchange<T: DeserializeOwned>(
@@ -407,9 +459,9 @@ async fn exchange<T: DeserializeOwned>(
     path: &str,
     body: Option<String>,
     limit_ms: u32,
-) -> Option<(Headers, T)> {
+) -> Result<(Response, T), Why> {
     // Safari before 16 has no `AbortSignal.timeout`.
-    let stop = AbortController::new().ok()?;
+    let stop = AbortController::new().map_err(|_| Why::Nothing)?;
     let request = request(path)
         .abort_signal(Some(&stop.signal()))
         .cache(RequestCache::NoStore)
@@ -420,21 +472,23 @@ async fn exchange<T: DeserializeOwned>(
             .body(body),
         None => request.build(),
     };
-    let request = request.ok()?;
+    let request = request.map_err(|_| Why::Nothing)?;
     let exchanged = within(limit_ms, async {
-        let answer = request.send().await.ok()?;
+        let answer = request.send().await.map_err(|_| Why::Nothing)?;
         if answer.type_() == ResponseType::Opaqueredirect {
-            sign_in(path);
-            return None;
+            return Err(Why::SentElsewhere);
         }
-        let headers = answer.headers();
-        Some((headers, answer.json().await.ok()?))
+        match answer.json().await {
+            Ok(read) => Ok((answer, read)),
+            Err(_) if answer.status() == UNAUTHORIZED => Err(Why::Unauthorized),
+            Err(_) => Err(Why::Nothing),
+        }
     });
     let answer = exchanged.await;
     if answer.is_none() {
         stop.abort();
     }
-    answer.flatten()
+    answer.unwrap_or(Err(Why::Nothing))
 }
 
 /// Loads the page anew, but not again and again where that does not help.

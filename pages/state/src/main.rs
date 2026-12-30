@@ -7,7 +7,7 @@ use std::time::Duration;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use wstack_state::Outcome;
-use wstack_state::page::{Answer, Notice, Page, Remote, get, put};
+use wstack_state::page::{Answer, Notice, Page, Remote, ask, get, put};
 
 use lamp::{Command, Lamp, Light, Warning, Why};
 
@@ -54,6 +54,16 @@ fn Shown() -> impl IntoView {
             answer.set(light.map_or("nothing".into(), |light| format!("{} %", light.percent)));
         });
     };
+    let ask = move |_| {
+        answer.set("…".into());
+        spawn_local(async move {
+            let light = ask::<Light>("/api/v1/state").await;
+            answer.set(light.map_or_else(
+                |why| format!("{why:?}"),
+                |light| format!("{} %", light.percent),
+            ));
+        });
+    };
     let give = move |_| {
         spawn_local(async move {
             let light = Command::Percent { percent: 101 };
@@ -91,6 +101,7 @@ fn Shown() -> impl IntoView {
         <button on:click=set(40)>"40 %"</button>
         <button on:click=set(101)>"101 %"</button>
         <button on:click=look>"GET"</button>
+        <button on:click=ask>"ASK"</button>
         <button on:click=give>"PUT"</button>
     }
 }
