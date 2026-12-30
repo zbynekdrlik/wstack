@@ -2,6 +2,10 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.28.0
+
+- `wstack-view`: `Player` keeps the screen of the computer on while pictures come and the page is seen, and for a minute after the last one. Before, a page that was only watched went dark after the computer's own time. A browser that cannot do it, or refuses, does as before and writes nothing. Nothing to do; a time that was switched off on the computer for this can be put back.
+
 ## 0.27.0
 
 - `wstack-look`: the sizes of text and the corners have names, as the colours have: `--text-tiny`, `-note`, `-base`, `-read`, `-head` and `-big`, `--round-mark`, `-key`, `-panel` and `-sheet` (README). They are in `PAGE` too. The parts take them, and so look a little different: the letters of a `ws-button` have 14 px (13.5), the small words of a row 13 (12.5), the head of a dialog 18 (17), the name of a `Turn` 14 (15), the signs of a `Stepper` 18 (20). Corners moved by 1 or 2 px, that of the box around a `Fader`, seen only with the focus, by 3. Heights stayed. Nothing to do, unless the application has a variable of such a name: its value is then used by our parts too.

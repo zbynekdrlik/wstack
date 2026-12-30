@@ -31,7 +31,7 @@ version = "0.3"
 optional = true
 features = [
   "AbortSignal", "BinaryType", "console", "Document", "HtmlCanvasElement", "Location", "MessageEvent",
-  "Performance", "RequestCache", "WebSocket", "Window",
+  "Navigator", "Performance", "RequestCache", "WebSocket", "Window",
 ]
 
 # Both by one tag. An application that writes the share takes it by the same one, or has it twice.
