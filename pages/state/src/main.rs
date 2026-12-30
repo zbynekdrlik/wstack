@@ -55,6 +55,7 @@ fn Shown() -> impl IntoView {
         });
     };
     let ask = move |_| {
+        answer.set("…".into());
         spawn_local(async move {
             let light = ask::<Light>("/api/v1/state").await;
             answer.set(light.map_or_else(
