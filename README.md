@@ -215,7 +215,20 @@ The look is turquoise. A page may have another theme, `blue`, by an attribute. A
 <html lang="sk" data-ws-theme="blue">
 ```
 
-A page that a server writes, with no program in it, has the same colours from `wstack_look::PAGE`, which needs no feature: it goes into a `<style>` in front of the page's own rules.
+The sizes of text and the corners have names too, the same in every theme. The parts take them, so an application's own part beside one of ours is like it:
+
+| Text | | Corner | |
+|---|---|---|---|
+| `--text-tiny` | 11.5 px: a mark on a small picture, a number on a key | `--round-mark` | 4 px: a mark, a track |
+| `--text-note` | 13 px: a time, a count, a hint | `--round-key` | 9 px: keys, rows and fields |
+| `--text-base` | 14 px: keys, rows, forms | `--round-panel` | 12 px: panels, menus, dialogs, messages |
+| `--text-read` | 16 px: what is read, and a field on a phone (iOS makes the page bigger for a smaller one) | `--round-sheet` | 18 px: the upper corners of a sheet |
+| `--text-head` | 18 px: the name of a part of the page or of a dialog | | |
+| `--text-big` | 24 px: the one large thing on a page | | |
+
+An application that gives one of them a value of its own on `:root` has it in our parts too.
+
+A page that a server writes, with no program in it, has the same colours and sizes from `wstack_look::PAGE`, which needs no feature: it goes into a `<style>` in front of the page's own rules.
 
 Its parts are classes on the application's own elements. What is on is said once, for the eye and for a reader:
 

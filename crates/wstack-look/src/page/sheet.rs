@@ -71,8 +71,8 @@ thread_local! {
     static WORN: RefCell<(usize, Look)> = RefCell::default();
 }
 
-/// Gives the page our look for good: the colours and letters as variables (`--accent`,
-/// `--display`…), and the shapes of the controls. Called again it does nothing.
+/// Gives the page our look for good: the colours, letters, sizes and corners as variables
+/// (`--accent`, `--display`, `--text-base`, `--round-key`…), and the shapes of the controls. Called again it does nothing.
 ///
 /// Nothing has to be served or copied for it, and it works under a strict content security policy.
 /// Only Safari before 16.4 needs `style-src 'unsafe-inline'` there.
@@ -182,7 +182,7 @@ impl Look {
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use super::PAGE;
+    use super::{CONTROLS, PAGE};
 
     type Tones = BTreeMap<&'static str, &'static str>;
 
@@ -219,6 +219,46 @@ mod tests {
         let all: BTreeSet<_> = tones(FIRST).into_keys().collect();
         let own: BTreeSet<_> = tones(BLUE).into_keys().chain(SAME).collect();
         assert_eq!(own, all);
+    }
+
+    /// The names that begin with this and have a value.
+    fn named(with: &str) -> BTreeSet<&'static str> {
+        let lines = PAGE.lines().map(str::trim);
+        let named = lines.filter_map(|line| line.split_once(": "));
+        named
+            .filter_map(|(name, _)| name.starts_with(with).then_some(name))
+            .collect()
+    }
+
+    #[test]
+    fn a_text_and_a_corner_take_their_size_by_its_name() {
+        let (sizes, corners) = (named("--text-"), named("--round-"));
+        assert_eq!((sizes.len(), corners.len()), (6, 4));
+        let mut taken = BTreeSet::new();
+        let css = [PAGE, CONTROLS].concat();
+        for said in css.split(['{', ';', '}']).map(str::trim) {
+            let Some((what, value)) = said.split_once(": ") else {
+                continue;
+            };
+            let names = match what {
+                "font" | "font-size" => &sizes,
+                "border-radius" => &corners,
+                _ => continue,
+            };
+            assert!(!value.contains("px"), "a size of its own: {said}");
+            for name in value.split("var(").skip(1) {
+                let name = name.split_once(')').expect(said).0;
+                if name.starts_with("--text-") || name.starts_with("--round-") {
+                    assert!(names.contains(name), "{name} is not known here: {said}");
+                    taken.insert(name.to_owned());
+                }
+            }
+        }
+        assert_eq!(
+            taken.len(),
+            10,
+            "one of the names is for nothing: {taken:?}"
+        );
     }
 
     /// How bright it is to an eye, by WCAG 2.

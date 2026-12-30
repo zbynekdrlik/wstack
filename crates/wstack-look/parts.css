@@ -8,12 +8,12 @@
 .ws-button[hidden], .ws-modes[hidden], .ws-modes > [hidden], .ws-row[hidden], .ws-field[hidden] { display: none; }
 .ws-button svg, .ws-row svg, .ws-field svg { display: block; flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
-.ws-button { display: inline-flex; vertical-align: middle; align-items: center; justify-content: center; height: 36px; padding: 0 12px; border-radius: 9px; background: var(--hi); color: var(--soft); font: 600 13.5px/1 var(--ui); transition: background .15s, color .15s, transform .1s; }
+.ws-button { display: inline-flex; vertical-align: middle; align-items: center; justify-content: center; height: 36px; padding: 0 12px; border-radius: var(--round-key); background: var(--hi); color: var(--soft); font: 600 var(--text-base)/1 var(--ui); transition: background .15s, color .15s, transform .1s; }
 .ws-button > * + * { margin-left: 7px; }
 .ws-button:active:not(:disabled) { transform: scale(.97); }
-.ws-button.ws-quiet { padding: 0 10px; border-radius: 8px; background: none; font-weight: 500; font-size: 14px; }
+.ws-button.ws-quiet { padding: 0 10px; border-radius: var(--round-key); background: none; font-weight: 500; font-size: var(--text-base); }
 .ws-quiet svg { width: 14px; height: 14px; opacity: .7; }
-.ws-button.ws-icon { width: 36px; padding: 0; border-radius: 8px; background: none; }
+.ws-button.ws-icon { width: 36px; padding: 0; border-radius: var(--round-key); background: none; }
 .ws-icon svg { width: 18px; height: 18px; }
 .ws-button[aria-pressed="true"] { background: var(--chosen); color: var(--link); }
 /* What a dialog is for, one in it; what cannot be taken back; and both at once, in a question. */
@@ -23,19 +23,19 @@
 .ws-button.ws-main:disabled, .ws-button.ws-bad:disabled { opacity: .5; }
 
 /* The switch between two or three ways to work: a group of buttons, one of them pressed. */
-.ws-modes { display: inline-flex; vertical-align: middle; padding: 3px; border-radius: 10px; background: var(--hi); }
-.ws-modes > button { display: inline-flex; align-items: center; height: 30px; padding: 0 13px; border-radius: 7px; background: none; color: var(--muted); font: 600 14px/1 var(--ui); transition: background .2s, color .2s; }
+.ws-modes { display: inline-flex; vertical-align: middle; padding: 3px; border-radius: var(--round-panel); background: var(--hi); }
+.ws-modes > button { display: inline-flex; align-items: center; height: 30px; padding: 0 13px; border-radius: var(--round-key); background: none; color: var(--muted); font: 600 var(--text-base)/1 var(--ui); transition: background .2s, color .2s; }
 .ws-modes > [aria-pressed="true"] { background: var(--bg); color: var(--text); }
 .ws-modes > .ws-edit[aria-pressed="true"] { background: var(--field); }
 .ws-modes > .ws-live::before { content: ""; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: var(--muted); transition: background .2s; }
 .ws-modes > .ws-live[aria-pressed="true"]::before { background: var(--live); }
 
 /* A row: its name, and in an <i> what belongs to it, such as how many. */
-.ws-row { display: flex; align-items: center; width: 100%; height: 34px; padding: 0 10px; border-radius: 8px; background: none; color: var(--soft); font: 500 14px/1.4 var(--ui); transition: background .12s, color .12s; }
+.ws-row { display: flex; align-items: center; width: 100%; height: 34px; padding: 0 10px; border-radius: var(--round-key); background: none; color: var(--soft); font: 500 var(--text-base)/1.4 var(--ui); transition: background .12s, color .12s; }
 .ws-row > * + * { margin-left: 10px; }
 .ws-row > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ws-row > i { flex: none; color: var(--muted); font-style: normal; font-weight: 400; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.ws-row small { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-weight: 400; font-size: 12.5px; }
+.ws-row > i { flex: none; color: var(--muted); font-style: normal; font-weight: 400; font-size: var(--text-note); font-variant-numeric: tabular-nums; }
+.ws-row small { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-weight: 400; font-size: var(--text-note); }
 .ws-row.ws-two { height: 52px; }
 .ws-row[aria-current]:not([aria-current="false"]) { background: var(--chosen); color: var(--text); }
 .ws-row[aria-current]:not([aria-current="false"]) > i, .ws-row[aria-current]:not([aria-current="false"]) small { color: var(--soft); }
@@ -43,7 +43,7 @@
 .ws-row.ws-live > i { display: none; }
 
 /* A field: an <input>, or a <label> with a picture and an <input> in it. */
-.ws-field { display: flex; align-items: center; width: 100%; min-width: 0; height: 36px; margin: 0; padding: 0 12px; border: 0; border-radius: 9px; background: var(--hi); color: var(--text); font: 400 14px/1.4 var(--ui); -webkit-appearance: none; appearance: none; }
+.ws-field { display: flex; align-items: center; width: 100%; min-width: 0; height: 36px; margin: 0; padding: 0 12px; border: 0; border-radius: var(--round-key); background: var(--hi); color: var(--text); font: 400 var(--text-base)/1.4 var(--ui); -webkit-appearance: none; appearance: none; }
 .ws-field svg { margin-right: 9px; color: var(--muted); }
 .ws-field input { flex: 1; min-width: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; -webkit-appearance: none; appearance: none; }
 .ws-field::placeholder, .ws-field input::placeholder { color: var(--muted); opacity: 1; }
@@ -51,9 +51,9 @@
 textarea.ws-field { display: block; height: auto; min-height: 110px; padding: 8px 12px; line-height: 1.5; resize: vertical; }
 /* A <label> with the name of the field in a <span> above it. */
 .ws-named { display: block; }
-.ws-named > span { display: block; margin-bottom: 6px; color: var(--muted); font: 500 13px/1.4 var(--ui); }
+.ws-named > span { display: block; margin-bottom: 6px; color: var(--muted); font: 500 var(--text-note)/1.4 var(--ui); }
 /* A <label> with an <input type="checkbox"> and its words in a <span>. */
-.ws-tick { display: flex; align-items: center; min-height: 36px; color: var(--soft); font: 400 14px/1.4 var(--ui); cursor: pointer; touch-action: manipulation; }
+.ws-tick { display: flex; align-items: center; min-height: 36px; color: var(--soft); font: 400 var(--text-base)/1.4 var(--ui); cursor: pointer; touch-action: manipulation; }
 .ws-tick input { flex: none; width: 18px; height: 18px; margin: 0 10px 0 0; accent-color: var(--accent); cursor: inherit; }
 /* Around a <select class="ws-field">, for its arrow. */
 .ws-select { position: relative; display: block; }
@@ -74,7 +74,7 @@ textarea.ws-field { display: block; height: auto; min-height: 110px; padding: 8p
 /* The bar at the lower edge of a phone: a <nav> of up to five links or buttons, each with a picture
    and its name in a <span>, and one of them `aria-current`. Where it stands the application says. */
 .ws-tabs { display: flex; padding-bottom: env(safe-area-inset-bottom); background: var(--bar); }
-.ws-tabs > * { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 44px; height: 56px; margin: 0; padding: 0; border: 0; background: none; color: var(--muted); font: 500 11.5px/1.2 var(--ui); text-decoration: none; cursor: pointer; touch-action: manipulation; -webkit-appearance: none; appearance: none; }
+.ws-tabs > * { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 44px; height: 56px; margin: 0; padding: 0; border: 0; background: none; color: var(--muted); font: 500 var(--text-tiny)/1.2 var(--ui); text-decoration: none; cursor: pointer; touch-action: manipulation; -webkit-appearance: none; appearance: none; }
 .ws-tabs svg { display: block; flex: none; width: 22px; height: 22px; margin-bottom: 3px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .ws-tabs > [aria-current]:not([aria-current="false"]) { color: var(--accent); font-weight: 600; }
 .ws-tabs > :focus-visible { outline-offset: -3px; }
@@ -93,17 +93,17 @@ textarea.ws-field { display: block; height: auto; min-height: 110px; padding: 8p
 }
 /* A finger, and iOS makes the page bigger for a field with smaller letters. */
 @media (max-width: 760px), (pointer: coarse) {
-  .ws-field { height: 44px; font-size: 16px; }
-  .ws-tick { min-height: 44px; font-size: 16px; }
+  .ws-field { height: 44px; font-size: var(--text-read); }
+  .ws-tick { min-height: 44px; font-size: var(--text-read); }
 }
 /* A phone, also on its side. */
 @media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   .ws-button { height: 44px; }
   .ws-button.ws-icon { width: 44px; }
   .ws-modes > button { height: 38px; }
-  .ws-row { height: 48px; padding: 0 12px; border-radius: 10px; font-size: 16px; }
+  .ws-row { height: 48px; padding: 0 12px; font-size: var(--text-read); }
   .ws-row.ws-two { height: 60px; }
-  .ws-row > i, .ws-row small { font-size: 14px; }
+  .ws-row > i, .ws-row small { font-size: var(--text-base); }
 }
 @media (prefers-reduced-motion: reduce) {
   .ws-button, .ws-modes > button, .ws-modes > .ws-live::before, .ws-row { transition: none; }

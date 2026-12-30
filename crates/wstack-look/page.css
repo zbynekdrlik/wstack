@@ -16,6 +16,19 @@
   --mono: "JetBrains Mono", Menlo, Consolas, monospace;
   --weight: 400;
 }
+/* The sizes of a text and the corners, the same in every theme. */
+:root {
+  --text-tiny: 11.5px; /* a mark on a small picture, a number on a key */
+  --text-note: 13px;   /* what is said beside: a time, a count, a hint */
+  --text-base: 14px;   /* keys, rows, forms */
+  --text-read: 16px;   /* what is read, and a field on a phone: iOS makes the page bigger for a smaller one */
+  --text-head: 18px;   /* the name of a part of the page or of a dialog */
+  --text-big: 24px;    /* the one large thing on a page */
+  --round-mark: 4px;   /* a mark, a track */
+  --round-key: 9px;    /* keys, rows and fields */
+  --round-panel: 12px; /* panels, menus, dialogs, messages */
+  --round-sheet: 18px; /* the upper corners of a sheet */
+}
 /* A theme has all the tones, under the same names. It is chosen on <html>. */
 [data-ws-theme="blue"] {
   --bg: #08101f; --page: #0b1423; --bar: #0e1726; --section: #101a29; --panel: #121c2c; --hi: #1c263a;
@@ -24,7 +37,7 @@
   --accent: #64a6fe; --on-accent: #071425; --chosen: #1a314f; --link: #99c7ff; --field: #345177;
 }
 *, ::before, ::after { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: var(--weight) 16px/1.45 var(--ui); }
+body { margin: 0; background: var(--bg); color: var(--text); font: var(--weight) var(--text-read)/1.45 var(--ui); }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: default; opacity: .45; }
