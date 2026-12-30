@@ -233,7 +233,9 @@ for (const [what, on] of [
       const under = { presses: 0 };
       Object.assign(window, { under });
       addEventListener('click', (event) => {
-        if (!(event.target as Element).closest('.ws-message')) under.presses++;
+        // The key itself may be gone from the page by now.
+        const on = event.composedPath().filter((one) => one instanceof Element);
+        if (!on.some((one) => one.matches('.ws-message'))) under.presses++;
       });
     });
     const presses = () => page.evaluate(() => (window as unknown as { under: { presses: number } }).under.presses);
