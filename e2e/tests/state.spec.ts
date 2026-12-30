@@ -376,3 +376,37 @@ test('one address behind a sign-in loads the page only once, though others answe
   await page.waitForTimeout(500);
   expect(loads).toBe(1);
 });
+
+test('asking again and again never loads the page, and says that one has to sign in', async ({ page, server }) => {
+  await open(page, server);
+  let loads = 0;
+  page.on('load', () => loads++);
+  await press(page, 'ASK');
+  await expect(told(page, 'Answer')).toHaveText('50 %');
+  let answer: 'elsewhere' | 401 | 500 | 'nothing' = 'elsewhere';
+  await page.route('**/api/v1/state', (route) => {
+    if (answer === 'elsewhere') return route.continue({ url: `${server.address}/elsewhere` });
+    return answer === 'nothing' ? route.abort() : route.fulfill({ status: answer, body: 'no' });
+  });
+  await press(page, 'ASK');
+  await expect(told(page, 'Answer')).toHaveText('SignedOut');
+  answer = 500;
+  await press(page, 'ASK');
+  await expect(told(page, 'Answer')).toHaveText('Nothing');
+  answer = 401;
+  await press(page, 'ASK');
+  await expect(told(page, 'Answer')).toHaveText('SignedOut');
+  answer = 'nothing';
+  await press(page, 'ASK');
+  await expect(told(page, 'Answer')).toHaveText('Nothing');
+  // A refusal of one address is no reason to take the page from somebody.
+  answer = 401;
+  await press(page, 'GET');
+  await expect(told(page, 'Answer')).toHaveText('nothing');
+  await page.waitForTimeout(500);
+  expect(loads).toBe(0);
+  // The same address does load it when somebody asks in the other way.
+  answer = 'elsewhere';
+  await press(page, 'GET');
+  await expect.poll(() => loads).toBe(1);
+});

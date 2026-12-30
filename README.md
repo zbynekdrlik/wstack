@@ -176,7 +176,7 @@ view! {
 }
 ```
 
-What is pressed without a connection is not done later. `ask` in place of `send` says what came of it. [pages/state](pages/state/src/main.rs) is such a page.
+What is pressed without a connection is not done later. `remote.ask` in place of `send` says what came of it. What is not in the state is asked for with `page::get`, which loads the page anew when the person has to sign in again, or with `page::ask`, which never does and says so: that one is for asking again and again. [pages/state](pages/state/src/main.rs) is such a page.
 
 The icon beside the clock is a program of its own in the user's session, with the words and the picture of the application: [its example](crates/wstack-tray/examples/tray.rs). Its menu is given anew with each look at the application, and only what is different in it is changed.
 
