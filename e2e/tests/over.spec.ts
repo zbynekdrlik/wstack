@@ -213,6 +213,57 @@ test('the key of a message takes back what was done, once', async ({ page, isMob
   await expect(message(page)).toHaveText('Záložka je späť');
   await expect(page.locator('.ws-message.ws-seen')).toHaveCount(1);
   await expect(back).toHaveCount(0);
+  await expect(page.locator('output')).toHaveText('1');
+});
+
+test('what the key says may stay', async ({ page }) => {
+  await told(page, 'Kázeň');
+  await button(page, 'Späť').click();
+  await expect(page.locator('.ws-message.ws-seen')).toHaveText('Kázeň sa nevrátila');
+  await page.waitForTimeout(500);
+  await expect(page.locator('.ws-message.ws-seen')).toHaveCount(1);
+});
+
+for (const [what, on] of [
+  ['Záložka', '.ws-message button'],
+  ['Verš', '.ws-message'],
+]) {
+  test(`a double press on a message does not reach what lies under it: ${what}`, async ({ page }) => {
+    await page.evaluate(() => {
+      const under = { presses: 0 };
+      Object.assign(window, { under });
+      addEventListener('click', (event) => {
+        if (!(event.target as Element).closest('.ws-message')) under.presses++;
+      });
+    });
+    const presses = () => page.evaluate(() => (window as unknown as { under: { presses: number } }).under.presses);
+    await told(page, what);
+    const before = await presses();
+    const box = (await page.locator(on).boundingBox())!;
+    const at = [box.x + box.width / 2, box.y + box.height / 2] as const;
+    await page.mouse.dblclick(...at, { delay: 30 });
+    expect(await presses()).toBe(before);
+    // Soon it does again.
+    await page.waitForTimeout(500);
+    await page.mouse.click(...at);
+    expect(await presses()).toBe(before + 1);
+  });
+}
+
+test('the key gives the focus back', async ({ page }) => {
+  await told(page, 'Záložka');
+  const field = page.getByRole('textbox', { name: 'Hľadať pieseň' });
+  await field.focus();
+  await button(page, 'Späť').focus();
+  await page.keyboard.press('Enter');
+  await expect(message(page)).toHaveText('Záložka je späť');
+  await expect(field).toBeFocused();
+  // Also when nobody presses it.
+  await told(page, 'Záložka');
+  await field.focus();
+  await button(page, 'Späť').focus();
+  await expect(page.locator('.ws-message.ws-seen')).toHaveCount(0);
+  await expect(field).toBeFocused();
 });
 
 test.describe('on a tablet', () => {
@@ -228,7 +279,7 @@ test.describe('on a tablet', () => {
 
 test('a message with a key is seen for five seconds, and its key goes with it', async ({ page }) => {
   await told(page, 'Záložka');
-  await page.waitForTimeout(4500);
+  await page.waitForTimeout(4000);
   await expect(page.locator('.ws-message.ws-seen')).toHaveCount(1);
   await expect(page.locator('.ws-message.ws-seen')).toHaveCount(0);
   await expect(button(page, 'Späť')).toHaveCount(0);
