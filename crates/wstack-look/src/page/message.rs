@@ -1,12 +1,17 @@
+use std::cell::Cell;
 use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
 use leptos::attr::any_attribute::AnyAttribute;
+use leptos::ev::FocusEvent;
 use leptos::html::Div;
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
+use web_sys::HtmlElement;
 
 use super::keyboard::Keyboard;
+use super::over::{focus, focused, target};
 
 /// Something that is said to whoever works on the page. It goes by itself, unless it is
 /// [`staying`](Said::staying).
@@ -111,12 +116,28 @@ pub fn Message(
     on_cleanup(stop);
     let frame = NodeRef::<Div>::new();
     let keyboard = StoredValue::new_local(None::<Keyboard>);
+    // Where the focus was before the key had it.
+    let before = StoredValue::new_local(None::<HtmlElement>);
+    let give_back = move || {
+        let before = before.try_update_value(Option::take).flatten();
+        let now = focused();
+        let is_inside = frame
+            .get_untracked()
+            .is_some_and(|frame| now.is_some_and(|now| frame.contains(Some(&now))));
+        if let Some(before) = before.filter(|_| is_inside) {
+            focus(&before);
+        }
+    };
+    // For a moment after a press: the second one of a double press ends here too.
+    let was_pressed = RwSignal::new(false);
     // The words stay while it fades. The number is there so that the same words are said again.
     let last = RwSignal::new(None::<(u32, Said)>);
     Effect::new(move |count: Option<u32>| {
         stop();
         let count = count.unwrap_or(0) + 1;
-        match said.get() {
+        let new = said.get();
+        give_back();
+        match new {
             Some(new) => {
                 let over = |time| set_timeout_with_handle(move || said.set(None), time).ok();
                 timer.set_value(new.time().and_then(over));
@@ -135,10 +156,13 @@ pub fn Message(
     let is = move |how: How| last.with(|last| last.as_ref().is_some_and(|(_, one)| one.how == how));
     let key_attrs = StoredValue::new_local(key_attrs);
     let key = move |key: Key| {
+        let is_done = Cell::new(false);
         let press = move |_| {
             // While it fades it is there yet, and does nothing more.
-            if said.with_untracked(Option::is_some) {
+            if said.with_untracked(Option::is_some) && !is_done.replace(true) {
                 said.set(None);
+                // Before `does`, which may move it itself.
+                give_back();
                 (key.does)();
             }
         };
@@ -170,11 +194,27 @@ pub fn Message(
             class:ws-seen=move || said.with(Option::is_some)
             class:ws-good=move || is(How::Good)
             class:ws-bad=move || is(How::Bad)
-            class:ws-takes=move || said.with(|said| said.as_ref().is_some_and(Said::takes_press))
+            class:ws-takes=move || {
+                was_pressed.get() || last.with(|last| last.as_ref().is_some_and(|(_, one)| one.takes_press()))
+            }
             // Whoever writes goes on writing, and the focus stays in a dialog.
             on:mousedown=|event| event.prevent_default()
-            on:click=move |_| {
-                if said.with_untracked(|said| said.as_ref().is_some_and(|said| said.stays)) {
+            on:focusin=move |event: FocusEvent| {
+                let from = event.related_target().and_then(|from| from.dyn_into::<HtmlElement>().ok());
+                let is_inside = |one: &HtmlElement| frame.get_untracked().is_some_and(|frame| frame.contains(Some(one)));
+                if !from.as_ref().is_some_and(is_inside) {
+                    before.set_value(from);
+                }
+            }
+            on:click=move |event| {
+                if was_pressed.get_untracked() {
+                    return;
+                }
+                was_pressed.set(true);
+                set_timeout(move || _ = was_pressed.try_set(false), FADES);
+                // What the key did may have said something that stays.
+                let is_of_key = target(&event).is_some_and(|on| on.closest("button").ok().flatten().is_some());
+                if !is_of_key && said.with_untracked(|said| said.as_ref().is_some_and(|said| said.stays)) {
                     said.set(None);
                 }
             }
