@@ -27,9 +27,16 @@
 
 .ws-message { position: fixed; right: 24px; bottom: calc(28px + var(--ws-below, 0px)); z-index: 1100; max-width: 420px; padding: 12px 16px; border-radius: 11px; background: var(--line); box-shadow: var(--lifted); color: var(--text); font: 500 14px/1.4 var(--ui); overflow-wrap: break-word; opacity: 0; transform: translateY(8px); transition: opacity .2s, transform .2s cubic-bezier(.2, .7, .2, 1); pointer-events: none; }
 .ws-message.ws-seen { opacity: 1; transform: none; }
+.ws-message.ws-takes { pointer-events: auto; }
+.ws-told { display: flex; align-items: center; }
+.ws-told > span { flex: 1; min-width: 0; }
+.ws-told > .ws-button { flex: none; margin: -4px -6px -4px 14px; background: var(--panel); color: var(--text); }
 .ws-message.ws-good { background: var(--said-ok); }
 .ws-message.ws-bad { background: var(--said-bad); }
 
+@media (max-width: 760px), (pointer: coarse) {
+  .ws-told > .ws-button { height: 44px; }
+}
 @media (max-width: 760px) {
   .ws-message { right: 12px; left: 12px; bottom: calc(12px + var(--ws-bar, 0px) + var(--ws-below, 0px) + env(safe-area-inset-bottom)); max-width: none; }
 }

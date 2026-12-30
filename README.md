@@ -251,6 +251,7 @@ view! {
     <Dialog name="Edit" open close=move || open.set(false) closes="Close"> <form>…</form> </Dialog>
     <Menu label=|| "Screens"> <a class="ws-row" href="/stage"><span>"Stage"</span></a> </Menu>
     // Once in the page: `said.set(Some(Said::new(How::Good, "It is saved")))`.
+    // `.with_key("Undo", move || undo())` puts a key in it, and `.staying()` keeps it until it is pressed or something else is said.
     <Message said />
 }
 ```

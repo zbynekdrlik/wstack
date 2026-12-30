@@ -58,6 +58,7 @@ fn Page() -> impl IntoView {
     ];
     let of_cross: Vec<AnyAttribute> =
         vec![view! { <{..} data-role="song-close" /> }.into_any_attr()];
+    let of_key: Vec<AnyAttribute> = vec![view! { <{..} data-role="back" /> }.into_any_attr()];
     let themes = THEMES.map(|(called, of)| {
         let press = move |_| {
             theme.set(of);
@@ -117,6 +118,17 @@ fn Page() -> impl IntoView {
                 </button>
                 <button type="button" class="ws-row" on:click=move |_| say(How::Bad, "Server neodpovedá, skúste to o chvíľu znova")>
                     <span>"Server"</span>
+                </button>
+                <button type="button" class="ws-row" on:click=move |_| {
+                    let back = move || say(How::Good, "Záložka je späť");
+                    said.set(Some(Said::new(How::Plain, "Zmazané: Hebrejom 12:6").with_key("Späť", back)));
+                }>
+                    <span>"Záložka"</span>
+                </button>
+                <button type="button" class="ws-row" on:click=move |_| {
+                    said.set(Some(Said::new(How::Bad, "Nie je na stene: ťukni znova").staying()));
+                }>
+                    <span>"Verš"</span>
                 </button>
             </Menu>
         </header>
@@ -250,7 +262,7 @@ fn Page() -> impl IntoView {
         <Dialog name="Viac" open=is(Open::More) close closes="Zavrieť" beside=true sheet=true>
             <a class="ws-row" href="#settings" on:click=move |_| close()><span>"Nastavenia"</span></a>
         </Dialog>
-        <Message said />
+        <Message said key_attrs=of_key />
     }
 }
 

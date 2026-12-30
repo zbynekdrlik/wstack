@@ -2,6 +2,10 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.25.0
+
+- `wstack-look`: a message may have a key, `Said::new(…).with_key("Späť", move || undo())`, and may stay until it is pressed or something else is said, `Said::new(…).staying()`. `Message` takes `key_attrs`, attributes for the key. **Breaking** only for whoever compares two `Said`: it holds a function now and has no `PartialEq`; compare `words` and `how`. Others have nothing to do.
+
 ## 0.24.2
 
 - `wstack-page` knows `.mp3`: with `nosniff` a browser does not play a sound whose kind it is not told. Nothing to do.
