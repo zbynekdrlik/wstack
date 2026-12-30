@@ -4,7 +4,7 @@ What an application has to do is said with each breaking change.
 
 ## 0.28.0
 
-- `wstack-view`: `Player` keeps the screen of the computer on while pictures come and the page is seen, and for a minute after the last one. Before, a page that was only watched went dark after the computer's own time. A browser that cannot do it, or refuses, does as before and writes nothing. Nothing to do; a time that was switched off on the computer for this can be put back.
+- `wstack-view`: `Player` keeps the screen of the computer on while pictures come and the page is seen, and for a minute after the last one. Before, a page that was only watched went dark after the computer's own time. A browser that cannot do it, or refuses, does as before and writes nothing; only a page whose own `Permissions-Policy` forbids `screen-wake-lock` gets a line of Chromium in the console each minute. Nothing to do; a time that was switched off on the computer for this can be put back.
 
 ## 0.27.0
 
