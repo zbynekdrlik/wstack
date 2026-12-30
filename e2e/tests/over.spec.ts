@@ -160,7 +160,8 @@ test('a menu closes by Escape, by a press elsewhere and by what is chosen', asyn
   await menu.click();
   await expect(item).toBeHidden();
   await menu.click();
-  await button(page, 'Server').focus();
+  // The last one.
+  await button(page, 'Verš').focus();
   await page.keyboard.press('Tab');
   await expect(item).toBeHidden();
   await menu.click();
@@ -191,6 +192,133 @@ test('a message goes by itself, and a new one has its whole time', async ({ page
   // It is empty for the next one, which may say the same.
   await expect(message(page)).toHaveText('');
   await expect(page.getByRole('alert')).toHaveCount(1);
+});
+
+const told = async (page: Page, what: string) => {
+  await button(page, 'Pripojenia').click();
+  await button(page, what).click();
+};
+
+test('the key of a message takes back what was done, once', async ({ page, isMobile }) => {
+  await told(page, 'Záložka');
+  const back = page.locator('.ws-message button[data-role="back"]');
+  await expect(back).toHaveText('Späť');
+  await expect(page.getByRole('status')).toContainText('Zmazané: Hebrejom 12:6');
+  if (isMobile) expect((await back.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  // A press beside the key does nothing.
+  await page.getByText('Zmazané: Hebrejom 12:6').click();
+  await expect(back).toBeVisible();
+  // Twice at once: it fades after the first.
+  await back.evaluate((key: HTMLElement) => (key.click(), key.click()));
+  await expect(message(page)).toHaveText('Záložka je späť');
+  await expect(page.locator('.ws-message.ws-seen')).toHaveCount(1);
+  await expect(back).toHaveCount(0);
+  await expect(page.locator('output')).toHaveText('1');
+});
+
+test('what the key says may stay', async ({ page }) => {
+  await told(page, 'Kázeň');
+  await button(page, 'Späť').click();
+  await expect(page.locator('.ws-message.ws-seen')).toContainText('Kázeň sa nevrátila');
+  await page.waitForTimeout(500);
+  await expect(page.locator('.ws-message.ws-seen')).toHaveCount(1);
+});
+
+for (const [what, on] of [
+  ['Záložka', '.ws-message button'],
+  ['Verš', '.ws-message'],
+]) {
+  test(`a double press on a message does not reach what lies under it: ${what}`, async ({ page }) => {
+    await page.evaluate(() => {
+      const under = { presses: 0 };
+      Object.assign(window, { under });
+      addEventListener('click', (event) => {
+        // The key itself may be gone from the page by now.
+        const on = event.composedPath().filter((one) => one instanceof Element);
+        if (!on.some((one) => one.matches('.ws-message'))) under.presses++;
+      });
+    });
+    const presses = () => page.evaluate(() => (window as unknown as { under: { presses: number } }).under.presses);
+    await told(page, what);
+    const before = await presses();
+    const box = (await page.locator(on).boundingBox())!;
+    const at = [box.x + box.width / 2, box.y + box.height / 2] as const;
+    await page.mouse.dblclick(...at, { delay: 30 });
+    expect(await presses()).toBe(before);
+    // Soon it does again.
+    await page.waitForTimeout(500);
+    await page.mouse.click(...at);
+    expect(await presses()).toBe(before + 1);
+  });
+}
+
+test('a double press on a key does not press the next one', async ({ page }) => {
+  await told(page, 'Kázeň');
+  await button(page, 'Späť').dblclick();
+  await expect(button(page, 'Znova')).toBeVisible();
+  await expect(page.locator('output')).toHaveText('0');
+  await page.waitForTimeout(500);
+  await button(page, 'Znova').click();
+  await expect(page.locator('output')).toHaveText('1');
+});
+
+test('the key gives the focus back', async ({ page }) => {
+  await told(page, 'Záložka');
+  const field = page.getByRole('textbox', { name: 'Hľadať pieseň' });
+  await field.focus();
+  await button(page, 'Späť').focus();
+  await page.keyboard.press('Enter');
+  await expect(message(page)).toHaveText('Záložka je späť');
+  await expect(field).toBeFocused();
+  // Also when nobody presses it.
+  await told(page, 'Záložka');
+  await field.focus();
+  await button(page, 'Späť').focus();
+  await expect(page.locator('.ws-message.ws-seen')).toHaveCount(0);
+  await expect(field).toBeFocused();
+});
+
+test.describe('on a tablet', () => {
+  test.use({ hasTouch: true, viewport: { width: 1024, height: 768 } });
+  test('the key of a message is big enough for a finger', async ({ page }) => {
+    // What the browser says of its pointer, which it is not told by `hasTouch` alone.
+    const client = await page.context().newCDPSession(page);
+    await client.send('Emulation.setEmulatedMedia', { features: [{ name: 'pointer', value: 'coarse' }] });
+    await told(page, 'Záložka');
+    expect((await button(page, 'Späť').boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  });
+});
+
+test('a message with a key is seen for five seconds, and its key goes with it', async ({ page }) => {
+  await told(page, 'Záložka');
+  await page.waitForTimeout(4000);
+  await expect(page.locator('.ws-message.ws-seen')).toHaveCount(1);
+  await expect(page.locator('.ws-message.ws-seen')).toHaveCount(0);
+  await expect(button(page, 'Späť')).toHaveCount(0);
+});
+
+test('a message that stays goes by a press on it, or for another one', async ({ page }) => {
+  const seen = page.locator('.ws-message.ws-seen');
+  await told(page, 'Verš');
+  await page.waitForTimeout(6000);
+  await expect(seen).toHaveText('Nie je na stene: ťukni znova');
+  await seen.click();
+  await expect(message(page)).toHaveText('');
+  await told(page, 'Verš');
+  await told(page, 'Stena');
+  await expect(seen).toHaveText('Stena je pripojená');
+  // The one after it goes by itself again, and lets a press through.
+  await expect(seen).toHaveCSS('pointer-events', 'none');
+  await expect(seen).toHaveCount(0);
+});
+
+test('a press on a message takes the focus from nobody', async ({ page }) => {
+  await told(page, 'Záložka');
+  const field = page.getByRole('textbox', { name: 'Hľadať pieseň' });
+  await field.focus();
+  await button(page, 'Späť').click();
+  await expect(message(page)).toHaveText('Záložka je späť');
+  await expect(field).toBeFocused();
 });
 
 test('the bar of a phone shows where one is', async ({ page }) => {

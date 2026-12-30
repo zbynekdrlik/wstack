@@ -50,6 +50,8 @@ fn Page() -> impl IntoView {
     let said = RwSignal::new(None::<Said>);
     let say = move |how, words: &str| said.set(Some(Said::new(how, words)));
     let book = RwSignal::new("Chvály");
+    // How often something was taken back.
+    let backs = RwSignal::new(0);
     let name = RwSignal::new(String::new());
     let wall = RwSignal::new("off");
     let of_menu: Vec<AnyAttribute> = vec![
@@ -58,6 +60,7 @@ fn Page() -> impl IntoView {
     ];
     let of_cross: Vec<AnyAttribute> =
         vec![view! { <{..} data-role="song-close" /> }.into_any_attr()];
+    let of_key: Vec<AnyAttribute> = vec![view! { <{..} data-role="back" /> }.into_any_attr()];
     let themes = THEMES.map(|(called, of)| {
         let press = move |_| {
             theme.set(of);
@@ -117,6 +120,30 @@ fn Page() -> impl IntoView {
                 </button>
                 <button type="button" class="ws-row" on:click=move |_| say(How::Bad, "Server neodpovedá, skúste to o chvíľu znova")>
                     <span>"Server"</span>
+                </button>
+                <button type="button" class="ws-row" on:click=move |_| {
+                    let back = move || {
+                        backs.update(|backs| *backs += 1);
+                        say(How::Good, "Záložka je späť");
+                    };
+                    said.set(Some(Said::new(How::Plain, "Zmazané: Hebrejom 12:6").with_key("Späť", back)));
+                }>
+                    <span>"Záložka"</span>
+                </button>
+                <button type="button" class="ws-row" on:click=move |_| {
+                    let again = move || backs.update(|backs| *backs += 1);
+                    let back = move || {
+                        let failed = Said::new(How::Bad, "Kázeň sa nevrátila").with_key("Znova", again);
+                        said.set(Some(failed.staying()));
+                    };
+                    said.set(Some(Said::new(How::Plain, "Kázeň je zmazaná").with_key("Späť", back)));
+                }>
+                    <span>"Kázeň"</span>
+                </button>
+                <button type="button" class="ws-row" on:click=move |_| {
+                    said.set(Some(Said::new(How::Bad, "Nie je na stene: ťukni znova").staying()));
+                }>
+                    <span>"Verš"</span>
                 </button>
             </Menu>
         </header>
@@ -250,7 +277,8 @@ fn Page() -> impl IntoView {
         <Dialog name="Viac" open=is(Open::More) close closes="Zavrieť" beside=true sheet=true>
             <a class="ws-row" href="#settings" on:click=move |_| close()><span>"Nastavenia"</span></a>
         </Dialog>
-        <Message said />
+        <output aria-label="Vrátené" hidden=true>{backs}</output>
+        <Message said key_attrs=of_key />
     }
 }
 

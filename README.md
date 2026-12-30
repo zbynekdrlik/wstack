@@ -6,9 +6,9 @@ An application takes a part by a tag, and of the part only the half that it need
 
 ```toml
 # the server
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.24.2", features = ["serve"] }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.25.0", features = ["serve"] }
 # the page, compiled to WebAssembly
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.24.2" }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.25.0" }
 ```
 
 | Part | Without a feature | Features |
@@ -251,6 +251,7 @@ view! {
     <Dialog name="Edit" open close=move || open.set(false) closes="Close"> <form>…</form> </Dialog>
     <Menu label=|| "Screens"> <a class="ws-row" href="/stage"><span>"Stage"</span></a> </Menu>
     // Once in the page: `said.set(Some(Said::new(How::Good, "It is saved")))`.
+    // `.with_key("Undo", move || undo())` puts a key in it, and `.staying()` keeps it until it is pressed or something else is said.
     <Message said />
 }
 ```
