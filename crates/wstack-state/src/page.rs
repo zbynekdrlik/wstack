@@ -25,7 +25,7 @@ use std::time::Duration;
 use futures_channel::{mpsc, oneshot};
 use futures_util::future::{Either, select};
 use futures_util::{SinkExt, StreamExt};
-use gloo_net::http::{Headers, Request, RequestBuilder};
+use gloo_net::http::{Request, RequestBuilder, Response};
 use gloo_net::websocket::futures::WebSocket;
 use gloo_net::websocket::{Message, State as SocketState};
 use gloo_timers::future::TimeoutFuture;
@@ -47,6 +47,8 @@ use crate::{Api, ClientMessage, ErrorInfo, Outcome};
 const NOTICE_MS: u32 = 6000;
 /// How long the page takes answers that have come already from a connection that it gives up, ms.
 const LAST_WORDS_MS: u32 = 200;
+/// The status of an answer to somebody whom the server does not know.
+const UNAUTHORIZED: u16 = 401;
 /// With the path behind it: when the page loaded itself anew for a sign-in that was wanted there.
 const SIGNING_IN: &str = "wstack-signing-in:";
 
@@ -349,10 +351,10 @@ impl<A: Api> Remote<A> {
         // application came meanwhile.
         let is_off = said.as_ref().is_some_and(|(_, server)| server.is_off());
         self.is_off.set(is_off && self.is_away.get_untracked());
-        let Some((headers, server)) = said else {
+        let Some((answer, server)) = said else {
             return;
         };
-        let date = headers.get("date");
+        let date = answer.headers().get("date");
         let date = date.map_or(f64::NAN, |date| js_sys::Date::parse(&date));
         if let Some(ms) = ahead(now(), date) {
             self.ahead.set(ms);
@@ -394,11 +396,13 @@ pub enum Silent {
 /// # Errors
 /// There was no answer that can be read, and why.
 pub async fn ask<T: DeserializeOwned>(path: &str) -> Result<T, Silent> {
-    let answer = exchange(Request::get, path, None, SILENCE_MS).await;
-    answer.map(|(_, answer)| answer).map_err(|why| match why {
-        Why::Nothing => Silent::Nothing,
-        Why::SentElsewhere | Why::Unauthorized => Silent::SignedOut,
-    })
+    match exchange(Request::get, path, None, SILENCE_MS).await {
+        // What is in it is about the refusal, and may still look like what was asked for.
+        Ok((answer, _)) if answer.status() == UNAUTHORIZED => Err(Silent::SignedOut),
+        Ok((_, answer)) => Ok(answer),
+        Err(Why::SentElsewhere | Why::Unauthorized) => Err(Silent::SignedOut),
+        Err(Why::Nothing) => Err(Silent::Nothing),
+    }
 }
 
 /// Asks the page's server for something that is not in the state, such as `/api/v1/settings`. `None`
@@ -434,7 +438,7 @@ async fn exchange_or_sign_in<T: DeserializeOwned>(
     path: &str,
     body: Option<String>,
     limit_ms: u32,
-) -> Option<(Headers, T)> {
+) -> Option<(Response, T)> {
     let answer = exchange(request, path, body, limit_ms).await;
     if let Err(Why::SentElsewhere) = answer {
         sign_in(path);
@@ -455,7 +459,7 @@ async fn exchange<T: DeserializeOwned>(
     path: &str,
     body: Option<String>,
     limit_ms: u32,
-) -> Result<(Headers, T), Why> {
+) -> Result<(Response, T), Why> {
     // Safari before 16 has no `AbortSignal.timeout`.
     let stop = AbortController::new().map_err(|_| Why::Nothing)?;
     let request = request(path)
@@ -474,12 +478,11 @@ async fn exchange<T: DeserializeOwned>(
         if answer.type_() == ResponseType::Opaqueredirect {
             return Err(Why::SentElsewhere);
         }
-        let headers = answer.headers();
-        let why = |_| match answer.status() {
-            401 => Why::Unauthorized,
-            _ => Why::Nothing,
-        };
-        Ok((headers, answer.json().await.map_err(why)?))
+        match answer.json().await {
+            Ok(read) => Ok((answer, read)),
+            Err(_) if answer.status() == UNAUTHORIZED => Err(Why::Unauthorized),
+            Err(_) => Err(Why::Nothing),
+        }
     });
     let answer = exchanged.await;
     if answer.is_none() {
