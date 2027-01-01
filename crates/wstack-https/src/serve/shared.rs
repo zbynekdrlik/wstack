@@ -20,11 +20,11 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt, copy_bidirectional};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, copy};
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
-use tokio::sync::{Semaphore, mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, timeout};
 use tracing::{debug, info, warn};
 
 /// After a failure, usually because a program has the port that does not share it.
@@ -33,19 +33,19 @@ const AGAIN: Duration = Duration::from_secs(5);
 /// After the connection to whoever holds the port has ended: it is free then, or about to be.
 const SOON: Duration = Duration::from_millis(200);
 
-/// Whoever holds the port says so often that it is there, ...
+/// Whoever holds the port says so often that it is there, and is answered, ...
 const BEAT: Duration = Duration::from_secs(2);
 
-/// ... and is gone after such a silence. On Windows a child process can have inherited the
-/// connection of a program that was killed, and then it does not end by itself.
+/// ... and either of the two is gone after such a silence. On Windows a child process can have
+/// inherited the connection of a program that was killed, and then it does not end by itself.
 const SILENT: Duration = Duration::from_secs(6);
 
 /// For what a visitor or another program says first, and for each step between the programs.
 /// Windows takes two seconds to say that nobody listens at a port.
 const PATIENCE: Duration = Duration::from_secs(10);
 
-/// So many may be at their first words at once; the next ones wait.
-const OPENING: usize = 256;
+/// For a visitor to hang up, once the program that they were passed on to has.
+const LINGER: Duration = Duration::from_secs(5);
 
 /// What waits on its way between two programs, in bytes. Without a bound Linux keeps megabytes
 /// there, and a page on a narrow line would fall behind unseen.
@@ -76,7 +76,8 @@ pub struct Shared {
 
 impl Shared {
     /// Opens `address` for the visitors of `names`, or has them passed on by the program that has
-    /// it. A program without the port goes on trying, and takes it when it is free.
+    /// it. A program without the port goes on trying, and takes it when it is free. All have to use
+    /// the same address, and only [public](super::is_public) names are passed on.
     ///
     /// `allow` is asked for each visitor with the two addresses of [`Visit`], before a byte is
     /// read, and for those of other programs too; whoever it refuses is cut off. `tell` is told
@@ -154,6 +155,9 @@ enum Join {
 
 impl Door {
     async fn run(self: Arc<Self>, address: SocketAddr, tell: impl Fn(Option<String>)) {
+        // Whoever had the port can need a moment to give it back, such as this program itself under
+        // another name: that is no failure yet.
+        let mut soon = true;
         loop {
             let why = match listen(address) {
                 Ok(listener) => {
@@ -167,8 +171,15 @@ impl Door {
                 Ok(claimed) => {
                     info!(%address, "another program has the port and passes the visitors on");
                     tell(None);
+                    // If this one has the port next, it knows that the others come.
+                    self.shared.store(true, Ordering::Relaxed);
                     self.wait(claimed).await;
                     info!(%address, "the program with the port is gone");
+                    soon = true;
+                    sleep(SOON).await;
+                }
+                Err(e) if soon && e.kind() != ErrorKind::TimedOut => {
+                    soon = false;
                     sleep(SOON).await;
                 }
                 Err(refused) => {
@@ -183,10 +194,8 @@ impl Door {
 
     /// Everybody who comes to the port. Never ends.
     async fn hold(self: &Arc<Self>, listener: TcpListener) -> Infallible {
-        let opening = Arc::new(Semaphore::new(OPENING));
         let mut running = JoinSet::new();
         loop {
-            let room = opening.clone().acquire_owned().await;
             let accepted = loop {
                 tokio::select! {
                     accepted = listener.accept() => break accepted,
@@ -204,15 +213,14 @@ impl Door {
             };
             let door = Arc::clone(self);
             running.spawn(async move {
-                if let Err(e) = door.came(stream, from, room).await {
+                if let Err(e) = door.came(stream, from).await {
                     debug!(%from, "a connection ended: {e}");
                 }
             });
         }
     }
 
-    /// `room` is free again once it is known what they want.
-    async fn came<R>(&self, mut stream: TcpStream, from: SocketAddr, room: R) -> Result<()> {
+    async fn came(&self, mut stream: TcpStream, from: SocketAddr) -> Result<()> {
         let to = stream.local_addr()?;
         if !(self.allow)(from, to) {
             return Ok(());
@@ -222,7 +230,6 @@ impl Door {
         // Both ends have one address only when both are on this computer.
         let here = from.ip() == to.ip();
         let first = timeout(PATIENCE, first(&mut stream, &mut head, here)).await??;
-        drop(room);
         let name = match first {
             First::Claim(claim) => return self.keep(stream, claim).await,
             First::Visitor(name) => name.unwrap_or_default().to_ascii_lowercase(),
@@ -290,7 +297,22 @@ impl Door {
         let mut begin = line::passed(&other.word, from, to).into_bytes();
         begin.extend(head);
         way.write_all(&begin).await?;
-        copy_bidirectional(&mut stream, &mut way).await.map(|_| ())
+        let ((mut from_them, mut to_them), (mut from_it, mut to_it)) =
+            (stream.split(), way.split());
+        let there = async {
+            copy(&mut from_them, &mut to_it).await?;
+            to_it.shutdown().await
+        };
+        let back = async {
+            copy(&mut from_it, &mut to_them).await?;
+            to_them.shutdown().await
+        };
+        tokio::pin!(there, back);
+        tokio::select! {
+            done = &mut there => { done?; back.await }
+            // The program has limits for whoever says nothing, and they hold here too.
+            done = &mut back => { done?; timeout(LINGER, there).await? }
+        }
     }
 
     /// Lets another program in when its names are free.
@@ -329,12 +351,19 @@ impl Door {
         info!(names = ?claim.names, "the port is shared with another program");
         let kept = async {
             stream.write_all(b"yes\n").await?;
+            let mut heard = Instant::now();
             loop {
                 let mut said = [0; 64];
                 tokio::select! {
                     _ = &mut gone => return Ok(()),
-                    read = stream.read(&mut said) => if read? == 0 { return Ok(()) },
-                    () = sleep(BEAT) => stream.write_all(b"\n").await?,
+                    read = stream.read(&mut said) => {
+                        if read? == 0 { return Ok(()) }
+                        heard = Instant::now();
+                    }
+                    () = sleep(BEAT) => {
+                        if heard.elapsed() > SILENT { return Err(ErrorKind::TimedOut.into()) }
+                        stream.write_all(b"\n").await?;
+                    }
                 }
             }
         };
@@ -351,7 +380,13 @@ impl Door {
         let claim = Claim {
             port: listener.local_addr()?.port(),
             word: line::word()?,
-            names: self.names.clone(),
+            // Nobody else can be asked for by another name.
+            names: self
+                .names
+                .iter()
+                .filter(|name| crate::is_public(name))
+                .cloned()
+                .collect(),
         };
         let mut address = address;
         if address.ip().is_unspecified() {
@@ -392,7 +427,11 @@ impl Door {
         } = claimed;
         let there = async {
             let mut beats = [0; 64];
-            while let Ok(Ok(1..)) = timeout(SILENT, link.read(&mut beats)).await {}
+            while let Ok(Ok(1..)) = timeout(SILENT, link.read(&mut beats)).await {
+                if link.write_all(b"\n").await.is_err() {
+                    break;
+                }
+            }
         };
         let taken = async {
             let mut running = JoinSet::new();
@@ -456,7 +495,7 @@ async fn reach(port: u16) -> Result<TcpStream> {
 }
 
 async fn refuse(mut stream: TcpStream, name: &str) -> Result<()> {
-    info!(name, "another program wants a name that is taken");
+    debug!(name, "another program wants a name that is taken");
     stream.write_all(format!("no {name}\n").as_bytes()).await?;
     stream.shutdown().await
 }

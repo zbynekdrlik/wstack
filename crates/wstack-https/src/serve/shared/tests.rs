@@ -28,11 +28,15 @@ async fn within<T>(what: impl Future<Output = T>) -> T {
 
 /// Somebody who says the first message for `name`, and then `more`.
 async fn visitor(address: SocketAddr, name: &'static str, more: &[u8]) -> (TcpStream, Vec<u8>) {
-    let mut stream = reached(address).await;
     let mut said = hello(name);
     said.extend(more);
-    stream.write_all(&said).await.unwrap();
-    (stream, said)
+    loop {
+        let mut stream = reached(address).await;
+        // It may have come to one who is just giving the port back.
+        if stream.write_all(&said).await.is_ok() {
+            return (stream, said);
+        }
+    }
 }
 
 /// What they are answered until the end.
@@ -320,7 +324,83 @@ async fn whoever_has_the_port_says_so_again_and_again() {
         let begun = Instant::now();
         assert_eq!(link.read_u8().await.unwrap(), b'\n');
         assert!(begun.elapsed() < SILENT / 2, "{:?}", begun.elapsed());
+        link.write_all(b"\n").await.unwrap();
     }
+    // Whoever does not answer any more is gone.
+    let begun = Instant::now();
+    let _ = link.read_to_end(&mut Vec::new()).await;
+    let seconds = begun.elapsed().as_secs();
+    assert!((6..=9).contains(&seconds), "{seconds}");
+}
+
+/// Two of them, for as long as it takes to see that a silence would have ended it.
+#[tokio::test]
+async fn two_programs_stay_together() {
+    let address = free();
+    let _mine = opened(address, MINE).await;
+    let (_other, mut told) = open_for(address, OTHER, |_| true);
+    assert_eq!(told.recv().await, Some(None));
+    sleep(SILENT + BEAT * 2).await;
+    assert!(told.try_recv().is_err(), "it had to come again");
+}
+
+/// The program hangs up, and the visitor does not.
+#[tokio::test]
+async fn whoever_was_passed_on_does_not_stay_longer_than_the_program_wants() {
+    let address = free();
+    let _mine = opened(address, MINE).await;
+    let mut other = opened(address, OTHER).await;
+    let (mut stream, _) = visitor(address, OTHER, b"").await;
+    drop(within(other.accept()).await);
+    assert_eq!(stream.read(&mut [0; 9]).await.unwrap_or(0), 0);
+    let gone = async {
+        while stream.write_all(b"still here").await.is_ok() {
+            sleep(Duration::from_millis(100)).await;
+        }
+    };
+    within(gone).await;
+}
+
+#[tokio::test]
+async fn a_program_that_had_others_beside_it_does_not_answer_for_them() {
+    let address = free();
+    let mine = opened(address, MINE).await;
+    let _other = opened(address, OTHER).await;
+    drop(mine);
+    let refused = async {
+        loop {
+            let (stream, _) = visitor(address, MINE, b"").await;
+            let answer = answered(stream).await;
+            if !answer.is_empty() {
+                return answer;
+            }
+        }
+    };
+    assert_eq!(within(refused).await, UNRECOGNIZED_NAME);
+}
+
+/// A program changes its name while it runs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_port_that_is_given_back_just_now_is_no_failure() {
+    let address = free();
+    for _ in 0..20 {
+        drop(opened(address, MINE).await);
+        drop(opened(address, OTHER).await);
+    }
+}
+
+/// What nobody else can be asked for does not keep the others away.
+#[tokio::test]
+async fn only_public_names_are_said_to_others() {
+    let address = free();
+    let _mine = opened(address, MINE).await;
+    let names = vec!["localhost".into(), OTHER.into()];
+    let (tell, mut told) = mpsc::unbounded_channel();
+    let tell = move |why| drop(tell.send(why));
+    let mut other = Shared::open(address, names, |_, _| true, tell);
+    assert_eq!(within(told.recv()).await, Some(None));
+    let (_stream, _) = visitor(address, OTHER, b"").await;
+    within(other.accept()).await;
 }
 
 /// Without a runtime of its own it ends with the one that it runs in, and a program can close it.

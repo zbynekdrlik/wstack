@@ -37,7 +37,7 @@ let store = wstack_https::Store::new(&data.join("tls"));
 wstack_https::serve(site, store, router, |https| status.set(https)).await;
 ```
 
-Several programs of one computer can do this at the same port, each under its own name. There is nothing to configure: whoever has the port passes on, before the handshake, who asks for the name of another one, so every key stays with its program, and each page knows where its visitor is. When the program with the port ends, another one takes it at once; whoever it passed on has to connect anew. All of them need this part from 0.31.0 on, and on Windows each needs the port open in the firewall, because any of them can have it. A tunnel that leads to the port has to ask for the name of the page (`originServerName` of cloudflared): with `localhost` or an address it gets the program that has the port just then.
+Several programs of one computer can do this at the same port, each under its own name. There is nothing to configure, only the address has to be the same in all of them: whoever has the port passes on, before the handshake, who asks for the name of another one, so every key stays with its program, and each page knows where its visitor is. When the program with the port ends, another one takes it at once; whoever it passed on has to connect anew. All of them need this part from 0.31.0 on, and on Windows each needs the port open in the firewall, because any of them can have it. A tunnel that leads to the port has to ask for the name of the page (`originServerName` of cloudflared): with `localhost` or an address it gets the program that has the port just then.
 
 The page is a part of the program, so that both are always of one version:
 
