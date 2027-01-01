@@ -6,9 +6,9 @@ An application takes a part by a tag, and of the part only the half that it need
 
 ```toml
 # the server
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.37.0", features = ["serve"] }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.38.0", features = ["serve"] }
 # the page, compiled to WebAssembly
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.37.0" }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.38.0" }
 ```
 
 | Part | Without a feature | Features |
@@ -287,7 +287,7 @@ let state = match newest.state {
 };
 ```
 
-`state.json` itself is read as one of them and never written, so a file from before `of_version`, or one that a person puts there, counts when it was written last. Whoever copies an old file there has to give it a new time, or take the others away; whoever copies the whole folder has to copy the times, too (`cp -a`, `robocopy`). What only the newer version knows is lost when the one before has written meanwhile: `newest.own` names the file that still has it, and the first write keeps that as `.old1`. A file that may be there and cannot be read is an error, as with `open`. Where `state.json` is a link to another disk, lay a file there before the first start: as long as nothing is there, it is told as unread. Nobody cleans up the files of old versions. A new version that goes on with a default, although there are files, makes that the newest state for the version before, too.
+`state.json` itself is read as one of them and never written, so a file from before `of_version`, or one that a person puts there, counts when it was written last. Whoever copies an old file there has to give it a new time, or take the others away; whoever copies the whole folder has to copy the times, too (`cp -a`, `robocopy`). What only the newer version knows is lost when the one before has written meanwhile: `newest.own` names the file that still has it, and the first write keeps that as `.old1`. A file that may be there and cannot be read is an error, as with `open`. Where `state.json` is a link to another disk, lay a file there before the first start: as long as nothing is there, it is told as unread. Nobody cleans up the files of old versions. A file can read and still be beyond what this version allows, such as a fader higher than it goes: `Keep::of_version_that` takes a check as well, `|state: &State| -> Result<(), String>`, and passes by what it refuses. Whoever checks only afterwards and ends would end at every start. A new version that goes on with a default, although there are files, makes that the newest state for the version before, too.
 
 JSON has no infinite number: a state with -∞ in it is refused and not written, and in an `Option` it comes back as `None`, so it needs a word of its own. A file of another shape goes through `wstack_keep::replace(file, content, For::Everybody)`, and with `For::Owner` nobody else can read it.
 
