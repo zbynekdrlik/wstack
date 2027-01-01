@@ -608,7 +608,7 @@ mod tests {
         let own = folder.path().join("set.1.0.0.json");
         fs::write(&own, "by hand").unwrap();
         let (mut keep, _) = open::<Old>(&folder, "1.0.0");
-        fs::set_permissions(&own, fs::Permissions::from_mode(0)).unwrap();
+        fs::set_permissions(&own, fs::Permissions::from_mode(0o000)).unwrap();
         let why = keep.write(&Old { fader: 1 }, Instant::now()).unwrap_err();
         assert_eq!(why.kind(), ErrorKind::PermissionDenied);
     }
