@@ -65,6 +65,11 @@ impl Keep {
     /// that reads and is beyond what this one allows. `fits` says why it does not. Such a file is
     /// passed by like one that does not read, with these words, and the next one is looked at.
     ///
+    /// It should refuse only what this version can never use. The next file can be of long ago, so
+    /// what does not fit any more for another reason, such as a part that is gone from a set-up, is
+    /// better left out by the application afterwards. [`Keep::write`] does not ask it: a state that
+    /// is beyond the limits is written, and passed by at the next start.
+    ///
     /// # Errors
     ///
     /// As [`Keep::of_version`]. A state that does not fit is none.

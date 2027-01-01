@@ -176,11 +176,11 @@ impl Keep {
                 Error::new(ErrorKind::InvalidData, why)
             })?;
             if self.is_passed {
-                let content = replace::read(&self.file)?;
-                let has_it = |aside: PathBuf| std::fs::read(aside).is_ok_and(|one| one == content);
-                // It can be that the write failed after that, at a start before this one.
-                if !asides(&self.file, OLD).any(has_it) {
-                    replace::keep_as(&self.file, &free_aside(&self.file, OLD))?;
+                match replace::read(&self.file) {
+                    Ok(content) => self.keep_old(&content)?,
+                    // Somebody has deleted it meanwhile.
+                    Err(error) if error.kind() == ErrorKind::NotFound => {}
+                    Err(error) => return Err(named(&self.file, &error)),
                 }
                 self.is_passed = false;
             }
@@ -188,6 +188,17 @@ impl Keep {
             self.written = Some(text);
         }
         Ok(())
+    }
+}
+
+impl Keep {
+    fn keep_old(&self, content: &[u8]) -> Result<()> {
+        let has_it = |aside: PathBuf| std::fs::read(aside).is_ok_and(|one| one == content);
+        // It can be that the write failed after that, at a start before this one.
+        if asides(&self.file, OLD).any(has_it) {
+            return Ok(());
+        }
+        replace::keep_as(&self.file, &free_aside(&self.file, OLD))
     }
 }
 

@@ -4,7 +4,8 @@ What an application has to do is said with each breaking change.
 
 ## 0.38.0
 
-- `wstack-keep`: `Keep::of_version_that` takes a check of the application: a file that reads and does not fit is passed by like one that does not read, and the next one is looked at (#105). Whoever checks the state after `Keep::of_version` and ends when it does not fit should take it. Others have nothing to do.
+- `wstack-keep`: `Keep::of_version_that` takes a check of the application: a file that reads and does not fit is passed by like one that does not read, and the next one is looked at (#105). Whoever checks the state after `Keep::of_version` and ends when it does not fit should take it; what it should refuse is in the README.
+- `wstack-keep`: with `Keep::of_version`, whoever deleted a file that was passed by while the program ran stopped every write until the next start. Others have nothing to do.
 
 ## 0.37.0
 
