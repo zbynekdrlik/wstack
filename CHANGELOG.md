@@ -2,6 +2,10 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.32.0
+
+- `wstack-mixer` is new: what a surface and a mixer say to each other (#88). The mixer gives the list of its strips with what each can do; a surface writes steps of several values and ramps, and gets levels and sound as it wants them. `serve` is for a mixer, `follow` for a surface that is a program, and the messages alone also for a page. Nothing to do for the other parts.
+
 ## 0.31.0
 
 - `wstack-https`: several programs of one computer have their pages at the same port, each under its own name and with its own certificate (#86). `serve` does it by itself, as soon as each of them has this version; whoever listens by themselves takes `Shared` (README). A port that is taken is tried again every 5 s and no more every minute. Once programs share the port, a public name that none of them has is refused. Look at a tunnel that leads to port 443 of a computer with several programs: it has to ask for the name of its page, not for `localhost` or an address. When the future of `serve` is dropped, its open connections end now too, except WebSockets. Otherwise nothing to do.
