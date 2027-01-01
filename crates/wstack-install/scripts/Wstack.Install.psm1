@@ -86,6 +86,13 @@ function Write-InstallLog($App, [string]$Message) {
     }
 }
 
+# A note of ours, whole or not at all: one that is cut off by a full disk would be worse than an old one.
+function Set-Note($App, [string]$Name, [string]$Text) {
+    $file = Join-Path $App.Root $Name
+    Set-Content "$file.part" $Text -NoNewline -Encoding UTF8
+    Move-Item "$file.part" $file -Force
+}
+
 function Get-VersionFolder($App, [string]$Version) { Join-Path $App.Root "app\$Version" }
 
 function Get-BundleVersion([string]$Folder) {
@@ -98,7 +105,7 @@ function Get-BundleVersion([string]$Folder) {
 # loss of power.
 function Get-NotedVersion($App, [string]$Name) {
     $file = Join-Path $App.Root $Name
-    $version = if (Test-Path $file) { "$(Get-Content $file -Raw)".Trim() } else { '' }
+    $version = if (Test-Path $file) { "$(Get-Content $file -Raw -Encoding UTF8)".Trim() } else { '' }
     if ($version -match '^\d+\.\d+\.\d+$') { $version } else { '' }
 }
 
@@ -124,7 +131,7 @@ function Get-WayBack($App, [string]$Version) {
 function Set-Skipped($App, [string]$Version) {
     $until = Get-NotedVersion $App 'skip.txt'
     if (-not $until -or [version]$Version -gt [version]$until) {
-        Set-Content (Join-Path $App.Root 'skip.txt') $Version -NoNewline
+        Set-Note $App 'skip.txt' $Version
     }
 }
 
@@ -132,7 +139,7 @@ function Set-Skipped($App, [string]$Version) {
 function Complete-Install($App, [string]$Version) {
     $previous = Get-CurrentVersion $App
     $back = Get-WayBack $App $Version
-    Set-Content (Join-Path $App.Root 'current.txt') $Version -NoNewline
+    Set-Note $App 'current.txt' $Version
     if ($previous -and [version]$previous -gt [version]$Version) { Set-Skipped $App $previous }
     $until = Get-NotedVersion $App 'skip.txt'
     if ($until -and [version]$Version -ge [version]$until) { Remove-Item (Join-Path $App.Root 'skip.txt') }
@@ -191,8 +198,12 @@ function Reset-Content([string]$Folder, [string[]]$Except = @()) {
         $links = @($one) + @(if ($one.PSIsContainer) { Get-ChildItem $one.FullName -Recurse -Force }) |
             Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }
         if ($links) { throw "$($links[0].FullName) is a link" }
-        Invoke-Icacls $one.FullName '/setowner', $script:Admins, '/T'
-        Invoke-Icacls $one.FullName '/reset', '/T'
+        # One with such a place further down is gone through by hand.
+        $isAbove = @($Except | Where-Object { $_.StartsWith("$($one.FullName)\", [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0
+        $deep = @(if (-not $isAbove) { '/T' })
+        Invoke-Icacls $one.FullName (@('/setowner', $script:Admins) + $deep)
+        Invoke-Icacls $one.FullName (@('/reset') + $deep)
+        if ($isAbove) { Reset-Content $one.FullName $Except }
     }
 }
 
@@ -296,7 +307,7 @@ function Get-FileNotes($App) {
 }
 
 function Set-FileNotes($App, [hashtable]$Notes) {
-    $Notes | ConvertTo-Json | Set-Content (Join-Path $App.Root 'app\files.json') -Encoding UTF8
+    Set-Note $App 'app\files.json' ($Notes | ConvertTo-Json)
 }
 
 # The files that come with a version and belong to people afterwards, as pairs of the path under the
@@ -315,7 +326,7 @@ function Get-FilesOf($App, [string]$Folder) {
     }
 }
 
-# The whole file or nothing of it.
+# The whole file or nothing of it, also with a full disk.
 function Copy-Whole([string]$From, [string]$To) {
     New-Item -ItemType Directory -Force (Split-Path $To) | Out-Null
     Copy-Item -LiteralPath $From "$To.part" -Force
@@ -354,6 +365,7 @@ function Install-Files($App, [string]$Folder) {
 # Takes away those that only a version that did not work has brought: the one before may not know
 # them.
 function Remove-Brought($App) {
+    if (-not $App.Brought.Count) { return }
     $notes = Get-FileNotes $App
     foreach ($name in $App.Brought | Where-Object { $notes.ContainsKey($_) }) {
         $file = Join-Path $App.Root $name
@@ -462,7 +474,7 @@ function Register-Program($App, $Program, [string]$Version) {
 function Register-Resume($App) {
     $path = Get-TaskPath $App
     $command = "Get-ScheduledTask -TaskPath '$path' | Enable-ScheduledTask; " +
-        "Get-ScheduledTask -TaskPath '$path' | Where-Object TaskName -notin '$script:UpdateTask', '$script:ResumeTask' | Start-ScheduledTask; " +
+        "Get-ScheduledTask -TaskPath '$path' | Where-Object TaskName -notin '$script:UpdateTask', '$script:ResumeTask', '$script:EndTask' | Start-ScheduledTask; " +
         "Unregister-ScheduledTask -TaskPath '$path' -TaskName '$script:ResumeTask' -Confirm:`$false"
     $task = @{
         TaskPath = $path

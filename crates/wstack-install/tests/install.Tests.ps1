@@ -193,6 +193,12 @@ Describe 'Files that belong to people' {
         Read-File 'config.toml' | Should -Be 'old'
         Read-File 'config.toml.new' | Should -Be 'one'
     }
+    It 'keep their notes when the disk is full' {
+        Install-Files $app (New-Files 'one' 'a.toml')
+        Mock -ModuleName Wstack.Install Set-Content { [IO.File]::WriteAllText("$Path", ''); throw 'the disk is full' }
+        { Install-Files $app (New-Files 'one' 'a.toml') } | Should -Throw 'the disk is full'
+        (Get-FileNotes $app).Count | Should -Be 2
+    }
     It 'stay when the notes are damaged' {
         Install-Files $app (New-Files 'one' 'a.toml')
         Set-Content (Join-Path $app.Root 'app\files.json') '{ "wall'
@@ -215,7 +221,7 @@ Describe 'Files that belong to people' {
 
 Describe 'Rights' {
     BeforeAll {
-        $app = New-App "Folders = @{ 'logs' = 'Users'; 'tls' = 'User'; 'placed\state' = 'Users'; 'config.toml' = 'Users' }; Files = @{ 'config.toml' = 'default.toml' }" `
+        $app = New-App "Folders = @{ 'logs' = 'Users'; 'tls' = 'User'; 'placed\state' = 'Users'; 'placed\deep\state' = 'Users'; 'config.toml' = 'Users' }; Files = @{ 'config.toml' = 'default.toml' }" `
             "@{ Task = 'placed'; Exe = 'p.exe'; Place = 'placed' }"
         # As a folder in ProgramData is: its rights go on to everything in it.
         New-Item -ItemType Directory $app.Root | Out-Null
@@ -251,7 +257,7 @@ Describe 'Rights' {
         Get-Rights $file | Should -Contain 'S-1-5-32-545 Modify, Synchronize'
     }
     It 'takes what lay there from whoever made it, but not where they may write' {
-        foreach ($name in 'app\9.9.9\update.ps1', 'placed\state\mine.txt') {
+        foreach ($name in 'app\9.9.9\update.ps1', 'placed\deep\lib.dll', 'placed\state\mine.txt', 'placed\deep\state\mine.txt') {
             $file = Join-Path $app.Root $name
             New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null
             Set-Content $file 'x'
@@ -259,10 +265,14 @@ Describe 'Rights' {
             & icacls.exe $file /setowner '*S-1-5-32-545' /Q | Out-Null
         }
         Protect-Programs $app
-        $file = Join-Path $app.Root 'app\9.9.9\update.ps1'
-        Get-Rights $file | Should -Be ($closed + 'S-1-5-32-545 ReadAndExecute, Synchronize')
-        (Get-Acl $file).GetOwner([Security.Principal.SecurityIdentifier]).Value | Should -Be 'S-1-5-32-544'
-        Get-Rights (Join-Path $app.Root 'placed\state\mine.txt') | Should -Contain 'S-1-5-32-545 FullControl'
+        foreach ($name in 'app\9.9.9\update.ps1', 'placed\deep\lib.dll') {
+            $file = Join-Path $app.Root $name
+            Get-Rights $file | Should -Be ($closed + 'S-1-5-32-545 ReadAndExecute, Synchronize')
+            (Get-Acl $file).GetOwner([Security.Principal.SecurityIdentifier]).Value | Should -Be 'S-1-5-32-544'
+        }
+        foreach ($name in 'placed\state\mine.txt', 'placed\deep\state\mine.txt') {
+            Get-Rights (Join-Path $app.Root $name) | Should -Contain 'S-1-5-32-545 FullControl'
+        }
     }
     It 'refuses a folder that leads elsewhere' {
         $link = Join-Path $TestDrive 'link'
