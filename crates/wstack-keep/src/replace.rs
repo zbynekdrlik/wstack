@@ -252,7 +252,12 @@ pub(crate) fn keep_as(file: &Path, other: &Path) -> Result<()> {
 
 /// Not every disk has links.
 fn keep_by(file: &Path, other: &Path, link: impl Fn(&Path, &Path) -> Result<()>) -> Result<()> {
-    link(file, other).or_else(|_| std::fs::copy(file, other).map(|_| ()))
+    link(file, other).or_else(|_| {
+        std::fs::copy(file, other).map(|_| ()).inspect_err(|_| {
+            // A part of it, when the disk is full.
+            let _ = std::fs::remove_file(other);
+        })
+    })
 }
 
 /// Not every folder can do it, such as one of another computer, and one that may only be written in

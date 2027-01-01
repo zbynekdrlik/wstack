@@ -40,7 +40,8 @@ impl Keep {
     ///
     /// The newest is the one that was written last. So a file that somebody puts there by hand needs
     /// to have a later time than the others, or they have to go; and who copies the folder has to
-    /// copy the times, too. Where `file` is a link, the others lie where it leads.
+    /// copy the times, too. Where `file` is a link, the others lie where it leads; as
+    /// long as nothing is there, that is told as a file that does not read, since a disk may be missing.
     ///
     /// Who goes on with a default although there are files writes it at its next change, and it is
     /// then the newest one for the version before, too. When the state is not from this version's own
@@ -82,7 +83,7 @@ impl Keep {
                 Ok(content) => content,
                 // Of a disk that is not there just now.
                 Err(error) if error.kind() == ErrorKind::NotFound => {
-                    let why = "it is a link that leads nowhere".into();
+                    let why = NOWHERE.into();
                     newest.unread.push(Unread { file, why });
                     continue;
                 }
@@ -101,6 +102,13 @@ impl Keep {
                 }),
             }
         }
+        // The place where a disk comes is there without it, and empty.
+        if files.is_empty() && is_linked {
+            newest.unread.push(Unread {
+                file: given.into(),
+                why: NOWHERE.into(),
+            });
+        }
         let is_passed = files.iter().any(|one| one.is_own) && newest.from.as_ref() != Some(&own);
         if is_passed && newest.unread.iter().all(|one| one.file != own) {
             newest.own = Some(own.clone());
@@ -116,6 +124,8 @@ impl Keep {
         Ok((keep, newest))
     }
 }
+
+const NOWHERE: &str = "it is a link that leads nowhere";
 
 struct One {
     file: PathBuf,
@@ -450,6 +460,9 @@ mod tests {
         assert_eq!(why.kind(), ErrorKind::NotFound);
         // When it is, all of them lie there.
         fs::create_dir(at("disk")).unwrap();
+        let (_, newest) = open::<Old>(&folder, "1.0.0");
+        let unread = vec!["set.json".into()];
+        assert_eq!(found(newest), (None, String::new(), unread));
         write(&mut open::<Old>(&folder, "1.0.0").0, Old { fader: 1 });
         assert!(at("disk/real.1.0.0.json").exists());
         assert_eq!(
@@ -499,9 +512,18 @@ mod tests {
         // In the way of the file that is written first.
         fs::create_dir(folder.path().join("set.1.0.0.json.new")).unwrap();
         let state = Old { fader: 1 };
+        for _ in 0..3 {
+            keep.write(&state, Instant::now()).unwrap_err();
+            let newest;
+            (keep, newest) = open::<Old>(&folder, "1.0.0");
+            assert_eq!((newest.unread.len(), newest.own), (1, None));
+        }
+        assert!(folder.path().join("set.1.0.0.json.old1").exists());
+        assert!(!folder.path().join("set.1.0.0.json.old2").exists());
+        // Another one is kept beside it.
+        fs::write(&own, "by another hand").unwrap();
         keep.write(&state, Instant::now()).unwrap_err();
-        let (_, newest) = open::<Old>(&folder, "1.0.0");
-        assert_eq!((newest.unread.len(), newest.own), (1, None));
+        assert!(folder.path().join("set.1.0.0.json.old2").exists());
     }
 
     #[test]
