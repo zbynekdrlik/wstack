@@ -107,3 +107,17 @@ test('without following, the picture is long before its sound', async ({ page })
   expect(fits(all)).toBeLessThan(3);
   expect(said).toEqual([]);
 });
+
+test('who leaves while pictures wait for their sound is asked nothing more', async ({ page }) => {
+  await picture.open('&held');
+  for (let i = 0; i < 3; i++) {
+    await picture.moves();
+    await expect.poll(late, { timeout: 15_000 }).toBeGreaterThan(400);
+    await page.getByRole('button', { name: 'THERE' }).click();
+    await expect(page.locator('canvas')).toHaveCount(0);
+    await page.waitForTimeout(200);
+    await page.getByRole('button', { name: 'THERE' }).click();
+  }
+  await picture.moves();
+  expect(said).toEqual([]);
+});

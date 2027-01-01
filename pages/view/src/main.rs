@@ -1,6 +1,6 @@
 //! A page with a live picture, as an application has it. `?of=name` is the picture of that name, and
 //! with `&parts` two canvases show a part of it each. LISTEN plays a beep at every full second, and
-//! the picture follows it, except with `&free`.
+//! the picture follows it, except with `&free`. With `&held` it is half a second late without a sound.
 
 use futures_util::StreamExt;
 use gloo_net::websocket::{Message, futures::WebSocket};
@@ -24,11 +24,15 @@ fn path() -> String {
 fn Picture(shown: RwSignal<Shown>) -> impl IntoView {
     let canvas = NodeRef::new();
     let player = StoredValue::new_local(None);
+    // It goes with this component, as what an application asks there does.
+    let late_ms = RwSignal::new(500.0);
     Effect::new(move || {
         if let Some(canvas) = canvas.get() {
             let tell = move |now: &Shown| shown.set(now.clone());
             let new = Player::new(canvas, &path(), tell);
-            if asked("free").is_none() {
+            if asked("held").is_some() {
+                new.follows(move || Some(js_sys::Date::now() - late_ms.get_untracked()));
+            } else if asked("free").is_none() {
                 new.follows(play::heard);
             }
             player.set_value(Some(new));

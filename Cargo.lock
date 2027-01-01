@@ -4510,6 +4510,7 @@ version = "0.33.0"
 dependencies = [
  "futures-util",
  "gloo-net",
+ "js-sys",
  "leptos",
  "web-sys",
  "wstack-listen",
