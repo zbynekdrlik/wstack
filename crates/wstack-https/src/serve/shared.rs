@@ -49,7 +49,7 @@ const LINGER: Duration = Duration::from_secs(5);
 
 /// What waits on its way between two programs, in bytes. Without a bound Linux keeps megabytes
 /// there, and a page on a narrow line would fall behind unseen.
-const WAITING: u32 = 64 * 1024;
+const WAITING: u32 = 65_536;
 
 /// The alert of TLS for a name that nobody has here.
 const UNRECOGNIZED_NAME: [u8; 7] = [21, 3, 3, 0, 2, 2, 112];
