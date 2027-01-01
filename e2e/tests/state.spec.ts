@@ -252,6 +252,34 @@ test('a connection that the browser holds back is waited for', async ({ page, se
   expect(tries).toBe(1);
 });
 
+test('a look at the server that hangs does not take back what a later one said', async ({ page, server }) => {
+  let looks = 0;
+  await page.route('**/api/status', async (route) => {
+    looks += 1;
+    // The first is never answered.
+    if (looks > 1) await route.fulfill({ json: { version: '0.0.0', state: 'off' } });
+  });
+  // The page has loaded itself anew for this version already.
+  await page.addInitScript(() => sessionStorage.setItem('lamp-version', '0.0.0'));
+  let tries = 0;
+  await page.routeWebSocket(/\/api\/v1\/ws$/, async (socket) => {
+    tries += 1;
+    // The first is refused when the page has looked already, and the second stays as it is.
+    if (tries > 1) return;
+    await new Promise((resolve) => setTimeout(resolve, 3500));
+    void socket.close();
+  });
+  await page.goto(`${server.address}/state/`);
+  await expect(told(page, 'Off')).toHaveText('true');
+  expect(looks).toBe(2);
+  // Until the first look would have been given up.
+  const end = Date.now() + 3500;
+  while (Date.now() < end) {
+    await expect(told(page, 'Off')).toHaveText('true', { timeout: 1 });
+    await page.waitForTimeout(100);
+  }
+});
+
 test('what is pressed before the first state has come is not done later', async ({ page, server }) => {
   let connect = () => {};
   await page.routeWebSocket(/\/api\/v1\/ws$/, async (socket) => {
