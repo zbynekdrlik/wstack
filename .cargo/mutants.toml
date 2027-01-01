@@ -26,6 +26,8 @@ exclude_globs = [
   "pages/**",
 ]
 exclude_re = [
+  # A connection of TCP has nothing to flush: the one of tokio does nothing either.
+  "wstack-https/src/serve/shared/visitor.rs.*poll_flush",
   # At exactly 10 and 100 both grids give the same.
   "wstack-look/src/setting.rs.*replace < with <= in Setting::grid",
   # Only root can give a file to somebody else, and the tests are not root.
