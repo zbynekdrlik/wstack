@@ -39,7 +39,8 @@ use web_sys::{AbortController, RequestCache, RequestRedirect, ResponseType};
 
 pub use crate::talk::{Answer, Server};
 use crate::talk::{
-    SILENCE_MS, Step, Talk, Wanted, ahead, is_old, is_silent, may_load_again, pause_ms, unavailable,
+    OPENING_MS, SILENCE_MS, Step, Talk, Wanted, ahead, is_old, is_silent, may_load_again, pause_ms,
+    unavailable,
 };
 use crate::{Api, ClientMessage, ErrorInfo, Outcome};
 
@@ -241,8 +242,8 @@ impl<A: Api> Remote<A> {
         let client = self.page.with_value(|page| page.client.clone());
         // The browser itself would wait for minutes. One that was refused is ready too, and would only
         // warn of what is said into it.
-        let ready = within(SILENCE_MS, poll_fn(|cx| socket.poll_ready_unpin(cx)));
-        if ready.await.is_none() || !matches!(socket.state(), SocketState::Open) {
+        let is_ready = self.opens(&mut socket).await;
+        if !is_ready || !matches!(socket.state(), SocketState::Open) {
             return false;
         }
         if !say::<A>(&mut socket, &ClientMessage::Hello { client }).await {
@@ -253,6 +254,18 @@ impl<A: Api> Remote<A> {
         self.is_away.set(true);
         self.hear_last_words(&mut socket, talk).await;
         was_there
+    }
+
+    /// Waits until the connection is made or refused. Says whether that came in time.
+    async fn opens(self, socket: &mut WebSocket) -> bool {
+        let mut ready = pin!(poll_fn(|cx| socket.poll_ready_unpin(cx)));
+        if within(SILENCE_MS, ready.as_mut()).await.is_some() {
+            return true;
+        }
+        // The person does not have to wait for the rest to hear how it stands.
+        self.is_away.set(true);
+        spawn_local(self.look_at_server());
+        within(OPENING_MS - SILENCE_MS, ready).await.is_some()
     }
 
     /// A page that stood still for a while gives the connection up, and the answer to a command may

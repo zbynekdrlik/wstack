@@ -2,6 +2,10 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.28.1
+
+- `wstack-state`: the page is back within seconds after a server that was away for minutes. Chromium holds new WebSockets back by up to 5 s after several have failed, and the page gave each up after 3 s, so it could stay away for half a minute more. It waits 8 s for the opening now; that it is away it says after 3 s, as before. Nothing to do.
+
 ## 0.28.0
 
 - `wstack-view`: `Player` keeps the screen of the computer on while pictures come and the page is seen, and for a minute after the last one. Before, a page that was only watched went dark after the computer's own time. A browser that cannot do it, or refuses, does as before and writes nothing; only a page whose own `Permissions-Policy` forbids `screen-wake-lock` gets a line of Chromium in the console each minute. Nothing to do; a time that was switched off on the computer for this can be put back.
