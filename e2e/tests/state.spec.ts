@@ -229,8 +229,59 @@ test('a connection that never opens is given up', async ({ page, server }) => {
     if (tries === 1) await new Promise(() => {});
     socket.connectToServer();
   });
-  await open(page, server);
+  await page.goto(`${server.address}/state/`);
+  // Longer than a browser holds a new one back, which is up to five seconds.
+  await expect(told(page, 'Percent')).toHaveText('50', { timeout: 20_000 });
   expect(tries).toBe(2);
+});
+
+test('a connection that the browser holds back is waited for', async ({ page, server }) => {
+  let tries = 0;
+  await page.routeWebSocket(/\/api\/v1\/ws$/, async (socket) => {
+    tries += 1;
+    await new Promise((resolve) => setTimeout(resolve, 5000));
+    socket.connectToServer();
+  });
+  await page.goto(`${server.address}/state/`);
+  // Meanwhile the page says how it stands, and has looked at what the server says of itself.
+  await expect(told(page, 'Away')).toHaveText('true');
+  await expect(told(page, 'Place')).toHaveText('hall');
+  await expect(told(page, 'Percent')).toBeEmpty();
+  await expect(told(page, 'Percent')).toHaveText('50');
+  await expect(told(page, 'Away')).toHaveText('false');
+  expect(tries).toBe(1);
+});
+
+test('a look at the server that hangs does not take back what a later one said', async ({ page, server }) => {
+  let looks = 0;
+  let ended = 0;
+  page.on('requestfailed', (request) => (ended += Number(request.url().endsWith('/api/status'))));
+  await page.route('**/api/status', async (route) => {
+    looks += 1;
+    // The first is never answered.
+    if (looks > 1) await route.fulfill({ json: { version: '0.0.0', state: 'off' } });
+  });
+  // The page has loaded itself anew for this version already.
+  await page.addInitScript(() => sessionStorage.setItem('lamp-version', '0.0.0'));
+  let tries = 0;
+  await page.routeWebSocket(/\/api\/v1\/ws$/, async (socket) => {
+    tries += 1;
+    // The first ends when the page has looked already, and the second never opens.
+    if (tries > 1) await new Promise(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 3500));
+    setTimeout(() => void socket.close(), 50);
+  });
+  await page.goto(`${server.address}/state/`);
+  await expect(told(page, 'Off')).toHaveText('true');
+  expect(looks).toBe(2);
+  // Nor does it stay open: a browser has only a few at once for each server.
+  expect(ended).toBe(1);
+  // Until the first look would have been given up.
+  const end = Date.now() + 3500;
+  while (Date.now() < end) {
+    await expect(told(page, 'Off')).toHaveText('true', { timeout: 1 });
+    await page.waitForTimeout(100);
+  }
 });
 
 test('what is pressed before the first state has come is not done later', async ({ page, server }) => {

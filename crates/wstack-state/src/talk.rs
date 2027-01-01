@@ -11,6 +11,10 @@ use crate::{Api, ClientMessage, Code, Failed, Follower, Heard, Outcome};
 
 /// The server says something every second. After so long without a word it is not there, ms.
 pub(crate) const SILENCE_MS: u32 = 3000;
+/// A connection that did not open in so long is made anew, ms. After several that failed Chromium
+/// holds each new one back for up to five seconds, and one that is given up meanwhile is for it one
+/// more that failed.
+pub(crate) const OPENING_MS: u32 = 8000;
 /// The pause before the page connects again, ms.
 const AGAIN_MS: u32 = 500;
 /// The same while the application is switched off. The page may stay open for days then.

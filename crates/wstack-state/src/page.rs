@@ -17,7 +17,8 @@
 //! # }
 //! ```
 
-use std::future::poll_fn;
+use std::convert::Infallible;
+use std::future::{pending, poll_fn};
 use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -39,7 +40,8 @@ use web_sys::{AbortController, RequestCache, RequestRedirect, ResponseType};
 
 pub use crate::talk::{Answer, Server};
 use crate::talk::{
-    SILENCE_MS, Step, Talk, Wanted, ahead, is_old, is_silent, may_load_again, pause_ms, unavailable,
+    OPENING_MS, SILENCE_MS, Step, Talk, Wanted, ahead, is_old, is_silent, may_load_again, pause_ms,
+    unavailable,
 };
 use crate::{Api, ClientMessage, ErrorInfo, Outcome};
 
@@ -241,8 +243,8 @@ impl<A: Api> Remote<A> {
         let client = self.page.with_value(|page| page.client.clone());
         // The browser itself would wait for minutes. One that was refused is ready too, and would only
         // warn of what is said into it.
-        let ready = within(SILENCE_MS, poll_fn(|cx| socket.poll_ready_unpin(cx)));
-        if ready.await.is_none() || !matches!(socket.state(), SocketState::Open) {
+        let is_ready = self.opens(&mut socket).await;
+        if !is_ready || !matches!(socket.state(), SocketState::Open) {
             return false;
         }
         if !say::<A>(&mut socket, &ClientMessage::Hello { client }).await {
@@ -253,6 +255,25 @@ impl<A: Api> Remote<A> {
         self.is_away.set(true);
         self.hear_last_words(&mut socket, talk).await;
         was_there
+    }
+
+    /// Waits until the connection is made or refused. Says whether that came in time.
+    async fn opens(self, socket: &mut WebSocket) -> bool {
+        let mut ready = pin!(poll_fn(|cx| socket.poll_ready_unpin(cx)));
+        if within(SILENCE_MS, ready.as_mut()).await.is_some() {
+            return true;
+        }
+        // The person does not have to wait for the rest to hear how it stands.
+        self.is_away.set(true);
+        // It ends with the wait: after that somebody looks anew, and a late answer would be an old one.
+        let look = async {
+            self.look_at_server().await;
+            pending::<Infallible>().await
+        };
+        match select(pin!(within(OPENING_MS - SILENCE_MS, ready)), pin!(look)).await {
+            Either::Left((opened, _)) => opened.is_some(),
+            Either::Right((never, _)) => match never {},
+        }
     }
 
     /// A page that stood still for a while gives the connection up, and the answer to a command may
@@ -454,6 +475,17 @@ enum Why {
     Unauthorized,
 }
 
+/// Ends a request that nobody waits for any more: a browser has only a few open at once for each
+/// server.
+struct Ending(AbortController);
+
+impl Drop for Ending {
+    fn drop(&mut self) {
+        // One that has its answer does not hear it.
+        self.0.abort();
+    }
+}
+
 async fn exchange<T: DeserializeOwned>(
     request: fn(&str) -> RequestBuilder,
     path: &str,
@@ -461,9 +493,9 @@ async fn exchange<T: DeserializeOwned>(
     limit_ms: u32,
 ) -> Result<(Response, T), Why> {
     // Safari before 16 has no `AbortSignal.timeout`.
-    let stop = AbortController::new().map_err(|_| Why::Nothing)?;
+    let stop = Ending(AbortController::new().map_err(|_| Why::Nothing)?);
     let request = request(path)
-        .abort_signal(Some(&stop.signal()))
+        .abort_signal(Some(&stop.0.signal()))
         .cache(RequestCache::NoStore)
         .redirect(RequestRedirect::Manual);
     let request = match body {
@@ -484,11 +516,7 @@ async fn exchange<T: DeserializeOwned>(
             Err(_) => Err(Why::Nothing),
         }
     });
-    let answer = exchanged.await;
-    if answer.is_none() {
-        stop.abort();
-    }
-    answer.unwrap_or(Err(Why::Nothing))
+    exchanged.await.unwrap_or(Err(Why::Nothing))
 }
 
 /// Loads the page anew, but not again and again where that does not help.
