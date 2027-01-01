@@ -324,6 +324,17 @@ fn a_key_is_made_once_and_never_thrown_away() {
 }
 
 /// The sender's key in the example of RFC 8291.
+/// The name is one that Linux takes, and the one beside it, where the key is written first, is longer.
+#[cfg(unix)]
+#[test]
+fn why_a_key_was_not_written_is_said() {
+    let folder = tempfile::tempdir().unwrap();
+    let Err(KeyError::File(why)) = Key::open(&folder.path().join("k".repeat(250))) else {
+        panic!("it was written");
+    };
+    assert_eq!(why.kind(), std::io::ErrorKind::InvalidFilename);
+}
+
 #[test]
 fn a_key_that_exists_is_read() {
     let public =
