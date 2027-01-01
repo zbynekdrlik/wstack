@@ -6,9 +6,9 @@ An application takes a part by a tag, and of the part only the half that it need
 
 ```toml
 # the server
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.33.0", features = ["serve"] }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.34.0", features = ["serve"] }
 # the page, compiled to WebAssembly
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.33.0" }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.34.0" }
 ```
 
 | Part | Without a feature | Features |
@@ -407,6 +407,19 @@ let player = Player::new(canvas, "/ws/picture", move |now: &Shown| shown.set(now
 ```
 
 The picture is the size it has on the card; on the page the canvas is as large as CSS says, and what the application draws over it, or does with a click, is its own. `Player::of` puts parts of the one picture into several canvases, which stand where the page wants them. A browser decodes only on `https://` or on its own computer. While pictures come and the page is seen, the player keeps the screen of the computer on, where the browser can (Chrome, Safari since 16.4, Firefox since 126). [pages/view](pages/view/src/main.rs) is such a page, [pages/serve](pages/serve/src/picture.rs) the server's side, and [examples/card](crates/wstack-view/examples/card/main.rs) the program, which can also draw a picture to try it with.
+
+Who listens to the sound of that picture with `wstack-listen` hears it later than it would be seen, because the player keeps a store against gaps. So that both belong together, each packet gets the time of its first sample, by the clock that the pictures have (`PictureHead::grid_ns`), and the picture waits for it:
+
+```rust
+// The server, instead of the bare packet.
+socket.send(Message::Binary(wstack_listen::timed(unix_ns, &packet).into())).await?;
+
+// The page, instead of `play::feed`, and once for the player of the picture.
+play::feed_timed(&message);
+player.follows(play::heard);
+```
+
+While nobody listens, or the sound breaks off, each picture is shown at once. A loudspeaker whose delay the system does not know, as some with Bluetooth, is late by that much.
 
 On Windows an application is installed by the scripts that `wstack-install` carries. It has the crate as a dev-dependency and an example of one line, which its CI runs for the folder of the bundle; so the scripts are of the version in `Cargo.lock`:
 

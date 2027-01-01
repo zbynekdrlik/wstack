@@ -1,8 +1,13 @@
 //! A page with a live picture, as an application has it. `?of=name` is the picture of that name, and
-//! with `&parts` two canvases show a part of it each.
+//! with `&parts` two canvases show a part of it each. LISTEN plays a beep at every full second, and
+//! the picture follows it, except with `&free`.
 
+use futures_util::StreamExt;
+use gloo_net::websocket::{Message, futures::WebSocket};
 use leptos::prelude::*;
+use leptos::task::spawn_local;
 use web_sys::UrlSearchParams;
+use wstack_listen::play;
 use wstack_view::page::{Area, Player, Shown};
 
 fn asked(what: &str) -> Option<String> {
@@ -22,7 +27,11 @@ fn Picture(shown: RwSignal<Shown>) -> impl IntoView {
     Effect::new(move || {
         if let Some(canvas) = canvas.get() {
             let tell = move |now: &Shown| shown.set(now.clone());
-            player.set_value(Some(Player::new(canvas, &path(), tell)));
+            let new = Player::new(canvas, &path(), tell);
+            if asked("free").is_none() {
+                new.follows(play::heard);
+            }
+            player.set_value(Some(new));
         }
     });
     view! { <canvas node_ref=canvas aria-label="Picture"></canvas> }
@@ -81,12 +90,34 @@ fn Told(shown: RwSignal<Shown>) -> impl IntoView {
     }
 }
 
+/// The sound that belongs to every picture here, until it is pressed again.
+fn listen() {
+    if play::stats().is_some() {
+        return play::stop();
+    }
+    play::start();
+    let host = window().location().host().unwrap_or_default();
+    let socket = WebSocket::open(&format!("ws://{host}/ws/beep"));
+    spawn_local(async move {
+        let Ok(mut socket) = socket else {
+            return;
+        };
+        while let Some(Ok(Message::Bytes(packet))) = socket.next().await {
+            if play::stats().is_none() {
+                return;
+            }
+            play::feed_timed(&packet);
+        }
+    });
+}
+
 #[component]
 fn Page() -> impl IntoView {
     let shown = RwSignal::new(Shown::default());
     let there = RwSignal::new(true);
     view! {
         <button on:click=move |_| there.update(|there| *there = !*there)>"THERE"</button>
+        <button on:click=|_| listen()>"LISTEN"</button>
         <Show when=move || there.get()>
             {if asked("parts").is_some() {
                 view! { <Parts shown /> }.into_any()

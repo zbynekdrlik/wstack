@@ -2,6 +2,10 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.34.0
+
+- `wstack-listen` and `wstack-view`: while somebody listens, each picture is shown when its sound is heard (#94). The server gives each packet its time (`timed`), the page plays it with `play::feed_timed`, and `Player::follows(play::heard)` lets the picture wait. Whoever does not call these has everything as before. Nothing to do.
+
 ## 0.33.0
 
 - `wstack-push` is new: notifications to a phone or a browser whose page is closed, out of iemmixer and spinbike (#92). `serve` has the key, the check of a device and the sending, `page` the switch of a device and Android's offer to install the page, and the service worker is a file that an application takes into its own. Nothing to do for the other parts.
