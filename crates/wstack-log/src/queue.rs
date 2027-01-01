@@ -69,17 +69,21 @@ impl Queue {
         let until = Instant::now() + most;
         self.waiting.fetch_add(1, Ordering::SeqCst);
         let lost = self.lost.swap(0, Ordering::Relaxed);
+        let mut is_done = None;
         if self.find_a_place(Next::Line(lost, line), until) {
-            self.flush_until(until);
+            is_done = self.mark(until);
         } else {
             self.lost.fetch_add(lost + 1, Ordering::Relaxed);
         }
+        // What others say from now on stands behind it.
         self.waiting.fetch_sub(1, Ordering::SeqCst);
+        wait(is_done, until);
     }
 
     /// Waits until all that was said before is written, and no longer than `most`.
     pub fn flush(&self, most: Duration) {
-        self.flush_until(Instant::now() + most);
+        let until = Instant::now() + most;
+        wait(self.mark(until), until);
     }
 
     fn find_a_place(&self, mut next: Next, until: Instant) -> bool {
@@ -96,11 +100,16 @@ impl Queue {
         true
     }
 
-    fn flush_until(&self, until: Instant) {
+    /// What it gives hears when all before it is written.
+    fn mark(&self, until: Instant) -> Option<Receiver<()>> {
         let (done, is_done) = sync_channel(1);
-        if !self.find_a_place(Next::Flush(done), until) {
-            return;
-        }
+        let has_place = self.find_a_place(Next::Flush(done), until);
+        has_place.then_some(is_done)
+    }
+}
+
+fn wait(is_done: Option<Receiver<()>>, until: Instant) {
+    if let Some(is_done) = is_done {
         // Written or not, more than waiting is not possible.
         let _ = is_done.recv_timeout(until.saturating_duration_since(Instant::now()));
     }
@@ -262,6 +271,22 @@ mod tests {
             let hole = "3 lines are missing here: the disk did not follow\n";
             assert_eq!(*disk.hold(), format!("a\nb\n{hole}panic\n"));
         });
+    }
+
+    #[test]
+    fn others_are_heard_while_it_waits_for_the_disk() {
+        let disk = Disk::default();
+        let queue = Queue::new(disk.clone()).unwrap();
+        let held = disk.hold();
+        std::thread::scope(|scope| {
+            let panic = scope.spawn(|| queue.say_and_wait(b"panic\n".into(), LONG));
+            std::thread::sleep(Duration::from_millis(200));
+            queue.say(b"it starts again\n");
+            assert!(!panic.is_finished());
+            drop(held);
+        });
+        queue.flush(LONG);
+        assert_eq!(*disk.hold(), "panic\nit starts again\n");
     }
 
     /// It needs a second and a half for what waits, and others go on without a pause.

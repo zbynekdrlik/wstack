@@ -25,6 +25,8 @@ pub struct Days {
     name: String,
     /// The day, and its file.
     open: Option<(u64, File)>,
+    /// The name of that file.
+    last: String,
 }
 
 impl Days {
@@ -34,6 +36,7 @@ impl Days {
             folder: folder.into(),
             name: name.into(),
             open: None,
+            last: String::new(),
         };
         let begun = std::fs::create_dir_all(folder).and_then(|()| days.file(today()).map(drop));
         begun.map_err(|error| {
@@ -59,6 +62,7 @@ impl Days {
                 let path = self.folder.join(&date);
                 let file = File::options().create(true).append(true).open(path)?;
                 self.delete_old(&date);
+                self.last = date;
                 self.open.insert((day, file))
             }
         };
@@ -66,7 +70,8 @@ impl Days {
     }
 
     /// Only files of this program: another one's name can begin with the same word. And never the
-    /// one that is open: a clock without a battery starts long ago.
+    /// one that is open or was so just before: a clock without a battery starts long ago, until the
+    /// time is set.
     fn delete_old(&self, open: &str) {
         let Ok(files) = std::fs::read_dir(&self.folder) else {
             return;
@@ -74,11 +79,11 @@ impl Days {
         let names = files
             .flatten()
             .filter_map(|file| file.file_name().into_string().ok());
-        let mut mine: Vec<_> = names
-            .filter(|file| file != open && is_day_of(&self.name, file))
-            .collect();
+        let mut mine: Vec<_> = names.filter(|file| is_day_of(&self.name, file)).collect();
+        let many = mine.len().saturating_sub(KEPT);
+        mine.retain(|file| file != open && *file != self.last);
         mine.sort_unstable();
-        mine.truncate(mine.len().saturating_sub(KEPT - 1));
+        mine.truncate(many);
         for old in mine {
             // What somebody holds goes another day.
             let _ = std::fs::remove_file(self.folder.join(old));
@@ -165,9 +170,18 @@ mod tests {
             let later = format!("engine.2999-02-{day:02}.log");
             std::fs::write(folder.path().join(later), "").unwrap();
         }
-        Days::new(folder.path(), "engine").unwrap();
+        let mut log = Days::new(folder.path(), "engine").unwrap();
         let today = format!("engine.{}.log", &now()[..10]);
-        assert!(folder.path().join(today).exists());
+        assert!(folder.path().join(&today).exists());
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), KEPT);
+        // Then the time is set: what it began with was of 1970.
+        let first = "engine.1970-01-01.log";
+        std::fs::rename(folder.path().join(&today), folder.path().join(first)).unwrap();
+        (log.open, log.last) = (None, first.into());
+        log.write_all(b"now\n").unwrap();
+        for file in [first, today.as_str()] {
+            assert!(folder.path().join(file).exists(), "{file}");
+        }
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), KEPT);
     }
 
