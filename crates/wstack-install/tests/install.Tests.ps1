@@ -30,6 +30,9 @@ AfterAll {
 }
 
 Describe 'Read-App' {
+    It 'refuses one that is a program with a task and one of the others' {
+        { New-App "Others = @('a.exe')" } | Should -Throw '*has a task*'
+    }
     It 'fills in what is not said' {
         $app = New-App
         $app.WaitS | Should -Be 60
@@ -415,6 +418,44 @@ Describe 'Install-App' {
     It 'refuses a bundle that lacks something before it touches anything' {
         { Install-App $bundle $app.Root $me } | Should -Throw '*has no a.exe*'
         $app.Root | Should -Not -Exist
+    }
+    It 'copies a new version while the one before still works, and the same one after the stop' {
+        Add-Exe
+        $global:order = New-Object Collections.Generic.List[string]
+        Mock -ModuleName Wstack.Install Copy-Version { $global:order.Add('copy') }
+        Mock -ModuleName Wstack.Install Stop-App { $global:order.Add('stop') }
+        foreach ($name in 'Use-Version', 'Start-App', 'Wait-App') { Mock -ModuleName Wstack.Install $name {} }
+        Install-App $bundle $app.Root $me
+        Install-App $bundle $app.Root $me
+        $global:order | Should -Be @('copy', 'stop', 'stop', 'copy')
+    }
+    It 'stops nothing when the new version cannot be copied' {
+        Add-Exe
+        Mock -ModuleName Wstack.Install Copy-Version { throw 'the disk is full' }
+        Mock -ModuleName Wstack.Install Stop-App {}
+        { Install-App $bundle $app.Root $me } | Should -Throw 'the disk is full'
+        Should -Invoke -ModuleName Wstack.Install Stop-App -Times 0 -Exactly
+        Get-Content (Join-Path $app.Root 'logs\install.log') -Raw | Should -Match 'nothing was stopped: the disk is full'
+    }
+    It 'refuses another build of the same version while one of the others runs from it' {
+        Add-Exe
+        Set-Content (Join-Path $bundle 'rec.exe') 'one'
+        Set-Content (Join-Path $bundle 'app.ps1') "@{ Name = 'wstack-test'; Programs = @(@{ Task = 'server'; Exe = 'a.exe' }); Others = @('rec.exe'); Port = @{ Default = 8000 } }"
+        foreach ($name in 'Use-Version', 'Start-App', 'Wait-App', 'Stop-App') { Mock -ModuleName Wstack.Install $name {} }
+        Install-App $bundle $app.Root $me
+        $global:recorder = Join-Path (Get-VersionFolder $app (Get-CurrentVersion $app)) 'rec.exe'
+        Mock -ModuleName Wstack.Install Get-Ours { [pscustomobject]@{ Path = $global:recorder; Name = 'rec.exe'; Process = $null } }
+        Install-App $bundle $app.Root $me
+        Should -Invoke -ModuleName Wstack.Install Stop-App -Times 2 -Exactly
+        Set-Content (Join-Path $bundle 'rec.exe') 'two'
+        { Install-App $bundle $app.Root $me } | Should -Throw 'rec.exe*runs and is another one here*'
+        Should -Invoke -ModuleName Wstack.Install Stop-App -Times 2 -Exactly
+        Get-Content $global:recorder | Should -Be 'one'
+    }
+    It 'takes one of the others also out of what is fetched' {
+        $with = New-App "Others = @('tool.exe', 'rec.exe'); Fetch = @(@{ File = 'tool.exe'; Url = 'https://x/tool'; Size = 3; Sha256 = 'aa' })"
+        Add-Exe
+        { Test-Bundle $with $bundle } | Should -Throw '*has no rec.exe*'
     }
     It 'starts what was stopped when even the way back fails' {
         Add-Exe

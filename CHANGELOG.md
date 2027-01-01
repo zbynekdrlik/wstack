@@ -2,6 +2,10 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.30.0
+
+- `wstack-install`: `Others` in `app.ps1` names programs that people start by themselves, such as a recorder; an installation, an update and the way back leave them running (#82). A new version is copied while the one before still works, so the application is away only for seconds. Nothing to do.
+
 ## 0.29.0
 
 - `wstack-install` is new: it installs an application on Windows, out of wall-songs and smixer. A folder for each version, tasks that bring the programs back, the firewall, rights, the way back when a version does not work, files that belong to people afterwards, and the update from a release. The application describes itself in one file (README). Nothing to do for the other parts.

@@ -31,7 +31,7 @@ function Read-Table($Table, [hashtable]$Known, [string]$Of) {
 # The application that app.ps1 in $Folder describes. '!' is what it has to say itself.
 function Read-App([string]$Folder, [string]$Root = '', [string]$User = '') {
     $app = Read-Table (& (Join-Path $Folder 'app.ps1')) -Of 'app.ps1' -Known @{
-        Name = '!'; Folder = ''; Programs = '!'; Port = '!'; Folders = @{}; Files = @{}; Fetch = @()
+        Name = '!'; Folder = ''; Programs = '!'; Others = @(); Port = '!'; Folders = @{}; Files = @{}; Fetch = @()
         Update = $null; WaitS = 60; BeforeStop = $null; Prepare = $null; Works = $null
     }
     $app.Programs = @(foreach ($program in $app.Programs) {
@@ -45,6 +45,7 @@ function Read-App([string]$Folder, [string]$Root = '', [string]$User = '') {
         # Who is asked to end gets the time for it.
         if ($program.Stays -and $program.Place) { throw "$($program.Exe) cannot be replaced at its one place while it stays" }
         if ($program.End -and -not $program.GraceS) { $program.GraceS = 5 }
+        if ($program.Exe -in $app.Others) { throw "$($program.Exe) has a task, so it is none of the Others" }
     }
     $app.Port = Read-Table $app.Port -Of 'Port' -Known @{ File = ''; Section = ''; Key = 'port'; Default = '!' }
     $app.Fetch = @(foreach ($file in $app.Fetch) {
@@ -94,6 +95,13 @@ function Set-Note($App, [string]$Name, [string]$Text) {
 }
 
 function Get-VersionFolder($App, [string]$Version) { Join-Path $App.Root "app\$Version" }
+
+# Whether a file of this version may be in use.
+function Test-InUse($App, [string]$Version) {
+    $under = "$(Get-VersionFolder $App $Version)\"
+    (Get-CurrentVersion $App) -eq $Version -or
+        @(Get-Ours $App | Where-Object { $_.Path.StartsWith($under, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0
+}
 
 function Get-BundleVersion([string]$Folder) {
     $version = "$(Get-Content (Join-Path $Folder 'version.txt') -Raw)".Trim()
@@ -256,6 +264,20 @@ function Grant-Folders($App) {
 function Test-IsFile($App, [string]$Name) { $App.Files.Contains($Name) -and [IO.Path]::GetExtension($Name) -ne '' }
 
 function Get-Hash([string]$File) { (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash }
+
+# Refuses the same version with other contents while one of its programs runs that is not stopped: the
+# copy would end in the middle, between two builds.
+function Test-Replaceable($App, [string]$Source, [string]$Version) {
+    $names = @($App.Programs | Where-Object Stays | ForEach-Object Exe) + @($App.Others)
+    $folder = Get-VersionFolder $App $Version
+    foreach ($one in Get-Ours $App | Where-Object { $_.Name -in $names }) {
+        $new = Join-Path $Source $one.Name
+        if ($one.Path -ne (Join-Path $folder $one.Name) -or -not (Test-Path $new)) { continue }
+        if ((Get-Hash $one.Path) -ne (Get-Hash $new)) {
+            throw "$($one.Name) of $Version runs and is another one here; end it, or raise the version"
+        }
+    }
+}
 
 # Every version has a folder of its own, so the one before stays whole for the way back. A file that
 # is there already may be in use and stays.
@@ -569,13 +591,14 @@ function Request-End($App, $Program) {
 }
 
 # Stops what runs, and waits until it is gone: until then its files are locked. The tasks go first,
-# or they would start it again meanwhile. What stays is left alone, unless -All.
+# or they would start it again meanwhile. What stays is left alone, and so is what people have started
+# by themselves of the others, unless -All.
 function Stop-App($App, [switch]$All) {
     $staying = if ($All) { @() } else { @($App.Programs | Where-Object Stays) }
     $kept = @($staying | ForEach-Object Task) + $script:UpdateTask + $script:ResumeTask
     Get-ScheduledTask -TaskPath (Get-TaskPath $App) -ErrorAction SilentlyContinue |
         Where-Object { $_.TaskName -notin $kept } | Disable-ScheduledTask | Out-Null
-    $names = @($staying | ForEach-Object Exe)
+    $names = @($staying | ForEach-Object Exe) + @(if (-not $All) { $App.Others })
     $ours = @(Get-Ours $App | Where-Object { $_.Name -notin $names })
     if (-not $ours) { return }
     if ($App.BeforeStop) {
@@ -654,6 +677,7 @@ function Use-Version($App, [string]$Version) {
 # Before anything is touched.
 function Test-Bundle($App, [string]$Source) {
     $needed = @($App.Programs | ForEach-Object Exe) + @($App.Files.Values) +
+        @($App.Others | Where-Object { $_ -notin @($App.Fetch | ForEach-Object File) }) +
         'install.ps1', 'uninstall.ps1', 'update.ps1', 'Wstack.Install.psm1', 'app.ps1', 'version.txt'
     foreach ($name in $needed) {
         if (-not (Test-Path (Join-Path $Source $name))) { throw "$Source has no $name" }
@@ -668,16 +692,24 @@ function Install-App([string]$Source, [string]$Root = '', [string]$User = '') {
     $version = Get-BundleVersion $Source
     $previous = Get-CurrentVersion $app
     Write-InstallLog $app "installing $version for $User, before it: '$previous'"
-    Protect-Programs $app
-    Grant-Folders $app
-    Receive-Files $app
+    try {
+        Protect-Programs $app
+        Grant-Folders $app
+        Receive-Files $app
+        # While the one before still works, unless it is the same.
+        $isInUse = Test-InUse $app $version
+        if ($isInUse) { Test-Replaceable $app $Source $version } else { Copy-Version $app $Source $version }
+    } catch {
+        Write-InstallLog $app "$version is not installed, and nothing was stopped: $($_.Exception.Message)"
+        throw
+    }
     $running = $app
     $isStarted = $false
     try {
         try {
             Register-Resume $app
             Stop-App $app
-            Copy-Version $app $Source $version
+            if ($isInUse) { Copy-Version $app $Source $version }
             Use-Version $app $version
             Start-App $app
             $status = Wait-App $app $version

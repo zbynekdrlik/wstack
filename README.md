@@ -6,9 +6,9 @@ An application takes a part by a tag, and of the part only the half that it need
 
 ```toml
 # the server
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.29.0", features = ["serve"] }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.30.0", features = ["serve"] }
 # the page, compiled to WebAssembly
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.29.0" }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.30.0" }
 ```
 
 | Part | Without a feature | Features |
@@ -337,6 +337,7 @@ Beside them and the programs lies an `app.ps1` of the application's own, in plai
         @{ Task = 'sound'; Exe = 'example-sound.exe'; Stays = $true }
         @{ Task = 'icon'; Exe = 'example-tray.exe'; Always = $false; End = '--end' }
     )
+    Others = @('example-record.exe')
     Port = @{ File = 'config.toml'; Section = 'server'; Key = 'port'; Default = 8940 }
     Folders = @{ 'logs' = 'Users'; 'tls' = 'User'; 'config.toml' = 'Users' }
     Files = @{ 'config.toml' = 'config.default.toml'; 'scenes' = 'scenes' }
@@ -350,6 +351,7 @@ Beside them and the programs lies an `app.ps1` of the application's own, in plai
 ```
 
 - **Programs** run as tasks of the desktop user, without the rights of an administrator, at the logon and again within a minute when they are gone; with `Always = $false` only at the logon. They lie in `app\<version>`, or with `Place` at one path in every version. Before they are killed they get `GraceS` seconds to end by themselves after `BeforeStop`, and one with `End` is started once more with these words as its user. One that `Stays` goes on during an update, and its next start is the new version. `Listens` opens the firewall for it, to those addresses.
+- **Others** are programs in the bundle, or of what is fetched, that people start by themselves. An installation leaves them running, and their version folder stays as long. Going back by hand to a version installed with 0.29.0 still ends them. Whatever else runs out of the application's folder is ended, and the log has its name.
 - **Folders** are what the programs write: `Users` is every user of the computer, `User` only the one of the desktop, and nobody else reads there. Where the programs lie only administrators write.
 - **Files** come with a version and belong to people afterwards. One that nobody has changed follows the versions; one that somebody has changed stays, and the new one lies beside it as `<name>.new`. One that somebody has deleted comes again.
 - **Fetch** gets a file from elsewhere into `fetched`, once, and only if it is exactly that one.
