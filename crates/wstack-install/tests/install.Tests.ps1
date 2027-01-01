@@ -259,6 +259,13 @@ Describe 'Rights' {
         Grant-Folders $app
         Get-Rights $file | Should -Contain 'S-1-5-32-545 Modify, Synchronize'
     }
+    It 'lets them write the new one beside it as well, which a program may use to save its settings' {
+        $file = Join-Path $app.Root 'config.toml.new'
+        Set-Content $file 'x'
+        & icacls.exe $file /inheritance:r /grant:r '*S-1-5-32-544:F' /Q | Out-Null
+        Grant-Folders $app
+        Get-Rights $file | Should -Contain 'S-1-5-32-545 Modify, Synchronize'
+    }
     It 'takes what lay there from whoever made it, but not where they may write' {
         foreach ($name in 'app\9.9.9\update.ps1', 'placed\deep\lib.dll', 'placed\state\mine.txt', 'placed\deep\state\mine.txt') {
             $file = Join-Path $app.Root $name
