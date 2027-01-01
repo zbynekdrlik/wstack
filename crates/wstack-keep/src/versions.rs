@@ -19,9 +19,12 @@ pub struct Newest<T> {
     /// Newer than that one, and this version cannot read them, the newest first. So the settings are
     /// older than the last ones, and the application should say so. They stay where they are.
     pub unread: Vec<Unread>,
+    /// The file that this version wrote itself, when another one has written since. What only this
+    /// version knows is there and not in the state.
+    pub own: Option<PathBuf>,
 }
 
-/// A file that does not read.
+/// A file that has something else than this version's state.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unread {
     pub file: PathBuf,
@@ -36,53 +39,78 @@ impl Keep {
     /// is never written. Nothing that is there is changed or moved by this.
     ///
     /// The newest is the one that was written last. So a file that somebody puts there by hand needs
-    /// to have a later time than the others, or they have to go.
+    /// to have a later time than the others, or they have to go; and who copies the folder has to
+    /// copy the times, too. Where `file` is a link, the others lie where it leads.
     ///
     /// Who goes on with a default although there are files writes it at its next change, and it is
-    /// then the newest one for the version before, too. Its own file that did not read is put aside
-    /// before that, with `.unreadable` and a number behind its name.
+    /// then the newest one for the version before, too. When the state is not from this version's own
+    /// file, the first write keeps what is there, with `.old` and a number behind its name. Nine are
+    /// kept, and then the last gives way.
     ///
     /// # Errors
     ///
-    /// `version` is not three numbers with dots between, or the folder cannot be read.
+    /// `version` is not three numbers with dots between. Or the folder or a file may be there and
+    /// cannot be read: the disk, or whose it is. Do not go on as if there were none, it would be the
+    /// newest from then on.
     pub fn of_version<T: DeserializeOwned>(
         file: &Path,
         version: &str,
         pace: Pace,
     ) -> Result<(Self, Newest<T>)> {
+        let given = file;
+        let file = &replace::behind_links(given);
+        // To a disk that is not there just now, when its folder is missing.
+        let is_linked = file != given;
         let no = |what: &str| Error::new(ErrorKind::InvalidInput, what.to_owned());
         let name = file.file_name().and_then(OsStr::to_str);
         let name = name.ok_or_else(|| no("the file has no name that is text"))?;
         numbers(version).ok_or_else(|| no(&format!("'{version}' is no version")))?;
         let own = of(name, version);
-        let files = files(file, name, &own)?;
+        let files = files(file, name, &own, is_linked)?;
+        let own = file.with_file_name(own);
 
         let mut newest = Newest {
             state: None,
             from: None,
             unread: Vec::new(),
+            own: None,
         };
         let mut written = None;
         for one in &files {
-            match read(&one.file) {
-                Ok((content, state)) => {
+            let file = one.file.clone();
+            let content = match replace::read(&file) {
+                Ok(content) => content,
+                // Of a disk that is not there just now.
+                Err(error) if error.kind() == ErrorKind::NotFound => {
+                    let why = "it is a link that leads nowhere".into();
+                    newest.unread.push(Unread { file, why });
+                    continue;
+                }
+                Err(error) => return Err(crate::named(&file, &error)),
+            };
+            match serde_json::from_slice(&content) {
+                Ok(state) => {
                     written = Some(content);
                     newest.state = Some(state);
-                    newest.from = Some(one.file.clone());
+                    newest.from = Some(file);
                     break;
                 }
-                Err(why) => newest.unread.push(Unread {
-                    file: one.file.clone(),
-                    why,
+                Err(error) => newest.unread.push(Unread {
+                    file,
+                    why: why(&error),
                 }),
             }
         }
+        let is_passed = files.iter().any(|one| one.is_own) && newest.from.as_ref() != Some(&own);
+        if is_passed && newest.unread.iter().all(|one| one.file != own) {
+            newest.own = Some(own.clone());
+        }
         let keep = Self {
-            file: replace::behind_links(&file.with_file_name(&own)),
+            file: replace::behind_links(&own),
             pace,
             written,
             changed: None,
-            is_damaged: newest.unread.iter().any(|one| one.file.ends_with(&own)),
+            is_passed: is_passed && own.exists(),
             others: files.iter().find(|one| !one.is_own).map(|one| one.written),
         };
         Ok((keep, newest))
@@ -97,11 +125,11 @@ struct One {
 }
 
 /// The newest first.
-fn files(file: &Path, name: &str, own: &str) -> Result<Vec<One>> {
+fn files(file: &Path, name: &str, own: &str, is_linked: bool) -> Result<Vec<One>> {
     let folder = replace::folder_of(file);
     let entries = match std::fs::read_dir(folder) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) if error.kind() == ErrorKind::NotFound && !is_linked => return Ok(Vec::new()),
         Err(error) => return Err(crate::named(folder, &error)),
     };
     let mut all = Vec::new();
@@ -110,19 +138,28 @@ fn files(file: &Path, name: &str, own: &str) -> Result<Vec<One>> {
         let Some(entry) = entry.to_str() else {
             continue;
         };
-        let version = version_in(name, entry);
-        if entry != name && version.is_none() {
+        let is = |name| alike(entry, cfg!(windows)) == alike(name, cfg!(windows));
+        let version = version_in(&alike(name, cfg!(windows)), &alike(entry, cfg!(windows)));
+        if !is(name) && version.is_none() {
             continue;
         }
-        let file = file.with_file_name(entry);
-        // A link that leads nowhere is none.
-        let Ok(written) = std::fs::metadata(&file).and_then(|about| about.modified()) else {
-            continue;
+        let is_own = is(own);
+        // By the name that the rest here has for it.
+        let file = file.with_file_name(if is_own { own } else { entry });
+        let about = match std::fs::metadata(&file) {
+            Err(error) if error.kind() == ErrorKind::NotFound => std::fs::symlink_metadata(&file),
+            about => about,
+        };
+        let about = match about {
+            Ok(about) if about.is_dir() => continue,
+            // It has gone since.
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            about => about.map_err(|error| crate::named(&file, &error))?,
         };
         all.push(One {
-            is_own: entry == own,
+            is_own,
             file,
-            written,
+            written: about.modified()?,
             version,
         });
     }
@@ -131,10 +168,13 @@ fn files(file: &Path, name: &str, own: &str) -> Result<Vec<One>> {
     Ok(all)
 }
 
-fn read<T: DeserializeOwned>(file: &Path) -> std::result::Result<(Vec<u8>, T), String> {
-    let content = std::fs::read(file).map_err(|error| error.to_string())?;
-    let state = serde_json::from_slice(&content).map_err(|error| why(&error))?;
-    Ok((content, state))
+/// On Windows `Settings.json` is the same file as `settings.json`.
+fn alike(name: &str, is_windows: bool) -> String {
+    if is_windows {
+        name.to_ascii_lowercase()
+    } else {
+        name.to_owned()
+    }
 }
 
 /// `settings.json` of 1.2.3 is `settings.1.2.3.json`.
@@ -352,9 +392,9 @@ mod tests {
         for fader in [2, 3] {
             write(&mut keep, Old { fader });
         }
-        let aside = folder.path().join("set.1.0.0.json.unreadable1");
+        let aside = folder.path().join("set.1.0.0.json.old1");
         assert_eq!(fs::read_to_string(aside).unwrap(), "by hand");
-        let all = ["set.1.0.0.json", "set.1.0.0.json.unreadable1"];
+        let all = ["set.1.0.0.json", "set.1.0.0.json.old1"];
         assert_eq!(names(&folder), all);
         assert_eq!(
             open::<Old>(&folder, "1.0.0").1.state,
@@ -363,21 +403,118 @@ mod tests {
     }
 
     #[test]
-    fn what_cannot_be_read_at_all_is_passed_by() {
+    fn a_folder_of_that_name_is_no_state() {
         let folder = tempfile::tempdir().unwrap();
-        write(&mut open::<Old>(&folder, "1.0.0").0, Old { fader: 1 });
         fs::create_dir(folder.path().join("set.1.1.0.json")).unwrap();
-        let later = SystemTime::now() + Duration::from_secs(9);
-        #[cfg(unix)]
-        File::open(folder.path().join("set.1.1.0.json"))
-            .unwrap()
-            .set_modified(later)
-            .unwrap();
-        let _ = later;
         let (_, newest) = open::<Old>(&folder, "1.0.0");
-        assert_eq!(newest.state, Some(Old { fader: 1 }));
-        #[cfg(unix)]
-        assert_eq!(newest.unread.len(), 1);
+        assert_eq!(found(newest), (None, String::new(), vec![]));
+    }
+
+    /// Needs a user who is not root, as CI has.
+    #[cfg(unix)]
+    #[test]
+    fn what_may_be_there_and_cannot_be_read_is_an_error() {
+        use std::fs::Permissions;
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let folder = tempfile::tempdir().unwrap();
+        let at = |name: &str| folder.path().join(name);
+        write(&mut open::<Old>(&folder, "1.0.0").0, Old { fader: 1 });
+        write(&mut open::<Old>(&folder, "1.1.0").0, Old { fader: 2 });
+        let fails = |what: &str| {
+            let why = Keep::of_version::<Old>(&at("set.json"), "1.0.0", PACE).unwrap_err();
+            assert_eq!(why.kind(), ErrorKind::PermissionDenied);
+            assert!(why.to_string().contains(what), "{why}");
+        };
+        let set = |name: &str, mode| fs::set_permissions(at(name), Permissions::from_mode(mode));
+        set("set.1.1.0.json", 0).unwrap();
+        fails("set.1.1.0.json: ");
+        set("set.1.1.0.json", 0o600).unwrap();
+        // And one behind a folder that nobody can enter.
+        fs::create_dir(at("closed")).unwrap();
+        fs::write(at("closed/x"), "").unwrap();
+        symlink("closed/x", at("set.1.2.0.json")).unwrap();
+        set("closed", 0).unwrap();
+        fails("set.1.2.0.json: ");
+        set("closed", 0o700).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links() {
+        use std::os::unix::fs::symlink;
+        let folder = tempfile::tempdir().unwrap();
+        let at = |name: &str| folder.path().join(name);
+        // A disk that is not there is not taken for a first start.
+        symlink("disk/real.json", at("set.json")).unwrap();
+        let why = Keep::of_version::<Old>(&at("set.json"), "1.0.0", PACE).unwrap_err();
+        assert_eq!(why.kind(), ErrorKind::NotFound);
+        // When it is, all of them lie there.
+        fs::create_dir(at("disk")).unwrap();
+        write(&mut open::<Old>(&folder, "1.0.0").0, Old { fader: 1 });
+        assert!(at("disk/real.1.0.0.json").exists());
+        assert_eq!(
+            open::<Old>(&folder, "1.1.0").1.state,
+            Some(Old { fader: 1 })
+        );
+        // And one of a version that leads nowhere is told.
+        fs::remove_file(at("disk/real.1.0.0.json")).unwrap();
+        symlink("none", at("disk/real.1.0.0.json")).unwrap();
+        for version in ["1.0.0", "1.1.0"] {
+            let (mut keep, newest) = open::<Old>(&folder, version);
+            assert_eq!(newest.state, None);
+            assert_eq!(newest.unread[0].why, "it is a link that leads nowhere");
+            write(&mut keep, Old { fader: 2 });
+            fs::remove_file(at("disk/none")).unwrap_or_default();
+            fs::remove_file(at("disk/real.1.1.0.json")).unwrap_or_default();
+        }
+    }
+
+    #[test]
+    fn what_only_this_version_knows_is_kept_when_another_has_written_since() {
+        let folder = tempfile::tempdir().unwrap();
+        write(
+            &mut open::<New>(&folder, "1.1.0").0,
+            New { fader: 1, pan: 3 },
+        );
+        write(&mut open::<Old>(&folder, "1.0.0").0, Old { fader: 2 });
+        let own = folder.path().join("set.1.1.0.json");
+        let (mut keep, newest) = open::<New>(&folder, "1.1.0");
+        assert_eq!(newest.own, Some(own.clone()));
+        let text = fs::read(&own).unwrap();
+        write(&mut keep, New { fader: 5, pan: 0 });
+        write(&mut keep, New { fader: 6, pan: 0 });
+        let kept = folder.path().join("set.1.1.0.json.old1");
+        assert_eq!(fs::read(kept).unwrap(), text);
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 3);
+        let (_, newest) = open::<New>(&folder, "1.1.0");
+        assert_eq!((newest.own, newest.from), (None, Some(own)));
+    }
+
+    #[test]
+    fn a_write_that_fails_leaves_the_damaged_one_to_be_told_again() {
+        let folder = tempfile::tempdir().unwrap();
+        let own = folder.path().join("set.1.0.0.json");
+        fs::write(&own, "by hand").unwrap();
+        let (mut keep, _) = open::<Old>(&folder, "1.0.0");
+        // In the way of the file that is written first.
+        fs::create_dir(folder.path().join("set.1.0.0.json.new")).unwrap();
+        let state = Old { fader: 1 };
+        keep.write(&state, Instant::now()).unwrap_err();
+        let (_, newest) = open::<Old>(&folder, "1.0.0");
+        assert_eq!((newest.unread.len(), newest.own), (1, None));
+    }
+
+    #[test]
+    fn on_windows_capitals_make_no_other_name() {
+        assert_eq!(alike("Set.JSON", true), "set.json");
+        assert_eq!(alike("Set.JSON", false), "Set.JSON");
+        #[cfg(windows)]
+        {
+            let folder = tempfile::tempdir().unwrap();
+            fs::write(folder.path().join("SET.json"), r#"{"fader":1}"#).unwrap();
+            let state = open::<Old>(&folder, "1.0.0").1.state;
+            assert_eq!(state, Some(Old { fader: 1 }));
+        }
     }
 
     #[test]

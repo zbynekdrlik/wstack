@@ -234,6 +234,27 @@ fn create_by(
     made
 }
 
+/// Another program may hold it for a moment.
+pub(crate) fn read(file: &Path) -> Result<Vec<u8>> {
+    patiently(|| std::fs::read(file), HELD, std::thread::sleep)
+}
+
+/// Has what is in a file also under another name, before something takes its place. The file itself
+/// stays: so there is no moment without one.
+pub(crate) fn keep_as(file: &Path, other: &Path) -> Result<()> {
+    if let Err(error) = std::fs::remove_file(other)
+        && error.kind() != ErrorKind::NotFound
+    {
+        return Err(error);
+    }
+    keep_by(file, other, |file, other| std::fs::hard_link(file, other))
+}
+
+/// Not every disk has links.
+fn keep_by(file: &Path, other: &Path, link: impl Fn(&Path, &Path) -> Result<()>) -> Result<()> {
+    link(file, other).or_else(|_| std::fs::copy(file, other).map(|_| ()))
+}
+
 /// Not every folder can do it, such as one of another computer, and one that may only be written in
 /// cannot be opened; that is no fault of the file.
 #[cfg(unix)]
@@ -249,11 +270,11 @@ fn written_down(folder: Result<()>) -> Result<()> {
 const HELD: &[i32] = if cfg!(windows) { &[5, 32, 33] } else { &[] };
 
 /// On Windows another program, such as one that looks for viruses, can hold a file for a moment.
-fn patiently(
-    mut this: impl FnMut() -> Result<()>,
+fn patiently<T>(
+    mut this: impl FnMut() -> Result<T>,
     held: &[i32],
     pause: impl Fn(Duration),
-) -> Result<()> {
+) -> Result<T> {
     let is_held = |error: &Error| {
         error
             .raw_os_error()
@@ -295,6 +316,23 @@ mod tests {
         std::fs::create_dir_all(taken.join("inside")).unwrap();
         assert!(replace(&taken, b"x", For::Everybody).is_err());
         assert!(!folder.path().join("taken.new").exists());
+    }
+
+    #[test]
+    fn what_is_in_a_file_is_kept_under_another_name() {
+        let folder = tempfile::tempdir().unwrap();
+        let at = |name: &str| folder.path().join(name);
+        std::fs::write(at("file"), "1").unwrap();
+        keep_as(&at("file"), &at("other")).unwrap();
+        replace(&at("file"), b"2", For::Everybody).unwrap();
+        assert_eq!(std::fs::read(at("other")).unwrap(), b"1");
+        keep_as(&at("file"), &at("other")).unwrap();
+        assert_eq!(std::fs::read(at("other")).unwrap(), b"2");
+        let none = |_: &Path, _: &Path| Err(ErrorKind::Unsupported.into());
+        keep_by(&at("file"), &at("copy"), none).unwrap();
+        assert_eq!(std::fs::read(at("copy")).unwrap(), b"2");
+        std::fs::create_dir(at("folder")).unwrap();
+        keep_as(&at("file"), &at("folder")).unwrap_err();
     }
 
     #[test]

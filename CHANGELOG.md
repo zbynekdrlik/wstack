@@ -4,7 +4,7 @@ What an application has to do is said with each breaking change.
 
 ## 0.37.0
 
-- `wstack-keep`: `Keep::of_version` has a file for each version of an application, so after an update that is taken back the version before finds its settings (#103). Whoever installs with `wstack-install` should take it instead of `Keep::open`, before the first release that changes the form of its state; the file there is now is read as before. Others have nothing to do.
+- `wstack-keep`: `Keep::of_version` has a file for each version of an application, so after an update that is taken back the version before finds its settings (#103). Whoever installs with `wstack-install` should take it instead of `Keep::open`, before the first release that changes the form of its state; the file there is now is read as before. Going back from the first version that does so gives the settings from before the update, because the one before looks only at the one file. Others have nothing to do.
 
 ## 0.36.0
 
