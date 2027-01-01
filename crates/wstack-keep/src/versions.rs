@@ -160,12 +160,10 @@ fn files(file: &Path, name: &str, own: &str, is_linked: bool) -> Result<Vec<One>
             Err(error) if error.kind() == ErrorKind::NotFound => std::fs::symlink_metadata(&file),
             about => about,
         };
-        let about = match about {
-            Ok(about) if about.is_dir() => continue,
-            // It has gone since.
-            Err(error) if error.kind() == ErrorKind::NotFound => continue,
-            about => about.map_err(|error| crate::named(&file, &error))?,
-        };
+        let about = about.map_err(|error| crate::named(&file, &error))?;
+        if about.is_dir() {
+            continue;
+        }
         all.push(One {
             is_own,
             file,
@@ -443,6 +441,8 @@ mod tests {
         fs::create_dir(at("closed")).unwrap();
         fs::write(at("closed/x"), "").unwrap();
         symlink("closed/x", at("set.1.2.0.json")).unwrap();
+        // How new that one is cannot be known, so also when another is newer than the link.
+        write(&mut open::<Old>(&folder, "1.1.0").0, Old { fader: 3 });
         set("closed", 0).unwrap();
         fails("set.1.2.0.json: ");
         set("closed", 0o700).unwrap();
@@ -476,6 +476,7 @@ mod tests {
             let (mut keep, newest) = open::<Old>(&folder, version);
             assert_eq!(newest.state, None);
             assert_eq!(newest.unread[0].why, "it is a link that leads nowhere");
+            assert!(newest.unread[0].file.ends_with("real.1.0.0.json"));
             write(&mut keep, Old { fader: 2 });
             fs::remove_file(at("disk/none")).unwrap_or_default();
             fs::remove_file(at("disk/real.1.1.0.json")).unwrap_or_default();
