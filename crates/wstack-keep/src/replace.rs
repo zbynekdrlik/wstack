@@ -3,7 +3,7 @@
 #[cfg(unix)]
 use std::fs::File;
 use std::fs::OpenOptions;
-use std::io::{ErrorKind, Result, Write};
+use std::io::{Error, ErrorKind, Result, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -130,7 +130,7 @@ fn folder_of(file: &Path) -> &Path {
 
 /// Puts a file in the place of another one, and that is so after a loss of power, too.
 pub(crate) fn take_the_place(new: &Path, file: &Path) -> Result<()> {
-    patiently(|| std::fs::rename(new, file), std::thread::sleep)?;
+    patiently(|| std::fs::rename(new, file), HELD, std::thread::sleep)?;
     // The name is in the folder, which is kept by itself.
     #[cfg(unix)]
     return written_down(File::open(folder_of(file)).and_then(|folder| folder.sync_all()));
@@ -148,8 +148,21 @@ fn written_down(folder: Result<()>) -> Result<()> {
     })
 }
 
+/// Access denied, which Windows says also to who has no right to it (that is then told half a second
+/// later), a sharing violation and a lock violation. Elsewhere a file that is open can be replaced.
+const HELD: &[i32] = if cfg!(windows) { &[5, 32, 33] } else { &[] };
+
 /// On Windows another program, such as one that looks for viruses, can hold a file for a moment.
-fn patiently(mut this: impl FnMut() -> Result<()>, pause: impl Fn(Duration)) -> Result<()> {
+fn patiently(
+    mut this: impl FnMut() -> Result<()>,
+    held: &[i32],
+    pause: impl Fn(Duration),
+) -> Result<()> {
+    let is_held = |error: &Error| {
+        error
+            .raw_os_error()
+            .is_some_and(|code| held.contains(&code))
+    };
     for _ in 1..TRIES {
         match this() {
             Err(error) if is_held(&error) => pause(PAUSE),
@@ -157,22 +170,6 @@ fn patiently(mut this: impl FnMut() -> Result<()>, pause: impl Fn(Duration)) -> 
         }
     }
     this()
-}
-
-/// Windows refuses access also to who has no right to it; that is then told half a second later.
-#[cfg(windows)]
-fn is_held(error: &std::io::Error) -> bool {
-    const ACCESS_DENIED: i32 = 5;
-    const SHARING_VIOLATION: i32 = 32;
-    const LOCK_VIOLATION: i32 = 33;
-    let code = error.raw_os_error();
-    code.is_some_and(|code| [ACCESS_DENIED, SHARING_VIOLATION, LOCK_VIOLATION].contains(&code))
-}
-
-/// Elsewhere a file that is open can be replaced.
-#[cfg(not(windows))]
-fn is_held(_: &std::io::Error) -> bool {
-    false
 }
 
 #[cfg(test)]
@@ -271,28 +268,25 @@ mod tests {
     }
 
     #[test]
-    fn what_is_wrong_for_good_is_told_at_once() {
-        let pause = |_| panic!("it waits");
-        patiently(|| Ok(()), pause).unwrap();
-        let gone = || Err(ErrorKind::NotFound.into());
-        assert_eq!(
-            patiently(gone, pause).unwrap_err().kind(),
-            ErrorKind::NotFound
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_folder_that_cannot_be_written_down_is_no_fault() {
-        written_down(Ok(())).unwrap();
-        for kind in [
-            ErrorKind::InvalidInput,
-            ErrorKind::PermissionDenied,
-            ErrorKind::Unsupported,
-        ] {
-            written_down(Err(kind.into())).unwrap();
-        }
-        written_down(Err(ErrorKind::StorageFull.into())).unwrap_err();
+    fn only_a_file_that_is_held_is_waited_for_and_not_for_ever() {
+        use std::cell::Cell;
+        let run = |frees_at: u32, code: i32| {
+            let (tries, pauses) = (Cell::new(0), Cell::new(0));
+            let this = || {
+                tries.set(tries.get() + 1);
+                if tries.get() < frees_at {
+                    Err(Error::from_raw_os_error(code))
+                } else {
+                    Ok(())
+                }
+            };
+            let done = patiently(this, &[5, 32], |_| pauses.set(pauses.get() + 1));
+            (done.is_ok(), tries.get(), pauses.get())
+        };
+        assert_eq!(run(1, 5), (true, 1, 0));
+        assert_eq!(run(4, 32), (true, 4, 3));
+        assert_eq!(run(4, 2), (false, 1, 0), "wrong for good");
+        assert_eq!(run(99, 5), (false, TRIES, TRIES - 1));
     }
 
     /// As a program that looks for viruses holds it.

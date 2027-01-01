@@ -10,7 +10,8 @@ use tracing_subscriber::fmt::time::{self, FormatTime};
 
 /// So many are kept.
 pub const KEPT: usize = 30;
-const SECONDS: u64 = 24 * 60 * 60;
+/// Of a day.
+const SECONDS: u64 = 86_400;
 
 /// As the lines of the log have it: in UTC, and the day is in front.
 pub fn now() -> String {
@@ -102,7 +103,11 @@ impl Write for Days {
 }
 
 fn today() -> u64 {
-    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    day_of(SystemTime::now())
+}
+
+fn day_of(time: SystemTime) -> u64 {
+    let since = time.duration_since(UNIX_EPOCH);
     since.map_or(0, |since| since.as_secs() / SECONDS)
 }
 
@@ -148,15 +153,29 @@ mod tests {
         }
         let mut log = Days::new(&folder, "engine").unwrap();
         log.write_all(b"now\n").unwrap();
+        // It is not opened for each line.
+        log.last = "as it was".into();
+        log.write_all(b"and ").unwrap();
+        assert_eq!(log.last, "as it was");
         // The next day: its name is made of the clock, so it is the same file here.
         log.open.as_mut().unwrap().0 -= 1;
         log.write_all(b"later\n").unwrap();
         let today = folder.join(format!("engine.{}.log", &now()[..10]));
-        assert_eq!(std::fs::read_to_string(today).unwrap(), "now\nlater\n");
+        assert_eq!(std::fs::read_to_string(today).unwrap(), "now\nand later\n");
         assert!(!old("engine", 5).exists() && old("engine", 6).exists());
         assert!(old("engine-tray", 0).exists());
         let all = std::fs::read_dir(&folder).unwrap().count();
         assert_eq!(all, KEPT + KEPT + 5 + others.len());
+    }
+
+    #[test]
+    fn a_day_begins_at_midnight() {
+        let at = |seconds| day_of(UNIX_EPOCH + std::time::Duration::from_secs(seconds));
+        assert_eq!(
+            [at(0), at(86_399), at(86_400), at(20_819 * 86_400)],
+            [0, 0, 1, 20_819]
+        );
+        assert!(today() > 20_000);
     }
 
     #[test]
