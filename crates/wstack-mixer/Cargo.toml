@@ -1,0 +1,44 @@
+[package]
+name = "wstack-mixer"
+description = "What a surface and a mixer say to each other: strips, faders, steps, ramps, levels and sound"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+# Without a feature there is what the two say to each other, also for a page.
+[features]
+follow = [
+  "dep:futures-util", "dep:rustls", "dep:rustls-platform-verifier", "dep:tokio", "dep:tokio-rustls",
+  "dep:tokio-tungstenite", "dep:tracing",
+]
+serve = ["dep:aide", "dep:axum", "dep:schemars", "dep:tokio", "dep:tower", "dep:tracing", "wstack-state/serve"]
+
+[dependencies]
+aide = { version = "0.15.1", features = ["axum", "axum-ws"], optional = true }
+axum = { version = "0.8.9", features = ["ws"], optional = true }
+futures-util = { version = "0.3", features = ["sink"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+rustls-platform-verifier = { version = "0.7", optional = true }
+schemars = { version = "0.9", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"], optional = true }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"], optional = true }
+tokio-tungstenite = { version = "0.29", optional = true }
+tower = { version = "0.5", features = ["util"], optional = true }
+tracing = { version = "0.1", optional = true }
+wstack-state = { path = "../wstack-state" }
+
+[dev-dependencies]
+futures-util = { version = "0.3", features = ["sink"] }
+tokio = { version = "1", features = ["io-util", "macros", "rt-multi-thread", "test-util"] }
+
+# As a mixer and a surface have it.
+[[test]]
+name = "public"
+required-features = ["follow", "serve"]
+
+[lints]
+workspace = true

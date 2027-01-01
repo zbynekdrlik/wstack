@@ -15,6 +15,7 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::get;
+use axum::serve::ListenerExt;
 use std::error::Error;
 use std::f32::consts::TAU;
 use std::net::SocketAddr;
@@ -87,6 +88,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .route("/plain", get(Html(plain(""))))
         .route("/plain/blue", get(Html(plain(r#" data-ws-theme="blue""#))));
     let listener = TcpListener::bind(("127.0.0.1", port)).await?;
+    let listener = listener.tap_io(|stream| drop(stream.set_nodelay(true)));
     let web = state::router(web).into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, web).await?;
     Ok(())

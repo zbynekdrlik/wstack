@@ -13,7 +13,6 @@ mod acme;
 mod certificate;
 mod cloudflare;
 mod door;
-mod file;
 pub mod http;
 mod keeper;
 mod kept;

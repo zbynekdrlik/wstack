@@ -1,14 +1,14 @@
 # wstack
 
-Shared Rust parts around a web page: HTTPS, the page in the program, login, the door to an application's state, listening in the browser, a live picture in a page, the tray icon, look and controls. And what installs such an application on Windows.
+Shared Rust parts around a web page: HTTPS, the page in the program, login, the door to an application's state, listening in the browser, a live picture in a page, the talk between a surface and a mixer, a state that is kept, a program's log, the tray icon, look and controls. And what installs such an application on Windows.
 
 An application takes a part by a tag, and of the part only the half that it needs:
 
 ```toml
 # the server
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.31.0", features = ["serve"] }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.32.0", features = ["serve"] }
 # the page, compiled to WebAssembly
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.31.0" }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.32.0" }
 ```
 
 | Part | Without a feature | Features |
@@ -18,6 +18,9 @@ wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.31.0" 
 | `wstack-listen` | the rules of when a page plays, connects and gives up | `encode` (server): an Opus packet of 20 ms of sound; `send` (server): no page falls behind or stays for ever; `play` (page): the player with its volume and limiter |
 | `wstack-login` | what the two halves say to each other | `serve`: the PINs, the logins, and a guard that makes guessing slow; `page`: logs in and out, and asks who is in |
 | `wstack-state` | the messages of the door to an application's state, and how a client follows it | `link`: the way from the server to whoever owns the state, in the same program or at a socket of Linux; `serve` (server): the door over HTTP and WebSocket, with its description; `page`: a page's end of it, which comes back by itself, for Leptos 0.8 |
+| `wstack-mixer` | what a surface and a mixer say to each other: strips and what each can do, faders, steps, ramps, and the frames of levels and sound | `serve`: a mixer's side, with its keys, its checks and the queue of what there is to do; `follow`: a surface's side, for a program |
+| `wstack-keep` | keeps an application's state in a file through a crash and a loss of power, and says when it is time to write | |
+| `wstack-log` | a program's log: a file for each day, or the console, and a panic is in it | |
 | `wstack-tray` | the icon beside the clock with its menu, on Windows and on Linux | |
 | `wstack-install` | the scripts that install an application on Windows, keep its programs running, update it and go back to the version before | |
 | `wstack-look` | how a control's way is shared among its values, how a finger moves a fader, how a level falls, what is asked for and not answered yet, what is typed on a keypad | `page`: our colours, letters and controls, and the page that wants a PIN, for Leptos 0.8; `letters` (on by default): the letters, 90 kB |
@@ -170,6 +173,11 @@ impl wstack_state::Api for Lamp {
 let (link, requests) = wstack_state::Link::<Lamp>::new();
 let router = wstack_state::Door::new(link).domains(&["example.org"]).router(about, own, page);
 let service = router.into_make_service_with_connect_info::<SocketAddr>();
+// Without `set_nodelay` each answer comes 40 ms late: it waits until the change before it is
+// confirmed. `wstack_https::serve` does it by itself.
+use axum::serve::ListenerExt;
+let listener = listener.tap_io(|stream| drop(stream.set_nodelay(true)));
+axum::serve(listener, service).await?;
 ```
 
 It is under `/api/v1`: `state`, `ws`, what the application adds (`own`, a router of `aide`), and the description of all of it in `docs`, `openapi.json` and `messages.json`. A page from elsewhere is refused. A program or a page follows the messages with `Follower`. A whole small application is in [the tests](crates/wstack-state/tests/common/mod.rs).
@@ -195,6 +203,71 @@ view! {
 ```
 
 What is pressed without a connection is not done later. `remote.ask` in place of `send` says what came of it. What is not in the state is asked for with `page::get`, which loads the page anew when somebody on the way, such as Cloudflare Access, wants a sign-in, or with `page::ask`, which never does and says that one has to sign in: that one is for asking again and again. [pages/state](pages/state/src/main.rs) is such a page.
+
+A mixer says by a `Desk` which strips it has, what each can do and how it stands, and gets what is asked of it out of one queue. Nobody else has to know anything of it before:
+
+```rust
+use wstack_mixer::serve::{Desk, Job, Keys};
+
+let (desk, mut jobs) = Desk::new("Hall", env!("CARGO_PKG_VERSION"));
+desk.list("Sunday", strips)?; // `wstack_mixer::Strip`, made of the set-up
+desk.ready(Ok(()));
+// Under `/api/v1`: `ws` and `state` of `wstack-state`, `live`, `docs`. `page` is beside it.
+let router = desk.router(Keys::new(key, Some(key_that_may_only_read))?, &["example.org"], page);
+// In a thread beside that of the sound. A command here fits the list that came before it.
+while let Some(job) = jobs.blocking_recv() {
+    match job {
+        _ if job.is_abandoned() => {}            // the surface was told that nobody answers
+        Job::List(list) => {}                    // from now on these strips
+        Job::Step(step) => step.done(),          // all writes in one block of sound
+        Job::Ramp(ramp) => ramp.started(),       // `Level::on_the_way` says where it is when
+        Job::Wanted(wanted) => {}                // which sounds and levels somebody wants
+    }
+}
+// Whenever something is new: `desk.now("voc1", |now| now.fader = …)`, `desk.peaks(list, &peaks)`,
+// `desk.loudness(list, &places)`, `desk.sound("voc1", "before", &block)`.
+```
+
+Step and ramp are checked already: the version of the list, the strip, what it can, and the range. What only the mixer knows, such as a plug-in that still starts, it answers with `answered` or `refused`. The server is started as that of `wstack-state` above, with `set_nodelay`. The mixer's own page goes through its login: a layer around the router puts `May::Write` into the request's extensions.
+
+A surface that is a program follows it with `follow::Surface`, which connects again by itself. A command that could not be sent is never done later, and one without an answer says that nobody knows:
+
+```rust
+let (surface, mut live) = wstack_mixer::follow::Surface::open("http://10.0.0.5:8931", &key, "hub")?;
+let seen = surface.seen(); // the state, and why it may be old
+surface.wish(Wishes { peaks: true, loudness: true, sound: vec![] });
+let left = surface.set(list, "scene Sermon", Rule::All, writes).await?;
+surface.ramp(list, "scene Sermon", "voc1", Level::Down, 3000).await?;
+```
+
+Levels and sound come out of `live`. What a surface does not take in time is left out: of what is listened to 50 ms wait, of a recording 500 ms, and the number of the first sample in each frame shows a hole. Both sides together are in [the tests](crates/wstack-mixer/tests/public/mixer.rs).
+
+A state outlives a restart in a file that is replaced whole. The application says when something changed and writes from the thread that it chooses; there is no thread and no clock in the part:
+
+```rust
+let pace = Pace { rest: Duration::from_millis(500), most: Duration::from_secs(5) };
+let (mut keep, found) = Keep::open(data.join("state.json"), pace)?;
+let state = match found {
+    Found::State(state) => state,
+    Found::Nothing => State::default(),
+    // It lies beside now, and nothing is written over it. Say so; it is said until the first `write`.
+    Found::Unreadable { aside, why } => { error!(%why, ?aside, "the state does not read"); State::default() }
+};
+// Whenever something changed:
+keep.changed(Instant::now());
+// In a loop. An error is told, and it is due again by itself:
+if keep.is_due(Instant::now()) { keep.write(&state, Instant::now())?; }
+```
+
+JSON has no infinite number: a state with -∞ in it is refused and not written, and in an `Option` it comes back as `None`, so it needs a word of its own. A file of another shape goes through `wstack_keep::replace(file, content, For::Everybody)`, and with `For::Owner` nobody else can read it.
+
+The log begins with the program, and what still waits is written when it is dropped:
+
+```rust
+let _log = wstack_log::start("example", env!("CARGO_PKG_VERSION"), Some(&data.join("logs")), "info")?;
+```
+
+Without a folder it goes to the console, for systemd. No thread waits for the disk, but a line still costs memory and a lock: the sound thread says nothing. A panic is on the disk before the program ends.
 
 The icon beside the clock is a program of its own in the user's session, with the words and the picture of the application: [its example](crates/wstack-tray/examples/tray.rs). Its menu is given anew with each look at the application, and only what is different in it is changed.
 

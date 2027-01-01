@@ -1,48 +1,11 @@
-//! A private file, replaced in one step.
+//! The folder and the files of whoever logs in.
 
-use std::fs::{File, OpenOptions};
-use std::io::{ErrorKind, Result, Write};
+use std::fs::File;
+use std::io::{ErrorKind, Result};
 use std::path::Path;
 
 use serde::de::DeserializeOwned;
 use serde_json::error::Category;
-
-/// Whoever reads it sees the old one or the new one, never a half of it, and after the computer was
-/// switched off it is still the new one. No other user can read it; on Windows the folder says who
-/// can. One at a time for each file.
-pub fn replace(file: &Path, content: &[u8]) -> Result<()> {
-    let mut new = file.as_os_str().to_owned();
-    new.push(".new");
-    let new = Path::new(&new);
-    let replaced = write(new, content).and_then(|()| std::fs::rename(new, file));
-    if replaced.is_err() {
-        // It may not be there, and the reason to tell is the first one.
-        let _ = std::fs::remove_file(new);
-    }
-    // The new name is in the folder, which is kept by itself.
-    #[cfg(unix)]
-    replaced.and_then(|()| File::open(folder_of(file))?.sync_all())?;
-    #[cfg(not(unix))]
-    replaced?;
-    Ok(())
-}
-
-fn write(file: &Path, content: &[u8]) -> Result<()> {
-    // The rights are given only to a file that is made here, so one that was left behind goes.
-    if let Err(error) = std::fs::remove_file(file)
-        && error.kind() != ErrorKind::NotFound
-    {
-        return Err(error);
-    }
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut open = options.open(file)?;
-    open.write_all(content)?;
-    give(&open, folder_of(file))?;
-    open.sync_all()
-}
 
 fn folder_of(file: &Path) -> &Path {
     file.parent().unwrap_or(Path::new("."))
@@ -62,7 +25,7 @@ pub fn alone(folder: &Path) -> Result<File> {
     #[cfg(unix)]
     let file = File::open(folder)?;
     #[cfg(not(unix))]
-    let file = OpenOptions::new()
+    let file = File::options()
         .create(true)
         .truncate(false)
         .write(true)
@@ -71,35 +34,23 @@ pub fn alone(folder: &Path) -> Result<File> {
     Ok(file)
 }
 
-/// A command line that is run as root makes files that the server could not read. So a new file
-/// belongs to whom its folder belongs to, and a new folder to whom the one above it.
+/// A command line that is run as root makes a folder that the server could not read. So a new one
+/// belongs to whom the one above it belongs to.
 ///
-/// It goes by what is open and not by a name, behind which the user of the server could put a file
+/// It goes by what is open and not by a name, behind which the user of the server could put a folder
 /// of root meanwhile.
 #[cfg(unix)]
-fn give(open: &File, like: &Path) -> Result<()> {
-    use std::os::unix::fs::{MetadataExt, fchown};
-    let to = std::fs::metadata(like)?;
-    // Only root can do it, and for everybody else the file is their own.
-    let _ = fchown(open, Some(to.uid()), Some(to.gid()));
-    Ok(())
-}
-
-#[cfg(unix)]
 fn give_folder(new: &Path, like: &Path) -> Result<()> {
-    use std::os::unix::fs::MetadataExt;
+    use std::os::unix::fs::{MetadataExt, fchown};
     let open = File::open(new)?;
     let (is, named) = (open.metadata()?, std::fs::symlink_metadata(new)?);
     // A link in its place would be another one.
     if (is.dev(), is.ino()) != (named.dev(), named.ino()) {
         return Err(wrong(new, "it was replaced"));
     }
-    give(&open, like)
-}
-
-#[cfg(not(unix))]
-#[allow(clippy::unnecessary_wraps)]
-fn give(_: &File, _: &Path) -> Result<()> {
+    let to = std::fs::metadata(like)?;
+    // Only root can do it, and for everybody else the folder is their own.
+    let _ = fchown(&open, Some(to.uid()), Some(to.gid()));
     Ok(())
 }
 
@@ -137,29 +88,6 @@ pub fn wrong(file: &Path, why: &str) -> std::io::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn it_is_only_for_its_user_and_nothing_is_left_behind() {
-        let folder = tempfile::tempdir().unwrap();
-        let file = folder.path().join("private");
-        // Left behind by a program that was killed, and everybody can read it.
-        std::fs::write(folder.path().join("private.new"), "left").unwrap();
-        for content in [&b"one"[..], b"2"] {
-            replace(&file, content).unwrap();
-            assert_eq!(std::fs::read(&file).unwrap(), content);
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let rights = std::fs::metadata(&file).unwrap().permissions().mode();
-            assert_eq!(rights & 0o777, 0o600);
-        }
-        // Something that no file can take the place of.
-        let taken = folder.path().join("taken");
-        std::fs::create_dir_all(taken.join("inside")).unwrap();
-        assert!(replace(&taken, b"x").is_err());
-        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 2);
-    }
 
     #[test]
     fn a_folder_is_made_when_it_is_not_there_and_a_link_is_not_given_away() {

@@ -64,7 +64,13 @@ fn it_is_whole_after_every_change() {
     let first = json!({"rev": 7, "hour": 1, "zone": "x"});
     let whole = json!({"type": "state", "state": first}).to_string();
     let mut hear = |message: &str| match follower.hear(message).unwrap() {
-        Heard::State(state) => json!(*state),
+        Heard::State(state) => {
+            assert_eq!(
+                follower.state().map(|last| json!(**last)),
+                Some(json!(*state))
+            );
+            json!(*state)
+        }
         other => panic!("{other:?}"),
     };
     assert_eq!(hear(&whole), first);

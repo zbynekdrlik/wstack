@@ -4,7 +4,6 @@
 //! beside the key of another one.
 
 use crate::serve::certificate::Certificate;
-use crate::serve::file::replace_private;
 use crate::serve::sealed;
 use crate::serve::seconds;
 use crate::serve::token::Token;
@@ -15,6 +14,7 @@ use std::fs::File;
 use std::io::{BufReader, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use wstack_keep::{For, replace};
 
 const CERTIFICATE: &str = "certificate.sealed";
 const WAITING: &str = "waiting.sealed";
@@ -201,9 +201,9 @@ impl Store {
     pub(crate) fn can_keep_certificate(&self) -> Result<(), String> {
         let file = self.folder.join(CERTIFICATE);
         let written = match std::fs::read(&file) {
-            Ok(sealed) => replace_private(&file, &sealed),
+            Ok(sealed) => replace(&file, &sealed, For::Owner),
             Err(e) if e.kind() == ErrorKind::NotFound => std::fs::create_dir_all(&self.folder)
-                .and_then(|()| replace_private(&file, b""))
+                .and_then(|()| replace(&file, b"", For::Owner))
                 .and_then(|()| std::fs::remove_file(&file)),
             Err(e) => Err(e),
         };

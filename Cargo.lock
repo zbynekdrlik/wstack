@@ -1988,7 +1988,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "listen-page"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "futures-util",
  "gloo-net",
@@ -2039,7 +2039,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "login-page"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "futures-util",
  "gloo-timers",
@@ -2052,7 +2052,7 @@ dependencies = [
 
 [[package]]
 name = "look-page"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "leptos",
  "wstack-look",
@@ -2079,6 +2079,15 @@ dependencies = [
  "proc-macro-utils",
  "proc-macro2",
  "quote",
+]
+
+[[package]]
+name = "matchers"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d1525a2a28c7f4fa0fc98bb91ae755d1e2d1505079e05539e35bc876b5d65ae9"
+dependencies = [
+ "regex-automata",
 ]
 
 [[package]]
@@ -2480,7 +2489,7 @@ dependencies = [
 
 [[package]]
 name = "parts-page"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "leptos",
  "wstack-look",
@@ -3255,7 +3264,7 @@ dependencies = [
 
 [[package]]
 name = "serve-pages"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "aide",
  "axum",
@@ -3438,7 +3447,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "state-page"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "leptos",
  "schemars",
@@ -3888,10 +3897,14 @@ version = "0.3.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9e98ad6ef3fc67ef03a0d0907ced80cb96de58862a9bcca4cb7b97405178c213"
 dependencies = [
+ "matchers",
  "nu-ansi-term",
+ "once_cell",
+ "regex-automata",
  "sharded-slab",
  "smallvec",
  "thread_local",
+ "tracing",
  "tracing-core",
  "tracing-log",
 ]
@@ -4098,7 +4111,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "view-page"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "leptos",
  "web-sys",
@@ -4502,7 +4515,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "wstack-https"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -4522,19 +4535,30 @@ dependencies = [
  "tower-service",
  "tracing",
  "windows",
+ "wstack-keep",
  "x509-parser",
 ]
 
 [[package]]
 name = "wstack-install"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
+name = "wstack-keep"
+version = "0.32.0"
+dependencies = [
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "wstack-listen"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "js-sys",
  "opus",
@@ -4544,8 +4568,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "wstack-log"
+version = "0.32.0"
+dependencies = [
+ "tempfile",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "wstack-login"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "argon2",
  "axum",
@@ -4563,11 +4596,12 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "web-sys",
+ "wstack-keep",
 ]
 
 [[package]]
 name = "wstack-look"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "js-sys",
  "leptos",
@@ -4576,8 +4610,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "wstack-mixer"
+version = "0.32.0"
+dependencies = [
+ "aide",
+ "axum",
+ "futures-util",
+ "rustls",
+ "rustls-platform-verifier",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "tower",
+ "tracing",
+ "wstack-state",
+]
+
+[[package]]
 name = "wstack-page"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "axum",
  "http-body-util",
@@ -4587,7 +4641,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-state"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "aide",
  "axum",
@@ -4612,7 +4666,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-tray"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "arboard",
  "gtk",
@@ -4633,7 +4687,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-view"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "axum",
  "bytes",

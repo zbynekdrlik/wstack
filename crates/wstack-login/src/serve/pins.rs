@@ -10,6 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 use argon2::password_hash::rand_core::OsRng;
 use argon2::password_hash::{self, PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::{Algorithm, Argon2, Params, Version};
+use wstack_keep::{For, replace};
 
 use super::seldom::Seldom;
 use super::{file, lock};
@@ -127,7 +128,7 @@ impl Pins {
         let mut hashes = self.look()?;
         let changed = change(&mut hashes);
         let text = serde_json::to_vec_pretty(&hashes)?;
-        file::replace(&self.file, &text)?;
+        replace(&self.file, &text, For::Owner)?;
         Ok(changed)
     }
 
