@@ -266,6 +266,37 @@ Describe 'Rights' {
         Grant-Folders $app
         Get-Rights $file | Should -Contain 'S-1-5-32-545 Modify, Synchronize'
     }
+    It 'takes a file of one user from whoever made it, also the new one beside it' {
+        $one = New-App "Folders = @{ 'token.txt' = 'User' }; Files = @{ 'token.txt' = 'token.txt' }"
+        New-Item -ItemType Directory $one.Root | Out-Null
+        foreach ($name in 'token.txt', 'token.txt.new') {
+            Set-Content (Join-Path $one.Root $name) 'x'
+            & icacls.exe (Join-Path $one.Root $name) /setowner '*S-1-5-32-545' /Q | Out-Null
+        }
+        Grant-Folders $one
+        foreach ($name in 'token.txt', 'token.txt.new') {
+            $file = Join-Path $one.Root $name
+            (Get-Acl $file).GetOwner([Security.Principal.SecurityIdentifier]).Value | Should -Be 'S-1-5-32-544'
+            Get-Rights $file | Should -Be ($closed + "$mine Modify, Synchronize" | Sort-Object)
+        }
+    }
+    It 'makes no folder of the new one when a program moves it away meanwhile' {
+        $one = New-App "Folders = @{ 'config.toml' = 'Users' }; Files = @{ 'config.toml' = 'default.toml' }"
+        New-Item -ItemType Directory $one.Root | Out-Null
+        'config.toml', 'config.toml.new' | ForEach-Object { Set-Content (Join-Path $one.Root $_) 'x' }
+        $global:beside = Join-Path $one.Root 'config.toml.new'
+        Mock -ModuleName Wstack.Install Invoke-Icacls { Remove-Item $global:beside -ErrorAction SilentlyContinue }
+        Grant-Folders $one
+        $global:beside | Should -Not -Exist
+    }
+    It 'refuses a file that leads elsewhere' {
+        $one = New-App "Folders = @{ 'config.toml' = 'Users' }"
+        New-Item -ItemType Directory $one.Root | Out-Null
+        $other = Join-Path $TestDrive 'other.txt'
+        Set-Content $other 'x'
+        New-Item -ItemType SymbolicLink -Path (Join-Path $one.Root 'config.toml') -Target $other | Out-Null
+        { Grant-Folders $one } | Should -Throw '*is a link'
+    }
     It 'takes what lay there from whoever made it, but not where they may write' {
         foreach ($name in 'app\9.9.9\update.ps1', 'placed\deep\lib.dll', 'placed\state\mine.txt', 'placed\deep\state\mine.txt') {
             $file = Join-Path $app.Root $name
