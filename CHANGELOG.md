@@ -4,7 +4,7 @@ What an application has to do is said with each breaking change.
 
 ## 0.36.0
 
-- `wstack-install`: what `BeforeStop` gives back is there for `Works` as `$App.Before`, for the new version and for the one that is put back. An application that noted it on `$App` by itself lost it on the way back: the log said "works again" and a good version was skipped for ever, when the cause lay outside of both (#101). Such an application gives it back from `BeforeStop` now and looks at `$App.Before`, which is `$null` when there was nothing to ask. Others have nothing to do.
+- `wstack-install`: what `BeforeStop` gives back is there for `Works` as `$App.Before`, for the new version and for the one that is put back. An application that noted it on `$App` by itself lost it on the way back: the log said "works again" and a good version was skipped for ever, when the cause lay outside of both (#101). Such an application gives it back from `BeforeStop` now and looks at `$App.Before`, which is `$null` when there was nothing to ask; what it has to give back is in the README. The way back from the first version that does so still compares nothing, because the one before does not look at it. Others have nothing to do.
 
 ## 0.35.0
 
