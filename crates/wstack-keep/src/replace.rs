@@ -198,8 +198,8 @@ fn create_by(
     let new = &crate::beside(file, &format!(".{chance:016x}"));
     let is_there = |error: &Error| error.kind() == ErrorKind::AlreadyExists;
     let made = write(new, file, content, to).and_then(|()| match link(new, file) {
-        // Here the name is taken by what would replace a file that is there.
-        Err(error) if !is_there(&error) => match std::fs::symlink_metadata(file) {
+        // It is there, or the disk has no links. What gives it the name then would replace one.
+        Err(_) => match std::fs::symlink_metadata(file) {
             Ok(_) => Err(ErrorKind::AlreadyExists.into()),
             Err(_) => std::fs::rename(new, file),
         },
