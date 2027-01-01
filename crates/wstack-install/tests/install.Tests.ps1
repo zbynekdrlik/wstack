@@ -534,6 +534,44 @@ Describe 'Install-App' {
         Get-CurrentVersion $app | Should -Be '0.1.0'
         Join-Path $app.Root 'skip.txt' | Should -Not -Exist
     }
+    Context 'an application that compares itself with how it was' {
+        BeforeEach {
+            Add-Exe
+            Add-Version $app '0.1.0'
+            $described = "@{ Name = 'wstack-test'; Programs = @(@{ Task = 'server'; Exe = 'a.exe' }); Port = @{ Default = 8000 }; WaitS = 1
+                BeforeStop = { @{ heard = Test-Heard } }
+                Works = { param(`$App, `$Status) if (`$App.Before -and `$App.Before.heard -and -not `$Status.heard) { 'it is not heard' } } }"
+            foreach ($folder in $bundle, (Get-VersionFolder $app '0.1.0')) { Set-Content (Join-Path $folder 'app.ps1') $described }
+            $global:runs = '0.1.0'
+            $global:notHeard = @()
+            function global:Test-Heard { $global:runs -notin $global:notHeard }
+            foreach ($name in 'Protect-Programs', 'Grant-Folders', 'Register-Resume', 'Unregister-Own', 'Start-App') {
+                Mock -ModuleName Wstack.Install $name {}
+            }
+            Mock -ModuleName Wstack.Install Use-Version { $global:runs = $Version }
+            Mock -ModuleName Wstack.Install Get-Ours {
+                $process = [pscustomobject]@{ Id = 1 } | Add-Member -PassThru ScriptMethod WaitForExit { $true }
+                [pscustomobject]@{ Path = 'a.exe'; Name = 'a.exe'; Process = $process }
+            }
+            Mock -ModuleName Wstack.Install Invoke-RestMethod { [pscustomobject]@{ version = $global:runs; heard = Test-Heard } }
+        }
+        AfterEach { Remove-Item function:global:Test-Heard }
+        It 'does not blame a version for what the one before cannot do any more either' {
+            # Something outside of both went away meanwhile.
+            Mock -ModuleName Wstack.Install Use-Version { $global:runs = $Version; $global:notHeard = '0.1.0', '0.2.0' }
+            { Install-App $bundle $app.Root $me } | Should -Throw '0.2.0*it is not heard'
+            $log = Get-Content (Join-Path $app.Root 'logs/install.log') -Raw
+            $log | Should -Match 'nor does the one before: .*0\.1\.0 .*it is not heard'
+            $log | Should -Not -Match 'works again'
+            Join-Path $app.Root 'skip.txt' | Should -Not -Exist
+        }
+        It 'skips one that cannot do what the one before can' {
+            $global:notHeard = @('0.2.0')
+            { Install-App $bundle $app.Root $me } | Should -Throw '0.2.0*it is not heard'
+            Get-Content (Join-Path $app.Root 'logs/install.log') -Raw | Should -Match '0\.1\.0 works again'
+            Get-NotedVersion $app 'skip.txt' | Should -Be '0.2.0'
+        }
+    }
 }
 
 Describe 'Update' {

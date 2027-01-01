@@ -57,6 +57,8 @@ function Read-App([string]$Folder, [string]$Root = '', [string]$User = '') {
     if (-not $Root) { $Root = Join-Path $env:ProgramData $(if ($app.Folder) { $app.Folder } else { $app.Name }) }
     $app | Add-Member Root $Root.TrimEnd('\')
     $app | Add-Member User $User
+    # What BeforeStop has said of the version that ran until now.
+    $app | Add-Member Before $null
     # The files that an installation has laid down where there was none.
     $app | Add-Member Brought (New-Object Collections.Generic.List[string])
     $app
