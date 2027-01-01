@@ -136,7 +136,9 @@ async fn a_song_comes_whole_and_ends_when_all_was_heard() {
     let sends = tokio::spawn(async move {
         // In pieces that fit nothing.
         for piece in song(96_000, many).chunks(2 * 7_001) {
-            playing.send(piece).await.unwrap();
+            // Half a moment at the end is none.
+            let more = [piece, &[9.0]].concat();
+            playing.send(&more).await.unwrap();
         }
         playing.finish().await
     });
@@ -179,7 +181,11 @@ async fn no_more_than_half_a_second_is_on_its_way() {
     let (surface, _live) = surface(hall.address, WRITE);
     let (mut playing, feed) = hall.plays(&surface, 0).await;
     let sends = tokio::spawn(async move { playing.send(&song(0, 48_000)).await });
-    let mut got = 0;
+    let Fed::Sound(first) = next(&feed).await else {
+        panic!("no sound");
+    };
+    assert_eq!(first.samples.len(), 2 * 960, "20 ms of both channels");
+    let mut got = 960;
     while got < 24_000 {
         if let Fed::Sound(sound) = next(&feed).await {
             got += sound.samples.len() / 2;
@@ -222,6 +228,7 @@ async fn the_rest_after_the_last_sound_can_be_stopped() {
     let mut hall = hall().await;
     let (surface, _live) = surface(hall.address, WRITE);
     let (mut playing, feed) = hall.plays(&surface, 0).await;
+    assert!(format!("{feed:?}").contains("song"));
     playing.send(&song(0, 100)).await.unwrap();
     let finish = tokio::spawn(playing.finish());
     assert!(matches!(next(&feed).await, Fed::Sound(_)));
@@ -263,7 +270,12 @@ async fn what_cannot_be_played_does_not_reach_the_mixer() {
         let (surface, play) = (surface.clone(), hall.song("x"));
         tokio::spawn(async move { surface.play(play, 0).await })
     };
-    hall.asked().await.refused(no("the card is gone"));
+    let step = Job::Play(hall.asked().await);
+    assert!(!step.is_abandoned() && format!("{step:?}").contains("song"));
+    let Job::Play(step) = step else {
+        unreachable!();
+    };
+    step.refused(no("the card is gone"));
     assert_eq!(why(asked.await.unwrap()), Reason::Failed);
     hall.is(Some(PlayEnd::Failed("the card is gone".into())))
         .await;

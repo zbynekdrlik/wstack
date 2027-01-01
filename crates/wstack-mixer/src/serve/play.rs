@@ -119,10 +119,9 @@ impl Playback {
         if line.is_all || many <= twice {
             return Ok(());
         }
-        if twice > 0 {
-            // Not only shorter: what is left out would stay in the memory.
-            sound.samples = sound.samples[twice as usize * channels..].to_vec();
-        }
+        sound.samples.drain(..twice as usize * channels);
+        // What is left out would stay in the memory.
+        sound.samples.shrink_to_fit();
         sound.first += twice;
         let hole = sound.first - next;
         let first = *line.first.get_or_insert(sound.first);
@@ -299,10 +298,8 @@ async fn say(socket: &mut WebSocket, what: &PlaySaid) -> bool {
 async fn session(core: Arc<Core>, may: May, socket: &mut WebSocket, who: &Who) -> Option<PlaySaid> {
     let refused = |code, message: String| Some(PlaySaid::Refused(No { code, message }));
     let first = match timeout(SILENCE, socket.recv()).await {
-        Ok(Some(Ok(Message::Text(text)))) => text,
-        Ok(Some(Ok(_))) => {
-            return refused(Reason::BadRequest, "first it says what it plays".into());
-        }
+        // What is no text is no wish either.
+        Ok(Some(Ok(message))) => message.into_text().unwrap_or_default(),
         _ => return None,
     };
     let play: Play = match serde_json::from_str(&first) {
