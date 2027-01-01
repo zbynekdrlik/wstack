@@ -254,6 +254,8 @@ test('a connection that the browser holds back is waited for', async ({ page, se
 
 test('a look at the server that hangs does not take back what a later one said', async ({ page, server }) => {
   let looks = 0;
+  let ended = 0;
+  page.on('requestfailed', (request) => (ended += Number(request.url().endsWith('/api/status'))));
   await page.route('**/api/status', async (route) => {
     looks += 1;
     // The first is never answered.
@@ -272,6 +274,8 @@ test('a look at the server that hangs does not take back what a later one said',
   await page.goto(`${server.address}/state/`);
   await expect(told(page, 'Off')).toHaveText('true');
   expect(looks).toBe(2);
+  // Nor does it stay open: a browser has only a few at once for each server.
+  expect(ended).toBe(1);
   // Until the first look would have been given up.
   const end = Date.now() + 3500;
   while (Date.now() < end) {
