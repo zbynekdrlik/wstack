@@ -349,16 +349,15 @@ async fn two_programs_stay_together() {
 async fn whoever_was_passed_on_does_not_stay_longer_than_the_program_wants() {
     let address = free();
     let _mine = opened(address, MINE).await;
-    let mut other = opened(address, OTHER).await;
-    let (mut stream, _) = visitor(address, OTHER, b"").await;
-    drop(within(other.accept()).await);
-    assert_eq!(stream.read(&mut [0; 9]).await.unwrap_or(0), 0);
-    let gone = async {
-        while stream.write_all(b"still here").await.is_ok() {
-            sleep(Duration::from_millis(100)).await;
-        }
-    };
-    within(gone).await;
+    let waiting = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = waiting.local_addr().unwrap().port();
+    let (_link, answer) = claiming(address, port, OTHER).await;
+    assert_eq!(answer, "yes");
+    let (_stays, _) = visitor(address, OTHER, b"").await;
+    let (mut passed, _) = within(waiting.accept()).await.unwrap();
+    passed.shutdown().await.unwrap();
+    // The holder ends it on both sides.
+    answered(passed).await;
 }
 
 #[tokio::test]
