@@ -229,8 +229,27 @@ test('a connection that never opens is given up', async ({ page, server }) => {
     if (tries === 1) await new Promise(() => {});
     socket.connectToServer();
   });
-  await open(page, server);
+  await page.goto(`${server.address}/state/`);
+  // Longer than a browser holds a new one back, which is up to five seconds.
+  await expect(told(page, 'Percent')).toHaveText('50', { timeout: 20_000 });
   expect(tries).toBe(2);
+});
+
+test('a connection that the browser holds back is waited for', async ({ page, server }) => {
+  let tries = 0;
+  await page.routeWebSocket(/\/api\/v1\/ws$/, async (socket) => {
+    tries += 1;
+    await new Promise((resolve) => setTimeout(resolve, 5000));
+    socket.connectToServer();
+  });
+  await page.goto(`${server.address}/state/`);
+  // Meanwhile the page says how it stands, and has looked at what the server says of itself.
+  await expect(told(page, 'Away')).toHaveText('true');
+  await expect(told(page, 'Place')).toHaveText('hall');
+  await expect(told(page, 'Percent')).toBeEmpty();
+  await expect(told(page, 'Percent')).toHaveText('50');
+  await expect(told(page, 'Away')).toHaveText('false');
+  expect(tries).toBe(1);
 });
 
 test('what is pressed before the first state has come is not done later', async ({ page, server }) => {
