@@ -4,7 +4,12 @@ What an application has to do is said with each breaking change.
 
 ## 0.33.0
 
-- `wstack-push` is new: notifications to a phone or a browser whose page is closed, out of iemmixer and spinbike (#92). `serve` has the key, the check of a device and the sending, `page` the switch of a device and Android's offer to install the page, and the service worker is a file that an application takes into its own. Whoever has a key and devices keeps both: `Key::read` takes the key, and a device reads as the browser wrote it. Nothing to do for the other parts.
+- `wstack-push` is new: notifications to a phone or a browser whose page is closed, out of iemmixer and spinbike (#92). `serve` has the key, the check of a device and the sending, `page` the switch of a device and Android's offer to install the page, and the service worker is a file that an application takes into its own. Nothing to do for the other parts.
+- Whoever has notifications already keeps its key (`Key::read` takes it) and its devices. What to look after:
+  - A `Device` is as the browser writes it, with `p256dh` and `auth` under `keys`. Rows that have them beside the address are to be turned into that.
+  - The own listeners for `push` and `notificationclick` go out of `sw.js`, or everything is shown twice.
+  - A phone whose page stayed closed may read the first message with its old worker, which does not know `text` and `open`. It gets the new one after that.
+  - A press leads the open page to the address also when it is there already. One without `#` is then loaded anew.
 
 ## 0.32.0
 

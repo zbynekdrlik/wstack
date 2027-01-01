@@ -42,12 +42,30 @@ impl Key {
                 if let Some(folder) = file.parent() {
                     std::fs::create_dir_all(folder)?;
                 }
-                replace(file, text(&key.to_bytes()).as_bytes(), For::Owner)?;
-                Ok(Self(key))
+                let key = Self(key);
+                match key.keep(file) {
+                    // Another program was faster, and its key counts.
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                        Self::read(&std::fs::read_to_string(file)?)
+                    }
+                    kept => Ok(kept.map(|()| key)?),
+                }
             }
             Err(e) if e.kind() == io::ErrorKind::InvalidData => Err(KeyError::NotAKey),
             Err(e) => Err(e.into()),
         }
+    }
+
+    /// Writes it beside the file, and it gets the name only when nobody has it: whole, or not at all.
+    fn keep(&self, file: &Path) -> io::Result<()> {
+        let mut new = file.as_os_str().to_owned();
+        new.push(".");
+        new.push(&self.public()[..20]);
+        let new = Path::new(&new);
+        replace(new, text(&self.0.to_bytes()).as_bytes(), For::Owner)?;
+        let kept = std::fs::hard_link(new, file);
+        let gone = std::fs::remove_file(new);
+        kept.and(gone)
     }
 
     /// A key that the application has already: 32 bytes in base64url.

@@ -32,6 +32,7 @@ use gloo_timers::future::TimeoutFuture;
 use js_sys::{Function, JSON, Promise, Reflect, Uint8Array};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use std::cell::Cell;
 use std::pin::pin;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
@@ -40,7 +41,8 @@ use web_sys::{
     PushSubscriptionOptionsInit, ServiceWorkerRegistration,
 };
 
-/// How long a worker may take until it works. A browser that does not let one begin never says so.
+/// How long a worker may take until it works, and the application's server until it answers. Some
+/// never say that it will not be.
 const PATIENCE_MS: u32 = 10_000;
 
 /// That somebody has turned this device on. A browser can lose what it agreed with its service, and
@@ -66,7 +68,7 @@ pub enum Why {
     Install,
     /// Somebody has told the browser to refuse them. Only its settings change that.
     Refused,
-    /// The browser has none, or not here: it wants HTTPS, and a window that is not private.
+    /// The browser has none, or not here: it wants HTTPS.
     Unable,
 }
 
@@ -107,6 +109,15 @@ struct Does {
     key: std::rc::Rc<Ask>,
     keep: std::rc::Rc<Tell<Device>>,
     forget: std::rc::Rc<Tell<String>>,
+    last: std::rc::Rc<Cell<Turn>>,
+}
+
+/// Opening, turning on and turning off wait for others, and the next one does not wait for them: what
+/// was begun later is what counts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Turn {
+    number: u32,
+    turns_off: bool,
 }
 
 impl Bell {
@@ -133,6 +144,7 @@ impl Bell {
             key: std::rc::Rc::new(move || Box::pin(key())),
             keep: std::rc::Rc::new(move |device| Box::pin(keep(device))),
             forget: std::rc::Rc::new(move |endpoint| Box::pin(forget(endpoint))),
+            last: std::rc::Rc::default(),
         };
         let bell = Self {
             here: RwSignal::new(Here::Looking),
@@ -140,8 +152,9 @@ impl Bell {
             does: StoredValue::new_local(does.clone()),
         };
         spawn_local(async move {
-            let (here, trouble) = does.look().await;
-            bell.set(here, trouble);
+            let turn = does.begin(false);
+            let stands = does.look(turn).await;
+            bell.becomes(&does, turn, stands);
         });
         bell
     }
@@ -151,8 +164,8 @@ impl Bell {
         self.here.into()
     }
 
-    /// Why the last press came to nothing, or why the server does not have this device. The next
-    /// press takes it away.
+    /// Why the last press or the opening came to nothing, or why the server does not have this
+    /// device. The next press takes it away.
     #[must_use]
     pub fn trouble(self) -> Signal<Option<Trouble>> {
         self.trouble.into()
@@ -168,10 +181,11 @@ impl Bell {
             Here::Off => {
                 // Before anything is waited for.
                 let asked = Notification::request_permission();
+                let turn = does.begin(false);
                 self.set(Here::Changing, None);
                 spawn_local(async move {
-                    let (here, trouble) = does.turn_on(asked).await;
-                    self.set(here, trouble);
+                    let stands = does.turn_on(turn, asked).await;
+                    self.becomes(&does, turn, stands);
                 });
             }
             Here::On => spawn_local(self.leave()),
@@ -180,20 +194,33 @@ impl Bell {
     }
 
     /// Turns this device off, if it is on. An application does it before somebody logs out, or the
-    /// next one at this device reads what is for them.
+    /// next one at this device reads what is for them. It counts also while the device is being
+    /// turned on, and takes some seconds at most when the server does not answer.
     pub async fn leave(self) {
         let Some(does) = self.does.try_get_value() else {
             return;
         };
         let before = self.here.try_get_untracked();
+        let turn = does.begin(true);
         self.set(Here::Changing, None);
-        match does.turn_off().await {
-            Ok(()) => {
-                // One that cannot stays so.
-                let after = cannot().map_or(Here::Off, Here::Cannot);
-                self.set(after, None);
+        let stands = match does.turn_off().await {
+            // One that cannot stays so.
+            Ok(()) => (cannot().map_or(Here::Off, Here::Cannot), None),
+            Err(trouble) => {
+                let here = match before {
+                    Some(here @ (Here::Off | Here::Cannot(_))) => here,
+                    _ => Here::On,
+                };
+                (here, Some(trouble))
             }
-            Err(trouble) => self.set(before.unwrap_or(Here::On), Some(trouble)),
+        };
+        self.becomes(&does, turn, stands);
+    }
+
+    /// What came of it, when nothing was begun after it.
+    fn becomes(self, does: &Does, turn: Turn, (here, trouble): Stands) {
+        if does.last.get() == turn {
+            self.set(here, trouble);
         }
     }
 
@@ -207,35 +234,54 @@ impl Bell {
 type Stands = (Here, Option<Trouble>);
 
 impl Does {
-    async fn look(&self) -> Stands {
+    fn begin(&self, turns_off: bool) -> Turn {
+        let number = self.last.get().number.wrapping_add(1);
+        let turn = Turn { number, turns_off };
+        self.last.set(turn);
+        turn
+    }
+
+    /// Whether the device was turned off since. One that was turned on anew is that one's matter.
+    fn is_over(&self, turn: Turn) -> bool {
+        let last = self.last.get();
+        last != turn && last.turns_off
+    }
+
+    async fn look(&self, turn: Turn) -> Stands {
+        let failed = (Here::Off, Some(Trouble::Browser));
         if let Some(why) = cannot() {
             return (Here::Cannot(why), None);
         }
         let Some(service) = self.service().await else {
-            return (Here::Cannot(Why::Unable), None);
+            return failed;
         };
         let Ok(there) = there(&service).await else {
-            return (Here::Cannot(Why::Unable), None);
+            return failed;
         };
         if there.is_none() && !wanted() {
             return (Here::Off, None);
         }
-        let key = (self.key)().await;
+        let key = patient((self.key)()).await.flatten();
+        if self.is_over(turn) {
+            return (Here::Off, None);
+        }
         match (there, key) {
             // It is on, and whether with the right key is seen the next time.
             (Some(_), None) => (Here::On, Some(Trouble::Server)),
             (None, None) => (Here::Off, Some(Trouble::Server)),
             (Some(there), Some(key)) if with(&there, &key) => {
                 want(true);
-                let told = self.tell(&there).await;
+                let told = self.tell(turn, &there).await;
                 (Here::On, (!told).then_some(Trouble::Server))
             }
+            // The browser would ask the person, and nobody has pressed.
+            _ if Notification::permission() != NotificationPermission::Granted => (Here::Off, None),
             // The browser has lost it, or the server has another key now.
-            (_, Some(key)) => self.subscribe(&service, &key).await,
+            (_, Some(key)) => self.subscribe(turn, &service, &key).await,
         }
     }
 
-    async fn turn_on(&self, asked: Result<Promise, JsValue>) -> Stands {
+    async fn turn_on(&self, turn: Turn, asked: Result<Promise, JsValue>) -> Stands {
         let failed = (Here::Off, Some(Trouble::Browser));
         let Ok(asked) = asked else {
             return failed;
@@ -252,18 +298,22 @@ impl Does {
         let Some(service) = self.service().await else {
             return failed;
         };
-        let Some(key) = (self.key)().await else {
+        let Some(key) = patient((self.key)()).await.flatten() else {
             return (Here::Off, Some(Trouble::Server));
         };
-        self.subscribe(&service, &key).await
+        self.subscribe(turn, &service, &key).await
     }
 
     /// Makes a new one, and it counts only when the server has it.
-    async fn subscribe(&self, service: &PushManager, key: &str) -> Stands {
+    async fn subscribe(&self, turn: Turn, service: &PushManager, key: &str) -> Stands {
+        if self.is_over(turn) {
+            return (Here::Off, None);
+        }
         let Ok(new) = subscribe(service, key).await else {
             return (Here::Off, Some(Trouble::Browser));
         };
-        if self.tell(&new).await {
+        let told = !self.is_over(turn) && self.tell(turn, &new).await;
+        if told && !self.is_over(turn) {
             want(true);
             return (Here::On, None);
         }
@@ -288,16 +338,21 @@ impl Does {
                 return Err(Trouble::Browser);
             }
             // A server that does not hear it is told by the service that the device is gone.
-            (self.forget)(there.endpoint()).await;
+            patient((self.forget)(there.endpoint())).await;
         }
         Ok(())
     }
 
-    async fn tell(&self, subscription: &PushSubscription) -> bool {
-        match device(subscription) {
-            Some(device) => (self.keep)(device).await,
-            None => false,
+    async fn tell(&self, turn: Turn, subscription: &PushSubscription) -> bool {
+        let Some(device) = device(subscription) else {
+            return false;
+        };
+        let told = patient((self.keep)(device)).await.unwrap_or_default();
+        if self.is_over(turn) {
+            // It may have come there after the word to forget it.
+            patient((self.forget)(subscription.endpoint())).await;
         }
+        told
     }
 
     /// The browser's end, once the worker works.
@@ -309,10 +364,14 @@ impl Does {
             let ready: ServiceWorkerRegistration = ready.unchecked_into();
             ready.push_manager().ok()
         };
-        match select(pin!(begin), TimeoutFuture::new(PATIENCE_MS)).await {
-            Either::Left((service, _)) => service,
-            Either::Right(_) => None,
-        }
+        patient(begin).await.flatten()
+    }
+}
+
+async fn patient<T>(what: impl Future<Output = T>) -> Option<T> {
+    match select(pin!(what), TimeoutFuture::new(PATIENCE_MS)).await {
+        Either::Left((done, _)) => Some(done),
+        Either::Right(_) => None,
     }
 }
 

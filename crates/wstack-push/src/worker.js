@@ -42,11 +42,13 @@
 
   const show = async (open) => {
     const wanted = address(open);
-    const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    const there = all.find((page) => page.url === wanted) ?? (open ? undefined : all[0]);
-    if (there) return there.focus();
+    if (!open) {
+      const [any] = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      if (any) return any.focus();
+    }
     // Only a page that this worker controls can be led elsewhere. It comes forward first: the
-    // browser allows that for a moment after the press.
+    // browser allows that for a moment after the press. It is led there in any case, because its
+    // `url` is where it was opened, and not where the person has gone since.
     const [page] = await self.clients.matchAll({ type: 'window' });
     if (!page) return self.clients.openWindow(wanted);
     await page.focus();

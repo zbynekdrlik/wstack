@@ -226,7 +226,8 @@ async fn meant(host: &str, mut answer: Response) -> Sent {
             tracing::info!(host, "a device is gone");
             Sent::Gone
         }
-        429 | 500..=599 => {
+        // Microsoft's says 406 to one that sends too many.
+        406 | 429 | 500..=599 => {
             let after = answer.headers().get(RETRY_AFTER);
             let after = after.and_then(|after| after.to_str().ok()?.parse().ok());
             tracing::warn!(host, "a notification has to wait: {status}");
