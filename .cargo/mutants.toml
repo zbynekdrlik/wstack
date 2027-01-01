@@ -10,6 +10,7 @@ exclude_globs = [
   "crates/wstack-login/src/page.rs",
   "crates/wstack-look/src/page.rs",
   "crates/wstack-look/src/page/**",
+  "crates/wstack-push/src/page.rs",
   "crates/wstack-state/src/page.rs",
   "crates/wstack-view/src/page.rs",
   "crates/wstack-view/src/page/**",
@@ -30,6 +31,8 @@ exclude_re = [
   "wstack-https/src/serve/shared/visitor.rs.*poll_flush",
   # At exactly 10 and 100 both grids give the same.
   "wstack-look/src/setting.rs.*replace < with <= in Setting::grid",
+  # It comes to the same length, in smaller steps.
+  "wstack-push/src/serve/send.rs.*replace / with % in fit",
   # Only root can give a file to somebody else, and the tests are not root.
   "wstack-login/src/serve/file.rs.*replace give",
   # The one of Windows, which only says that there is none.

@@ -20,6 +20,11 @@ const GIVE_UP = 25;
 // WebKit on Linux does not.
 const HEAD = Uint8Array.of(...new TextEncoder().encode("OpusHead"), 1, 2, 0, 0, 0x80, 0xbb, 0, 0, 0, 0, 0);
 
+// So much later than it went in a sound comes out of Opus without its look ahead.
+const OPUS_MS = 2.5;
+// Without a next packet the time that is heard goes on for so long: a dropout is no end.
+const GOES_ON_S = 0.5;
+
 // What the page is told of the player (play.rs).
 const STARTS = 0;
 const SOUNDS = 1;
@@ -71,7 +76,11 @@ export function start(limiter) {
     resumed: 0,
     // What was given to the browser and is not played yet.
     given: new Set(),
+    // The times of the packets in the decoder, and when what came out of it is played.
+    times: [],
+    spans: [],
     packets: 0,
+    chunks: 0,
     played: 0,
     dropouts: 0,
     level: -150,
@@ -91,7 +100,7 @@ export function start(limiter) {
   context.onstatechange = () => {
     if (now !== it || context.state !== "running") return;
     it.next = 0;
-    for (const packet of it.waiting.splice(0)) tryToDecode(it, packet);
+    for (const [packet, at] of it.waiting.splice(0)) tryToDecode(it, packet, at);
   };
   resume();
 }
@@ -116,7 +125,7 @@ export function resume() {
   if (now && now.context.state !== "running") now.context.resume().catch(() => {});
 }
 
-export function feed(packet) {
+export function feed(packet, at) {
   const it = now;
   if (!it) return;
   it.packets++;
@@ -129,9 +138,9 @@ export function feed(packet) {
   }
   it.arrived = time;
   if (it.context.state === "running") {
-    tryToDecode(it, packet);
+    tryToDecode(it, packet, at);
   } else {
-    it.waiting = [...it.waiting, packet].slice(-WAITING);
+    it.waiting = [...it.waiting, [packet, at]].slice(-WAITING);
     // After a call on the phone it may, and nobody touches the page.
     if (time - it.resumed > RESUME_MS) {
       it.resumed = time;
@@ -157,7 +166,7 @@ function undecoded(it, error) {
   it.never = it.failures >= GIVE_UP;
 }
 
-function decode(it, data) {
+function decode(it, data, at) {
   if (!it.decoder || it.decoder.state === "closed") {
     it.decoder = new AudioDecoder({
       output: (sound) => {
@@ -169,14 +178,16 @@ function decode(it, data) {
     const opus = { codec: "opus", sampleRate: RATE, numberOfChannels: 2 };
     it.decoder.configure(it.head ? { ...opus, description: HEAD } : opus);
   }
-  const timestamp = it.packets * 20000;
+  it.chunks++;
+  const timestamp = it.chunks * 20000;
+  if (at !== undefined) it.times = [...it.times, { timestamp, at }].slice(-WAITING * 10);
   it.decoder.decode(new EncodedAudioChunk({ type: "key", timestamp, data }));
 }
 
-function tryToDecode(it, data) {
+function tryToDecode(it, data, at) {
   if (it.never) return;
   try {
-    decode(it, data);
+    decode(it, data, at);
   } catch (error) {
     undecoded(it, error);
   }
@@ -203,7 +214,13 @@ function play(it, sound) {
     // Else what still waits would sound at the same time.
     for (const old of it.given) old.stop();
     it.given.clear();
+    it.spans = it.spans.filter((span) => span.from < time);
     it.next = time + it.store / 1000;
+  }
+  const timed = it.times.find((one) => Math.abs(one.timestamp - sound.timestamp) < 10000);
+  if (timed) {
+    it.spans = it.spans.filter((span) => span.to > time - 1);
+    it.spans.push({ from: it.next, to: it.next + buffer.duration, at: timed.at - OPUS_MS });
   }
   it.given.add(source);
   source.onended = () => it.given.delete(source);
@@ -213,6 +230,27 @@ function play(it, sound) {
   it.next += buffer.duration;
   it.played++;
   it.failures = 0;
+}
+
+// Which moment of the context leaves the loudspeaker now.
+function atTheEar(context) {
+  const now = context.currentTime;
+  const { contextTime, performanceTime } = context.getOutputTimestamp?.() ?? {};
+  const ear = contextTime + (performance.now() - performanceTime) / 1000;
+  // Some browsers do not know it for the first moments, and some never.
+  // The browser may be behind with its own `currentTime` when the page is busy.
+  if (performanceTime > 0 && Math.abs(ear - now) < 1) return ear;
+  return now - (context.outputLatency || context.baseLatency || 0);
+}
+
+export function heard() {
+  const it = now;
+  if (!it || !it.limited || it.context.state !== "running" || it.spans.length === 0) return undefined;
+  const ear = atTheEar(it.context);
+  // Also of one that begins only later: the picture waits for the first sound already.
+  const span = it.spans.find((span) => ear < span.to) ?? it.spans.at(-1);
+  if (ear > span.to + GOES_ON_S) return undefined;
+  return span.at + (ear - span.from) * 1000;
 }
 
 export function stats() {
@@ -230,6 +268,7 @@ export function stats() {
     level,
     gain,
     error,
+    heard: heard() ?? null,
   };
 }
 

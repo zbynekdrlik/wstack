@@ -25,8 +25,8 @@ use crate::message::{Ask, Message, PICTURE_HEAD, PictureHead, State, WireError};
 pub use crate::rules::Area;
 use crate::rules::{
     CONNECT_MS, Clock, Decoder, Drawn, Facts, Flow, Link, Numbers, Recent, Step, Why,
-    failures_of_one_that_works, is_hardwares_turn, is_silent, is_unseen, is_watched, pause_ms,
-    refused, why,
+    failures_of_one_that_works, goes_in, is_due, is_hardwares_turn, is_silent, is_unseen,
+    is_watched, pause_ms, refused, wait_ms, why,
 };
 
 /// How the picture goes is looked at this often, ms.
@@ -118,7 +118,7 @@ impl Player {
         let tick = Interval::new(TICK_MS, {
             let work = work.clone();
             move || {
-                work.work.borrow_mut().tick();
+                work.work.borrow_mut().tick(&work);
                 leave_a_dead_connection(&work);
                 see_whether_it_is_seen(&work);
                 work.tell();
@@ -131,14 +131,27 @@ impl Player {
         });
         Self { work, _tick: tick }
     }
+
+    /// Shows each picture when its sound is heard. `heard` is the time that is heard now, in ms since
+    /// 1970 by the clock that the pictures have, such as `wstack_listen::play::heard`. While it is
+    /// nothing, and for a picture that comes after its sound, each is shown at once.
+    ///
+    /// It is asked many times a second, and must not touch this player. Once the player is dropped it
+    /// is asked no more, so it can read what goes with the same component.
+    pub fn follows(&self, heard: impl Fn() -> Option<f64> + 'static) {
+        self.work.work.borrow_mut().heard_now = Some(Box::new(heard));
+    }
 }
 
 impl Drop for Player {
     fn drop(&mut self) {
         let mut work = self.work.work.borrow_mut();
         work.ended = true;
+        // A call for the next picture may still come.
+        work.heard_now = None;
         work.screen.stays_on(false);
         work.again = None;
+        work.forget();
         let _ = work.take_decoder();
         let socket = work.socket.take();
         drop(work);
@@ -237,6 +250,14 @@ struct Work {
     /// The next attempt to connect.
     again: Option<Timeout>,
 
+    /// The sound that the pictures wait for.
+    heard_now: Option<Box<dyn Fn() -> Option<f64>>>,
+    /// Pictures before the decoder, and behind it.
+    coming: VecDeque<Coming>,
+    ready: VecDeque<Ready>,
+    /// The browser will call before it draws the page next.
+    is_called: bool,
+
     socket: Option<Socket>,
     link: Link,
     /// The socket is there and neither open nor closed yet.
@@ -287,6 +308,28 @@ struct Socket {
     _on_open: Closure<dyn FnMut()>,
     _on_message: Closure<dyn FnMut(web_sys::MessageEvent)>,
     _on_close: Closure<dyn FnMut()>,
+}
+
+/// A picture that came.
+struct Coming {
+    head: PictureHead,
+    /// The stream of a key picture, for its parameter sets.
+    stream: Vec<u8>,
+    bytes: js_sys::Uint8Array,
+    came: f64,
+}
+
+/// A picture that is decoded.
+struct Ready {
+    frame: VideoFrame,
+    /// Its head, its size and when it came.
+    of: Option<(PictureHead, usize, f64)>,
+}
+
+impl Drop for Ready {
+    fn drop(&mut self) {
+        self.frame.close();
+    }
 }
 
 /// The decoder at work.
@@ -362,6 +405,7 @@ fn see_whether_it_is_seen(shared: &Shared) {
             work.again = None;
             work.trying = false;
             work.link = Link::Connecting;
+            work.forget();
             work.stop_decoder();
             let socket = work.socket.take();
             drop(work);
@@ -468,6 +512,7 @@ fn closed(shared: &Shared) {
     let (was, _socket) = {
         let mut work = shared.work.borrow_mut();
         work.trying = false;
+        work.forget();
         work.stop_decoder();
         let was = work.link;
         if was == Link::Open {
@@ -525,7 +570,19 @@ fn message(shared: &Shared, bytes: &js_sys::Uint8Array, came: f64) -> bool {
         Ok(Message::Picture(head, stream)) => {
             // At once, whatever becomes of it here: the server measures the way with it
             work.ask(Ask::Seen(head.number));
-            work.picture(shared, &head, stream, bytes, came);
+            // Only a key picture was read whole.
+            let stream = if head.key {
+                stream.to_vec()
+            } else {
+                Vec::new()
+            };
+            work.coming.push_back(Coming {
+                head,
+                stream,
+                bytes: bytes.clone(),
+                came,
+            });
+            work.go_on(shared, true);
         }
         Ok(Message::Status(state, detail)) => {
             if state != State::Live {
@@ -559,6 +616,10 @@ impl Work {
             drew_at: None,
             screen: Screen::default(),
             again: None,
+            heard_now: None,
+            coming: VecDeque::new(),
+            ready: VecDeque::new(),
+            is_called: false,
             socket: None,
             link: Link::Connecting,
             trying: false,
@@ -621,14 +682,64 @@ impl Work {
         }
     }
 
-    fn picture(
-        &mut self,
-        shared: &Shared,
-        head: &PictureHead,
-        stream: &[u8],
-        bytes: &js_sys::Uint8Array,
-        came: f64,
-    ) {
+    /// Gives the decoder and the canvas the pictures whose time it is. `has_come` is right after one
+    /// came.
+    fn go_on(&mut self, shared: &Shared, has_come: bool) {
+        let heard = self.heard_now.as_ref().and_then(|heard| heard());
+        for n in 0.. {
+            let held = self.coming.len();
+            let waiting = self.decoder.as_ref().map_or(0, |d| d.waiting.len());
+            let goes = |next: &mut Coming| {
+                let wait = wait_ms(next.head.grid_ns, heard);
+                goes_in(wait, waiting, held, has_come && n < 2)
+            };
+            let Some(next) = self.coming.pop_front_if(goes) else {
+                break;
+            };
+            self.picture(shared, next);
+        }
+        let is_due = |next: &mut Ready| {
+            let grid = next.of.map(|(head, ..)| head.grid_ns);
+            is_due(grid.map_or(0.0, |grid| wait_ms(grid, heard)))
+        };
+        let mut due = None;
+        while let Some(next) = self.ready.pop_front_if(is_due) {
+            // Nobody would see the one before it.
+            if due.replace(next).is_some() {
+                self.flow.left_out();
+            }
+        }
+        if let Some(due) = due {
+            self.draw(&due);
+        }
+        if !(self.coming.is_empty() && self.ready.is_empty()) && !self.is_called {
+            self.is_called = true;
+            let shared = shared.clone();
+            let call = Closure::once_into_js(move || {
+                let mut work = shared.work.borrow_mut();
+                work.is_called = false;
+                work.go_on(&shared, false);
+            });
+            if let Some(window) = web_sys::window() {
+                let _ = window.request_animation_frame(call.unchecked_ref());
+            }
+        }
+    }
+
+    /// What is held is of a connection that is gone, or for nobody.
+    fn forget(&mut self) {
+        self.coming.clear();
+        self.ready.clear();
+    }
+
+    fn picture(&mut self, shared: &Shared, next: Coming) {
+        let Coming {
+            head,
+            stream,
+            bytes,
+            came,
+        } = next;
+        let head = &head;
         let waiting = self.decoder.as_ref().map_or(0, |d| d.waiting.len());
         match self.flow.came(head, waiting, came) {
             Step::Decode => {}
@@ -639,7 +750,7 @@ impl Work {
             }
         }
         if head.key {
-            let codec = codec::string(head.codec, stream).unwrap_or_default();
+            let codec = codec::string(head.codec, &stream).unwrap_or_default();
             let wanted = Stream {
                 codec,
                 width: head.width,
@@ -695,8 +806,8 @@ impl Work {
             }
         };
         let output = Closure::<dyn FnMut(_)>::new({
-            let work = shared.work.clone();
-            move |frame: VideoFrame| work.borrow_mut().draw(&frame)
+            let shared = shared.clone();
+            move |frame: VideoFrame| shared.work.borrow_mut().gave_back(&shared, frame)
         });
         let error = Closure::<dyn FnMut(_)>::new({
             let work = shared.work.clone();
@@ -758,33 +869,41 @@ impl Work {
         });
     }
 
-    fn draw(&mut self, frame: &VideoFrame) {
+    /// The decoder has one ready.
+    fn gave_back(&mut self, shared: &Shared, frame: VideoFrame) {
         let at = frame.timestamp() as u32;
-        let drawn: Result<(), _> = self.parts.iter().try_for_each(|part| part.draw(frame));
-        frame.close();
-        if let Err(e) = drawn {
-            return log(&format!("not drawn: {e:?}"));
-        }
-        self.failures = 0;
-        self.has_drawn = true;
-        self.drew_at = Some(now());
-        let Some(running) = &mut self.decoder else {
-            return;
-        };
-        while let Some((timestamp, head, size, came)) = running.waiting.pop_front() {
-            if timestamp == at {
-                let drawn = Drawn::new(&head, size, came, now(), &self.clock);
-                self.recent.drew(drawn);
-                break;
+        let mut ready = Ready { frame, of: None };
+        if let Some(running) = &mut self.decoder {
+            while let Some((timestamp, head, size, came)) = running.waiting.pop_front() {
+                if timestamp == at {
+                    ready.of = Some((head, size, came));
+                    break;
+                }
+            }
+            let is_hardware = running.hardware;
+            let left = running.waiting.len();
+            if self.flow.gave_back(left) {
+                self.ask(Ask::Key);
+            }
+            if self.flow.works() {
+                self.hardware_failures = failures_of_one_that_works(is_hardware);
             }
         }
-        let is_hardware = running.hardware;
-        let left = running.waiting.len();
-        if self.flow.gave_back(left) {
-            self.ask(Ask::Key);
+        self.failures = 0;
+        self.ready.push_back(ready);
+        self.go_on(shared, false);
+    }
+
+    fn draw(&mut self, ready: &Ready) {
+        let mut parts = self.parts.iter();
+        if let Err(e) = parts.try_for_each(|part| part.draw(&ready.frame)) {
+            return log(&format!("not drawn: {e:?}"));
         }
-        if self.flow.works() {
-            self.hardware_failures = failures_of_one_that_works(is_hardware);
+        self.has_drawn = true;
+        self.drew_at = Some(now());
+        if let Some((head, size, came)) = &ready.of {
+            let drawn = Drawn::new(head, *size, *came, now(), &self.clock);
+            self.recent.drew(drawn);
         }
     }
 
@@ -829,7 +948,9 @@ impl Work {
         }
     }
 
-    fn tick(&mut self) {
+    fn tick(&mut self, shared: &Shared) {
+        // A page that is hidden is never drawn.
+        self.go_on(shared, false);
         if self.rests_until.is_some_and(|until| now() >= until) {
             self.rests_until = None;
             self.ask(Ask::Key);

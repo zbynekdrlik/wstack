@@ -46,7 +46,11 @@ extern "C" {
     #[wasm_bindgen(method, getter)]
     fn error(this: &JsStats) -> Option<String>;
     #[wasm_bindgen(js_name = feed)]
-    fn feed_bytes(packet: &js_sys::Uint8Array);
+    fn feed_bytes(packet: &js_sys::Uint8Array, at: Option<f64>);
+    /// The time of the sound that leaves the loudspeaker now, in milliseconds since 1970 by the
+    /// server's clock. Nothing while nothing sounds, or while it came without its time.
+    #[must_use]
+    pub fn heard() -> Option<f64>;
 }
 
 #[wasm_bindgen(module = "/limiter.js")]
@@ -127,5 +131,13 @@ pub fn player() -> Player {
 
 /// Plays a packet.
 pub fn feed(packet: &[u8]) {
-    feed_bytes(&js_sys::Uint8Array::from(packet));
+    feed_bytes(&js_sys::Uint8Array::from(packet), None);
+}
+
+/// Plays a packet that has its time with it ([`timed`](crate::timed)), so that [`heard`] can say it.
+pub fn feed_timed(message: &[u8]) {
+    if let Some((unix_ns, packet)) = crate::untimed(message) {
+        let at = unix_ns as f64 / 1e6;
+        feed_bytes(&js_sys::Uint8Array::from(packet), Some(at));
+    }
 }

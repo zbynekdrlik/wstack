@@ -1,0 +1,16 @@
+[package]
+name = "push-page"
+description = "The small page that the browser tests of wstack-push open"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+gloo-net = { version = "0.6", default-features = false, features = ["http", "json"] }
+leptos = { version = "0.8.23", features = ["csr"] }
+wstack-push = { path = "../../crates/wstack-push", features = ["page"] }
+
+[lints]
+workspace = true

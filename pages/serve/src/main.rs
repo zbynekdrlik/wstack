@@ -4,6 +4,7 @@
 #[cfg(unix)]
 mod film;
 mod picture;
+mod push;
 mod state;
 
 use std::borrow::Cow;
@@ -70,8 +71,20 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 up.on_upgrade(|socket| session(socket, packets))
             }),
         )
+        .route(
+            "/ear.js",
+            get(async || {
+                let script = [(header::CONTENT_TYPE, "text/javascript")];
+                (script, include_str!("ear.js"))
+            }),
+        )
+        .route(
+            "/ws/beep",
+            get(async |up: WebSocketUpgrade| up.on_upgrade(beep)),
+        )
         .merge(door.routes())
         .merge(picture::routes())
+        .merge(push::routes(folder.path())?)
         // As somebody on the way does it who wants a sign-in first.
         .route(
             "/elsewhere",
@@ -80,6 +93,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .nest_service("/login", page("login"))
         .nest_service("/look", page("look"))
         .nest_service("/parts", page("parts"))
+        .nest_service("/push", page("push"))
         .nest_service("/state", Router::new().fallback(state_page))
         .nest_service("/view", page("view"))
         .fallback(listen_page)
@@ -140,6 +154,32 @@ async fn tone(tell: Sender<Bytes>) -> Result<(), wstack_listen::encode::Error> {
         beat.tick().await;
         // Nobody may be there to hear it.
         let _ = tell.send(encoder.encode(&frame)?.into());
+    }
+}
+
+/// At every full second of the clock 1 kHz for 20 ms, in packets that have their time with them.
+async fn beep(mut socket: WebSocket) {
+    let Ok(mut encoder) = Encoder::new() else {
+        return;
+    };
+    let frame_ns = 20_000_000;
+    let mut at = wstack_view::unix_ns() / frame_ns * frame_ns;
+    loop {
+        at += frame_ns;
+        let wait = u64::try_from(at - wstack_view::unix_ns()).unwrap_or_default();
+        tokio::time::sleep(Duration::from_nanos(wait)).await;
+        let loud = if at % 1_000_000_000 == 0 { 0.5 } else { 0.0 };
+        let frame: Vec<f32> = (0..FRAME)
+            .map(|n| loud * (TAU * 1000.0 * n as f32 / RATE as f32).sin())
+            .flat_map(|x| [x, x])
+            .collect();
+        let Ok(packet) = encoder.encode(&frame) else {
+            return;
+        };
+        let message = Message::Binary(wstack_listen::timed(at, &packet).into());
+        if socket.send(message).await.is_err() {
+            return;
+        }
     }
 }
 

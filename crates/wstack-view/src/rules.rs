@@ -20,6 +20,16 @@ const STUCK_MS: f64 = 2000.0;
 const MOST_DOUBLED: u32 = 3;
 /// Between two pictures no more than this counts for it, ms: the stream or the page stood still.
 const LONGEST_STEP_MS: f64 = 250.0;
+/// A decoder that is given many at once, after they have waited for their sound, gets no more while it
+/// has so many: it must not be taken for one that is behind.
+const AT_ONCE: usize = MOST_WAITING / 2;
+/// A picture that waits for its sound goes into the decoder so long before, ms. It waits before the
+/// decoder and not behind it: one in hardware has few pictures, and stands still while they are held.
+const INTO_DECODER_MS: f64 = 80.0;
+/// A picture is on the screen so long after it was drawn, ms: half of what a screen takes for one.
+const ONTO_SCREEN_MS: f64 = 8.0;
+/// A sound that is farther away than this from its picture is not of the same clock, ms.
+const TOO_FAR_MS: f64 = 1000.0;
 /// No picture for so long is told, ms.
 pub const STALLED_MS: f64 = 1000.0;
 /// Nothing at all came for so long, ms, ...
@@ -189,6 +199,11 @@ impl Flow {
         self.drains && left <= DRAINED
     }
 
+    /// One was decoded, and its time was over.
+    pub fn left_out(&mut self) {
+        self.lost += 1;
+    }
+
     /// Whether this decoder has shown that it works.
     pub fn works(&self) -> bool {
         self.given >= WORKS_AFTER
@@ -219,6 +234,32 @@ impl Flow {
     pub fn lost(&self) -> u64 {
         self.lost
     }
+}
+
+/// How long a picture has to wait for its sound, ms. `heard` is the time that is heard now, in ms
+/// since 1970, when something is: without a sound every picture is shown at once.
+#[must_use]
+pub fn wait_ms(grid_ns: i64, heard: Option<f64>) -> f64 {
+    let wait = heard.map_or(0.0, |heard| grid_ns as f64 / 1e6 - heard);
+    if wait > TOO_FAR_MS {
+        0.0
+    } else {
+        wait.max(0.0)
+    }
+}
+
+/// Whether the next picture goes into the decoder now. `waiting` are in it, and `held` wait before it
+/// with this one. `has_come` says that one has just come: then two may go in any case, so that what
+/// is held becomes less also with a decoder that always keeps some.
+#[must_use]
+pub fn goes_in(wait: f64, waiting: usize, held: usize, has_come: bool) -> bool {
+    wait <= INTO_DECODER_MS && (held == 1 || has_come || waiting < AT_ONCE)
+}
+
+/// Whether a picture that came out of the decoder is shown now.
+#[must_use]
+pub fn is_due(wait: f64) -> bool {
+    wait <= ONTO_SCREEN_MS
 }
 
 /// One picture on the canvas.
@@ -504,6 +545,43 @@ impl Area {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_waits_for_its_sound_and_for_no_other() {
+        let grid = 1_798_041_600_000_000_000;
+        let ms = grid as f64 / 1e6;
+        for (heard, wait) in [
+            (None, 0.0),
+            (Some(ms - 120.0), 120.0),
+            (Some(ms), 0.0),
+            (Some(ms + 50.0), 0.0),
+            (Some(ms - 1000.0), 1000.0),
+            (Some(ms - 1001.0), 0.0),
+            (Some(0.0), 0.0),
+        ] {
+            assert_eq!(wait_ms(grid, heard), wait, "{heard:?}");
+        }
+    }
+
+    #[test]
+    fn what_waits_for_its_sound_waits_before_the_decoder() {
+        assert!(!goes_in(81.0, 0, 1, true));
+        assert!(goes_in(80.0, 0, 9, false));
+        // Without a sound one goes at once, and whether it is too much is decided as ever.
+        assert!(goes_in(0.0, 16, 1, true));
+        // After a sound has ended they go one after the other.
+        assert!(goes_in(0.0, 3, 9, false));
+        assert!(!goes_in(0.0, 4, 9, false));
+        assert!(goes_in(0.0, 4, 9, true));
+        assert!(is_due(8.0) && !is_due(8.1));
+    }
+
+    #[test]
+    fn one_whose_time_was_over_is_counted() {
+        let mut flow = Flow::default();
+        flow.left_out();
+        assert_eq!(flow.lost(), 1);
+    }
 
     #[test]
     fn hardware_and_software_take_turns_of_two() {

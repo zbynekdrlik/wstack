@@ -2,6 +2,16 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.33.0
+
+- `wstack-push` is new: notifications to a phone or a browser whose page is closed, out of iemmixer and spinbike (#92). `serve` has the key, the check of a device and the sending, `page` the switch of a device and Android's offer to install the page, and the service worker is a file that an application takes into its own. Nothing to do for the other parts.
+- Whoever has notifications already keeps its key (`Key::read` takes it) and its devices. What to look after:
+  - A `Device` is as the browser writes it, with `p256dh` and `auth` under `keys`. Rows that have them beside the address are to be turned into that.
+  - The own listeners for `push` and `notificationclick` go out of `sw.js`, or everything is shown twice.
+  - A phone whose page stayed closed may read the first message with its old worker, which does not know `text` and `open`. It gets the new one after that.
+  - A press leads the open page to the address also when it is there already. One without `#` is then loaded anew.
+- `wstack-listen` and `wstack-view`: while somebody listens, each picture is shown when its sound is heard (#94). The server gives each packet its time (`timed`), the page plays it with `play::feed_timed`, and `Player::follows(play::heard)` lets the picture wait. Whoever does not call these has everything as before. Nothing to do.
+
 ## 0.32.0
 
 - `wstack-mixer` is new: what a surface and a mixer say to each other (#88). The mixer gives the list of its strips with what each can do; a surface writes steps of several values and ramps, and gets levels and sound as it wants them. `serve` is for a mixer, `follow` for a surface that is a program, and the messages alone also for a page. Nothing to do for the other parts.

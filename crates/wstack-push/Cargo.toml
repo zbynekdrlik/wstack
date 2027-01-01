@@ -1,0 +1,67 @@
+[package]
+name = "wstack-push"
+description = "Notifications to a phone or a browser whose page is closed: the key, the sending, the page's end and the service worker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+# Without a feature there is what the two halves say to each other, and the service worker.
+[features]
+page = [
+  "dep:base64", "dep:gloo-timers", "dep:futures-util", "dep:js-sys", "dep:leptos", "dep:serde_json",
+  "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sys",
+]
+# For the tests of an application: a device that reads what was sent to it.
+phone = ["serve"]
+serve = [
+  "dep:base64", "dep:p256", "dep:reqwest", "dep:ring", "dep:rustls", "dep:rustls-platform-verifier",
+  "dep:serde_json", "dep:thiserror", "dep:tracing", "dep:wstack-keep",
+]
+
+[dependencies]
+base64 = { version = "0.22", optional = true }
+futures-util = { version = "0.3", optional = true }
+gloo-timers = { version = "0.3", features = ["futures"], optional = true }
+js-sys = { version = "0.3", optional = true }
+leptos = { version = "0.8.23", optional = true }
+# A key that exists is 32 bytes, and ring reads none without its public half.
+p256 = { version = "0.14", default-features = false, features = ["ecdh", "ecdsa", "getrandom", "std"], optional = true }
+# The applications have it already. Its own TLS would bring a second provider: see `wstack-https`.
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"], optional = true }
+ring = { version = "0.17", optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+rustls-platform-verifier = { version = "0.7", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", optional = true }
+thiserror = { version = "2", optional = true }
+tracing = { version = "0.1", optional = true }
+wasm-bindgen = { version = "0.2", optional = true }
+wasm-bindgen-futures = { version = "0.4", optional = true }
+wstack-keep = { path = "../wstack-keep", optional = true }
+
+[dependencies.web-sys]
+version = "0.3"
+optional = true
+features = [
+  "Event", "EventTarget", "MediaQueryList", "Navigator", "Notification", "NotificationPermission",
+  "PushManager", "PushSubscription", "PushSubscriptionOptions", "PushSubscriptionOptionsInit",
+  "ServiceWorkerContainer", "ServiceWorkerRegistration", "Storage", "Window",
+]
+
+[dev-dependencies]
+axum = "0.8.9"
+base64 = "0.22"
+p256 = "0.14"
+serde_json = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+
+# As an application has it.
+[[test]]
+name = "public"
+required-features = ["phone"]
+
+[lints]
+workspace = true

@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wstack-push</title>
+<link rel="icon" href="data:,">
+<script>addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); window.wstackInstall = e; });</script>
+<link data-trunk rel="copy-file" href="sw.js">
+<!-- No integrity: a browser warns about it on the programs that are loaded ahead, and all comes
+     from the same server. An application needs the same. -->
+<link data-trunk rel="rust" href="Cargo.toml" data-integrity="none">
+</head>
+<body></body>
+</html>

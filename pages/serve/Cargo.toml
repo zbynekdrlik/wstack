@@ -20,6 +20,7 @@ wstack-listen = { path = "../../crates/wstack-listen", features = ["encode", "se
 wstack-login = { path = "../../crates/wstack-login", features = ["serve"] }
 wstack-look = { path = "../../crates/wstack-look", default-features = false }
 wstack-page = { path = "../../crates/wstack-page" }
+wstack-push = { path = "../../crates/wstack-push", features = ["serve"] }
 wstack-state = { path = "../../crates/wstack-state", features = ["serve"] }
 wstack-view = { path = "../../crates/wstack-view", features = ["serve"] }
 

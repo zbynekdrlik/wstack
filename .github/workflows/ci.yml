@@ -83,6 +83,9 @@ jobs:
       - run: cargo clippy --locked -p wstack-mixer --features serve -- -D warnings
       - run: cargo clippy --locked -p wstack-mixer --features follow -- -D warnings
       - run: cargo clippy --locked -p wstack-page -- -D warnings
+      - run: cargo clippy --locked -p wstack-push --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo clippy --locked -p wstack-push --target wasm32-unknown-unknown --features page -- -D warnings
+      - run: cargo clippy --locked -p wstack-push --features serve -- -D warnings
       - run: cargo clippy --locked -p wstack-state --target wasm32-unknown-unknown -- -D warnings
       - run: cargo clippy --locked -p wstack-state --target wasm32-unknown-unknown --features page -- -D warnings
       - run: cargo clippy --locked -p wstack-state --features link -- -D warnings
@@ -145,7 +148,7 @@ jobs:
       # What runs in a browser alone cannot be counted here, Playwright checks it, and neither can what
       # needs a graphics card: scripts/card.sh.
       - name: Lines covered, not under the floor
-        run: cargo llvm-cov nextest --locked --workspace --exclude listen-page --exclude login-page --exclude look-page --exclude parts-page --exclude serve-pages --exclude state-page --exclude view-page --all-features --ignore-filename-regex 'wstack-(listen/src/play|login/src/page|look/src/page|state/src/page|view/(src/(card|page)|examples))(\.rs|/)' --fail-under-lines "$(cat .github/coverage-floor)"
+        run: cargo llvm-cov nextest --locked --workspace --exclude listen-page --exclude login-page --exclude look-page --exclude parts-page --exclude push-page --exclude serve-pages --exclude state-page --exclude view-page --all-features --ignore-filename-regex 'wstack-(listen/src/play|login/src/page|look/src/page|push/src/page|state/src/page|view/(src/(card|page)|examples))(\.rs|/)' --fail-under-lines "$(cat .github/coverage-floor)"
 
   # The parts that a person sees or hears, each on its small page in a real browser.
   e2e:
@@ -162,7 +165,7 @@ jobs:
         with: { tool: "trunk@0.22.2" }
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
-      - run: for page in listen login look parts state view; do (cd pages/$page && trunk build --release --locked); done
+      - run: for page in listen login look parts push state view; do (cd pages/$page && trunk build --release --locked); done
       - run: cargo build --locked -p serve-pages
       - name: Playwright
         working-directory: e2e
