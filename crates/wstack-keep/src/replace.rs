@@ -6,7 +6,7 @@ use std::fs::OpenOptions;
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 /// Who can read a file, beside its user.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,13 +37,23 @@ const PAUSE: Duration = Duration::from_millis(20);
 /// The old one is there as it was, and nothing else. Only when the folder cannot be written down on
 /// Linux it is the new one already, and a loss of power could bring the old one back.
 pub fn replace(file: &Path, content: &[u8], to: For) -> Result<()> {
+    replace_after(file, content, to, None)
+}
+
+/// As [`replace`], and the file was written later than `after`, whatever the clock says.
+pub(crate) fn replace_after(
+    file: &Path,
+    content: &[u8],
+    to: For,
+    after: Option<SystemTime>,
+) -> Result<()> {
     let file = &match to {
         For::Everybody => behind_links(file),
         // A secret goes nowhere else.
         For::Owner => file.into(),
     };
     let new = &crate::beside(file, ".new");
-    let replaced = write(new, file, content, to).and_then(|()| take_the_place(new, file));
+    let replaced = write(new, file, content, to, after).and_then(|()| take_the_place(new, file));
     if replaced.is_err() {
         // It may not be there, and the reason to tell is the first one.
         let _ = std::fs::remove_file(new);
@@ -86,7 +96,7 @@ fn whose(link: &Path) -> Option<u32> {
     Some(link).map(|_| 0)
 }
 
-fn write(new: &Path, old: &Path, content: &[u8], to: For) -> Result<()> {
+fn write(new: &Path, old: &Path, content: &[u8], to: For, after: Option<SystemTime>) -> Result<()> {
     // The rights are given only to a file that is made here, so one that was left behind goes.
     if let Err(error) = std::fs::remove_file(new)
         && error.kind() != ErrorKind::NotFound
@@ -106,7 +116,18 @@ fn write(new: &Path, old: &Path, content: &[u8], to: For) -> Result<()> {
     #[cfg(not(unix))]
     let _ = (old, to);
     open.write_all(content)?;
+    if let Some(after) = after
+        && let Some(time) = later(open.metadata()?.modified()?, after)
+    {
+        open.set_modified(time)?;
+    }
     open.sync_all()
+}
+
+/// The time to give a file that was written at `written`, when it has to be later than `after`. Some
+/// disks count only every other second.
+fn later(written: SystemTime, after: SystemTime) -> Option<SystemTime> {
+    (written <= after).then(|| after + Duration::from_secs(2))
 }
 
 /// Root may write for somebody else, as with a command line of a server: then the file belongs to
@@ -125,8 +146,7 @@ fn give(open: &File, old: &Path, to: For) -> Result<()> {
     before.map_or(Ok(()), |before| open.set_permissions(before.permissions()))
 }
 
-#[cfg(unix)]
-fn folder_of(file: &Path) -> &Path {
+pub(crate) fn folder_of(file: &Path) -> &Path {
     let folder = file
         .parent()
         .filter(|folder| !folder.as_os_str().is_empty());
@@ -197,7 +217,7 @@ fn create_by(
     let chance = RandomState::new().build_hasher().finish();
     let new = &crate::beside(file, &format!(".{chance:016x}"));
     let is_there = |error: &Error| error.kind() == ErrorKind::AlreadyExists;
-    let made = write(new, file, content, to).and_then(|()| match link(new, file) {
+    let made = write(new, file, content, to, None).and_then(|()| match link(new, file) {
         // It is there, or the disk has no links. What gives it the name then would replace one.
         Err(_) => match std::fs::symlink_metadata(file) {
             Ok(_) => Err(ErrorKind::AlreadyExists.into()),
@@ -275,6 +295,14 @@ mod tests {
         std::fs::create_dir_all(taken.join("inside")).unwrap();
         assert!(replace(&taken, b"x", For::Everybody).is_err());
         assert!(!folder.path().join("taken.new").exists());
+    }
+
+    #[test]
+    fn a_time_is_later_than_another() {
+        let at = |s| SystemTime::UNIX_EPOCH + Duration::from_secs(s);
+        assert_eq!(later(at(9), at(8)), None);
+        assert_eq!(later(at(8), at(8)), Some(at(10)));
+        assert_eq!(later(at(3), at(8)), Some(at(10)));
     }
 
     #[test]

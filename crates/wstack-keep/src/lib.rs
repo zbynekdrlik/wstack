@@ -29,15 +29,17 @@
 //! ```
 
 mod replace;
+mod versions;
 
 use std::io::{Error, ErrorKind, Result};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 pub use replace::{For, create, replace};
+pub use versions::{Newest, Unread};
 
 /// When a change is written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +77,10 @@ pub struct Keep {
     written: Option<Vec<u8>>,
     /// The first change that is not written, and the last.
     changed: Option<(Instant, Instant)>,
+    /// What is in the file did not read, and it was not put aside yet.
+    is_damaged: bool,
+    /// When the newest of the other versions' files was written.
+    others: Option<SystemTime>,
 }
 
 impl Keep {
@@ -117,6 +123,8 @@ impl Keep {
                 pace,
                 written,
                 changed,
+                is_damaged: false,
+                others: None,
             },
             found,
         ))
@@ -167,7 +175,11 @@ impl Keep {
                 let why = format!("the state would not be read again: {}", why(&error));
                 Error::new(ErrorKind::InvalidData, why)
             })?;
-            replace(&self.file, &text, For::Everybody)?;
+            if self.is_damaged && self.file.exists() {
+                replace::take_the_place(&self.file, &free_aside(&self.file))?;
+            }
+            self.is_damaged = false;
+            replace::replace_after(&self.file, &text, For::Everybody, self.others)?;
             self.written = Some(text);
         }
         Ok(())
