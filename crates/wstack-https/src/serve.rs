@@ -7,7 +7,7 @@
 //! and an old certificate is shown until a new one is there.
 //!
 //! An application that listens in its own way, or under several names, takes the certificate alone:
-//! [`keep`], [`ByName`] and [`config`].
+//! [`keep`], [`ByName`] and [`config`]. With [`Shared`] it shares its port as [`serve`] does.
 
 mod acme;
 mod certificate;
@@ -18,6 +18,7 @@ pub mod http;
 mod keeper;
 mod kept;
 pub mod sealed;
+mod shared;
 mod state;
 mod store;
 #[cfg(test)]
@@ -27,13 +28,13 @@ mod token;
 pub use certificate::Certificate;
 pub use door::config;
 pub use kept::{ByName, Kept, keep};
+pub use shared::{Shared, Visit, Visitor};
 pub use store::Store;
 pub use token::Token;
 
 use crate::Https;
 use acme::Acme;
 use axum::Router;
-use axum_server::Handle;
 use rustls::crypto::CryptoProvider;
 use state::State;
 use std::convert::Infallible;
@@ -73,6 +74,9 @@ pub fn is_public(name: &str) -> bool {
 }
 
 /// Serves `web` until it is dropped, and tells how that goes whenever it changes.
+///
+/// Other programs of the computer can serve their pages at the same address under their own names,
+/// when they have this part too ([`Shared`]).
 pub async fn serve(
     site: Site,
     store: Store,
@@ -116,8 +120,8 @@ async fn serve_by(
     tell: impl Fn(Https) + Send + Sync + 'static,
 ) -> Infallible {
     let state = Arc::new(State::new(&site.name, tell));
-    let kept = kept::keep_by(acme, site.name, site.no_token, store, &state);
-    door::open(site.address, &Handle::new(), &web, &kept.shown, &state).await
+    let kept = kept::keep_by(acme, site.name.clone(), site.no_token, store, &state);
+    door::open(site.address, &site.name, &web, &kept.shown, &state).await
 }
 
 /// The cryptography of every connection here. rustls advises against ring since 0.23.48, because it

@@ -1,6 +1,7 @@
 //! The part as an application has it: nothing here is asked of the internet.
 
 use axum::Router;
+use axum::extract::ConnectInfo;
 use axum::routing::get;
 use rcgen::{CertificateParams, KeyPair, date_time_ymd};
 use rustls::pki_types::pem::PemObject;
@@ -84,7 +85,7 @@ async fn connect(
         .unwrap()
         .with_root_certificates(trusted)
         .with_no_client_auth();
-    let connection = TcpStream::connect(address).await.unwrap();
+    let connection = TcpStream::connect(address).await?;
     let name = ServerName::try_from(name.to_owned()).unwrap();
     let connector = TlsConnector::from(Arc::new(browser));
     connector.connect(name, connection).await
@@ -195,6 +196,71 @@ async fn whoever_drops_it_can_serve_another_name_at_the_same_address() {
         let gone = tokio::time::timeout(Duration::from_secs(10), gone).await;
         gone.expect("the keeper has ended");
     }
+}
+
+/// Two programs of one computer, each with a page, a name and a certificate of its own.
+#[tokio::test]
+async fn programs_share_a_port_by_the_names_of_their_pages() {
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = free.local_addr().unwrap();
+    drop(free);
+    let folder = Folder::new("shared");
+    let other = "other.example.org";
+    let program = |name: &'static str| {
+        let store = Store::new(&folder.0).also(name);
+        let trust = put(&store, &[name]);
+        let (tell, mut told) = unbounded_channel();
+        let site = Site {
+            name: name.into(),
+            address,
+            app: "tester".into(),
+            no_token: NO_TOKEN.into(),
+        };
+        let page = async move |ConnectInfo(from): ConnectInfo<SocketAddr>| format!("{name} {from}");
+        let web = Router::new().route("/", get(page));
+        let tell = move |https| drop(tell.send(https));
+        let running = tokio::spawn(serve(site, store, web, tell));
+        let ready = async move {
+            let good = |https: &Https| https.until.is_some() && https.error.is_none();
+            until(&mut told, good).await;
+        };
+        (running, trust, ready)
+    };
+    let asked = async |trust: &str, name: &str| {
+        let mut page = connect(address, trust, name).await?;
+        let from = page.get_ref().0.local_addr().unwrap();
+        let question = format!("GET / HTTP/1.1\r\nHost: {name}\r\nConnection: close\r\n\r\n");
+        page.write_all(question.as_bytes()).await?;
+        let mut answer = String::new();
+        page.read_to_string(&mut answer).await?;
+        // The page knows where its visitor is, whoever has the port.
+        let right = answer.ends_with(&format!("\r\n\r\n{name} {from}"));
+        right.then_some(()).ok_or(std::io::Error::other(answer))
+    };
+    // A port that is free for a moment is no error here.
+    let answers = async |trust: &str, name: &str| {
+        let begun = std::time::Instant::now();
+        while let Err(e) = asked(trust, name).await {
+            assert!(begun.elapsed() < Duration::from_secs(10), "{name}: {e}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let (first, of_first, ready) = program(NAME);
+    ready.await;
+    answers(&of_first, NAME).await;
+    let (_second, of_second, ready) = program(other);
+    ready.await;
+    answers(&of_second, other).await;
+    answers(&of_first, NAME).await;
+    // An old page of the first one is no reason to stay: its program ends.
+    let _open = connect(address, &of_first, NAME).await.unwrap();
+    first.abort();
+    answers(&of_second, other).await;
+    // It comes back, and now the other one has the port.
+    let (_first, of_first, ready) = program(NAME);
+    ready.await;
+    answers(&of_first, NAME).await;
+    answers(&of_second, other).await;
 }
 
 #[tokio::test]

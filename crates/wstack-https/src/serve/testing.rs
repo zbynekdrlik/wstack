@@ -10,6 +10,7 @@ use axum::Router;
 use rcgen::{CertificateParams, KeyPair};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, ServerName};
+use rustls::{ClientConfig, ClientConnection, RootCertStore};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -64,20 +65,58 @@ pub fn good_for(days: u64) -> Certificate {
     Certificate::read(certificate(&[NAME], now() + days * DAY), NAME).unwrap()
 }
 
-/// Connects like a browser that trusts only `pem`.
+/// A port that nobody has.
+pub fn free() -> SocketAddr {
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    free.local_addr().unwrap()
+}
+
+/// Connects like a browser that trusts only `pem`, once somebody listens there.
 pub async fn connect(address: SocketAddr, pem: &str) -> Result<TlsStream<TcpStream>, String> {
-    let mut trusted = rustls::RootCertStore::empty();
+    connect_to(NAME, address, pem).await
+}
+
+pub async fn connect_to(
+    name: &'static str,
+    address: SocketAddr,
+    pem: &str,
+) -> Result<TlsStream<TcpStream>, String> {
+    let mut trusted = RootCertStore::empty();
     let trust = CertificateDer::from_pem_slice(pem.as_bytes()).unwrap();
     trusted.add(trust).unwrap();
-    let browser = rustls::ClientConfig::builder_with_provider(Arc::new(provider()))
+    let connection = reached(address).await;
+    let name = ServerName::try_from(name).unwrap();
+    let connected = TlsConnector::from(browser(trusted)).connect(name, connection);
+    connected.await.map_err(|e| e.to_string())
+}
+
+fn browser(trusted: RootCertStore) -> Arc<ClientConfig> {
+    let browser = ClientConfig::builder_with_provider(Arc::new(provider()))
         .with_safe_default_protocol_versions()
         .unwrap()
         .with_root_certificates(trusted)
         .with_no_client_auth();
-    let connection = TcpStream::connect(address).await.unwrap();
-    let name = ServerName::try_from(NAME).unwrap();
-    let connected = TlsConnector::from(Arc::new(browser)).connect(name, connection);
-    connected.await.map_err(|e| e.to_string())
+    Arc::new(browser)
+}
+
+/// The first that a browser says when it wants `name`.
+pub fn hello(name: &'static str) -> Vec<u8> {
+    let name = ServerName::try_from(name).unwrap();
+    let mut asks = ClientConnection::new(browser(RootCertStore::empty()), name).unwrap();
+    let mut hello = Vec::new();
+    asks.write_tls(&mut hello).unwrap();
+    hello
+}
+
+pub async fn reached(address: SocketAddr) -> TcpStream {
+    let begun = std::time::Instant::now();
+    loop {
+        match TcpStream::connect(address).await {
+            Ok(connection) => return connection,
+            Err(e) => assert!(begun.elapsed().as_secs() < 10, "{e}"),
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
 }
 
 /// Serves something on the loopback for as long as the test runs. Returns its address.

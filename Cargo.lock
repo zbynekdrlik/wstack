@@ -82,15 +82,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "arc-swap"
-version = "1.9.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "84a22b5d51209f6de83d37a0b33d320acb8da88823e42a94c075140708f032a5"
-dependencies = [
- "rustversion",
-]
-
-[[package]]
 name = "argon2"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -295,28 +286,6 @@ dependencies = [
  "tower-layer",
  "tower-service",
  "tracing",
-]
-
-[[package]]
-name = "axum-server"
-version = "0.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b1df331683d982a0b9492b38127151e6453639cd34926eb9c07d4cd8c6d22bfc"
-dependencies = [
- "arc-swap",
- "bytes",
- "either",
- "fs-err",
- "http",
- "http-body",
- "hyper",
- "hyper-util",
- "pin-project-lite",
- "rustls",
- "rustls-pki-types",
- "tokio",
- "tokio-rustls",
- "tower-service",
 ]
 
 [[package]]
@@ -987,16 +956,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
-]
-
-[[package]]
-name = "fs-err"
-version = "3.3.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8facec013726209d526295c247544b8a279dc184aaa6e483c7d3903c20ee1f0f"
-dependencies = [
- "autocfg",
- "tokio",
 ]
 
 [[package]]
@@ -2029,7 +1988,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "listen-page"
-version = "0.30.1"
+version = "0.31.0"
 dependencies = [
  "futures-util",
  "gloo-net",
@@ -2080,7 +2039,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "login-page"
-version = "0.30.1"
+version = "0.31.0"
 dependencies = [
  "futures-util",
  "gloo-timers",
@@ -2093,7 +2052,7 @@ dependencies = [
 
 [[package]]
 name = "look-page"
-version = "0.30.1"
+version = "0.31.0"
 dependencies = [
  "leptos",
  "wstack-look",
@@ -2521,7 +2480,7 @@ dependencies = [
 
 [[package]]
 name = "parts-page"
-version = "0.30.1"
+version = "0.31.0"
 dependencies = [
  "leptos",
  "wstack-look",
@@ -3296,7 +3255,7 @@ dependencies = [
 
 [[package]]
 name = "serve-pages"
-version = "0.30.1"
+version = "0.31.0"
 dependencies = [
  "aide",
  "axum",
@@ -3479,7 +3438,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "state-page"
-version = "0.30.1"
+version = "0.31.0"
 dependencies = [
  "leptos",
  "schemars",
@@ -4139,7 +4098,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "view-page"
-version = "0.30.1"
+version = "0.31.0"
 dependencies = [
  "leptos",
  "web-sys",
@@ -4543,10 +4502,9 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "wstack-https"
-version = "0.30.1"
+version = "0.31.0"
 dependencies = [
  "axum",
- "axum-server",
  "base64 0.23.1",
  "bytes",
  "http-body-util",
@@ -4561,6 +4519,7 @@ dependencies = [
  "time",
  "tokio",
  "tokio-rustls",
+ "tower-service",
  "tracing",
  "windows",
  "x509-parser",
@@ -4568,14 +4527,14 @@ dependencies = [
 
 [[package]]
 name = "wstack-install"
-version = "0.30.1"
+version = "0.31.0"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
 name = "wstack-listen"
-version = "0.30.1"
+version = "0.31.0"
 dependencies = [
  "js-sys",
  "opus",
@@ -4586,7 +4545,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-login"
-version = "0.30.1"
+version = "0.31.0"
 dependencies = [
  "argon2",
  "axum",
@@ -4608,7 +4567,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-look"
-version = "0.30.1"
+version = "0.31.0"
 dependencies = [
  "js-sys",
  "leptos",
@@ -4618,7 +4577,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-page"
-version = "0.30.1"
+version = "0.31.0"
 dependencies = [
  "axum",
  "http-body-util",
@@ -4628,7 +4587,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-state"
-version = "0.30.1"
+version = "0.31.0"
 dependencies = [
  "aide",
  "axum",
@@ -4653,7 +4612,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-tray"
-version = "0.30.1"
+version = "0.31.0"
 dependencies = [
  "arboard",
  "gtk",
@@ -4674,7 +4633,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-view"
-version = "0.30.1"
+version = "0.31.0"
 dependencies = [
  "axum",
  "bytes",

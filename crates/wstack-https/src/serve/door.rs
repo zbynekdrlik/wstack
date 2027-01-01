@@ -4,11 +4,12 @@
 use crate::Https;
 use crate::serve::certificate::Certificate;
 use crate::serve::provider;
+use crate::serve::shared::{Shared, Visit};
 use crate::serve::state::State;
 use axum::Router;
-use axum_server::Handle;
-use axum_server::tls_rustls::{RustlsConfig, bind_rustls};
-use hyper_util::rt::TokioTimer;
+use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
+use hyper_util::server::conn::auto::Builder;
+use hyper_util::service::TowerToHyperService;
 use rustls::ServerConfig;
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
@@ -17,10 +18,14 @@ use std::future::pending;
 use std::net::SocketAddr;
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
-use tracing::{info, warn};
+use tokio::task::JoinSet;
+use tokio::time::timeout;
+use tokio_rustls::TlsAcceptor;
+use tower_service::Service;
+use tracing::{debug, warn};
 
-/// After a failure, usually because another program has the port.
-const AGAIN: Duration = Duration::from_secs(60);
+/// For a handshake. Whoever never ends it would keep the connection for good.
+const HANDSHAKE: Duration = Duration::from_secs(10);
 
 /// For the head of a request; whoever never ends it would keep the connection for good. It runs
 /// between two requests as well, and the tunnel keeps a connection for 90 seconds that it may
@@ -51,37 +56,59 @@ impl ResolvesServerCert for Shown {
     }
 }
 
-/// Serves `web` at `address` until it is dropped. `handle` knows where that is.
-pub async fn open<T: Fn(Https)>(
+/// Serves `web` at `address` under `name` until it is dropped.
+pub async fn open(
     address: SocketAddr,
-    handle: &Handle<SocketAddr>,
+    name: &str,
     web: &Router,
     shown: &Arc<Shown>,
-    state: &State<T>,
+    state: &Arc<State<impl Fn(Https) + Send + Sync + 'static>>,
 ) -> Infallible {
-    loop {
-        let opened = async {
-            if let Some(address) = handle.listening().await {
-                info!(%address, "the page is served over HTTPS");
-                state.port(None);
-            }
-            pending::<Infallible>().await
-        };
-        let served = tokio::select! {
-            served = listen(address, handle, web, shown) => served,
-            never = opened => match never {},
-        };
-        let why = served
-            .err()
-            .map_or("it has ended".into(), |e| e.to_string());
-        let why = format!(
-            "the page is not served over HTTPS, port {}: {why}",
-            address.port()
-        );
-        if state.port(Some(why.clone())) {
+    let tls = match config(shown.clone()) {
+        Ok(config) => TlsAcceptor::from(Arc::new(config)),
+        Err(e) => {
+            state.port(Some(e.to_string()));
+            pending().await
+        }
+    };
+    let told = Arc::clone(state);
+    let tell = move |why: Option<String>| {
+        let port = address.port();
+        let why = why.map(|why| format!("the page is not served over HTTPS, port {port}: {why}"));
+        if let (true, Some(why)) = (told.port(why.clone()), why) {
             warn!("{why}");
         }
-        tokio::time::sleep(AGAIN).await;
+    };
+    let mut shared = Shared::open(address, vec![name.into()], |_, _| true, tell);
+    let mut running = JoinSet::new();
+    loop {
+        tokio::select! {
+            visit = shared.accept() => {
+                running.spawn(answer(visit, tls.clone(), web.clone()));
+            }
+            Some(_) = running.join_next() => {}
+        }
+    }
+}
+
+/// One connection, until it ends.
+async fn answer(visit: Visit, tls: TlsAcceptor, web: Router) {
+    let from = visit.from;
+    let stream = match timeout(HANDSHAKE, tls.accept(visit.stream)).await {
+        Ok(Ok(stream)) => stream,
+        failed => {
+            debug!(%from, "no handshake: {failed:?}");
+            return;
+        }
+    };
+    let mut web = web.into_make_service_with_connect_info::<SocketAddr>();
+    let Ok(web) = web.call(from).await;
+    let mut server = Builder::new(TokioExecutor::new()).http1_only();
+    let mut http = server.http1();
+    http.timer(TokioTimer::new()).header_read_timeout(HEAD);
+    let (stream, web) = (TokioIo::new(stream), TowerToHyperService::new(web));
+    if let Err(e) = server.serve_connection_with_upgrades(stream, web).await {
+        debug!(%from, "a connection ended: {e}");
     }
 }
 
@@ -99,24 +126,6 @@ pub fn config(certificates: Arc<dyn ResolvesServerCert>) -> Result<ServerConfig,
     // The live values of a page come over a WebSocket, which begins as HTTP/1.1.
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
     Ok(config)
-}
-
-/// Ends only with an error.
-async fn listen(
-    address: SocketAddr,
-    handle: &Handle<SocketAddr>,
-    web: &Router,
-    shown: &Arc<Shown>,
-) -> std::io::Result<()> {
-    let config = config(shown.clone()).map_err(std::io::Error::other)?;
-    let web = web
-        .clone()
-        .into_make_service_with_connect_info::<SocketAddr>();
-    let rustls = RustlsConfig::from_config(Arc::new(config));
-    let mut server = bind_rustls(address, rustls).handle(handle.clone());
-    let mut http = server.http_builder().http1();
-    http.timer(TokioTimer::new()).header_read_timeout(HEAD);
-    server.serve(web).await
 }
 
 #[cfg(test)]

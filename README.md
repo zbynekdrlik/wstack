@@ -6,14 +6,14 @@ An application takes a part by a tag, and of the part only the half that it need
 
 ```toml
 # the server
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.30.1", features = ["serve"] }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.31.0", features = ["serve"] }
 # the page, compiled to WebAssembly
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.30.1" }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.31.0" }
 ```
 
 | Part | Without a feature | Features |
 |---|---|---|
-| `wstack-https` | `Https`, how it stands with the public name | `serve`: listens, gets the certificate from Let's Encrypt by a record at Cloudflare, renews it |
+| `wstack-https` | `Https`, how it stands with the public name | `serve`: listens, gets the certificate from Let's Encrypt by a record at Cloudflare, renews it, and shares the port with other programs of the computer |
 | `wstack-page` | gives a browser the page that Trunk built and the program carries: what kind each file is, how long it is kept, and a loader that says when the program did not come | |
 | `wstack-listen` | the rules of when a page plays, connects and gives up | `encode` (server): an Opus packet of 20 ms of sound; `send` (server): no page falls behind or stays for ever; `play` (page): the player with its volume and limiter |
 | `wstack-login` | what the two halves say to each other | `serve`: the PINs, the logins, and a guard that makes guessing slow; `page`: logs in and out, and asks who is in |
@@ -36,6 +36,8 @@ let store = wstack_https::Store::new(&data.join("tls"));
 // It never ends; whoever drops it ends it.
 wstack_https::serve(site, store, router, |https| status.set(https)).await;
 ```
+
+Several programs of one computer can do this at the same port, each under its own name. There is nothing to configure: whoever has the port passes on, before the handshake, who asks for the name of another one, so every key stays with its program, and each page knows where its visitor is. When the program with the port ends, another one takes it at once; whoever it passed on has to connect anew. All of them need this part from 0.31.0 on, and on Windows each needs the port open in the firewall, because any of them can have it. A tunnel that leads to the port has to ask for the name of the page (`originServerName` of cloudflared): with `localhost` or an address it gets the program that has the port just then.
 
 The page is a part of the program, so that both are always of one version:
 
@@ -80,6 +82,21 @@ let of = |name: &str, store| {
 let names = vec![of("page.example.org", store.clone()), of("old.example.org", store.also("old.example.org"))];
 // rustls's own configuration, for any listener.
 let config = wstack_https::config(Arc::new(wstack_https::ByName(names)))?;
+```
+
+The port too can be shared by whoever listens by themselves:
+
+```rust
+// The function is asked for everybody who comes, with where they are and which address they
+// reached, and the last one is told why nobody gets in, or `None`.
+let allow = |from: SocketAddr, to: SocketAddr| !refused.contains(to.ip());
+let names = vec!["page.example.org".into()];
+let mut port = wstack_https::Shared::open(address, names, allow, |why| status.port(why));
+loop {
+    // Before the handshake. `visit.stream` is for a `tokio_rustls::TlsAcceptor` with `config`.
+    let visit = port.accept().await;
+    tokio::spawn(answer(visit.stream, visit.from));
+}
 ```
 
 A page that has to open on an iPad with iOS 12 too takes `store.for_old_devices()`: a certificate that such a device would not trust is then shown only when the one before ends.
