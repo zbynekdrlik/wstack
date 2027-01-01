@@ -559,7 +559,7 @@ Describe 'Install-App' {
         It 'does not blame a version for what the one before cannot do any more either' {
             # Something outside of both went away meanwhile.
             Mock -ModuleName Wstack.Install Use-Version { $global:runs = $Version; $global:notHeard = '0.1.0', '0.2.0' }
-            { Install-App $bundle $app.Root $me } | Should -Throw '0.2.0*it is not heard'
+            { Install-App $bundle $app.Root $me } | Should -Throw '*0.2.0*it is not heard'
             $log = Get-Content (Join-Path $app.Root 'logs/install.log') -Raw
             $log | Should -Match 'nor does the one before: .*0\.1\.0 .*it is not heard'
             $log | Should -Not -Match 'works again'
@@ -567,7 +567,7 @@ Describe 'Install-App' {
         }
         It 'skips one that cannot do what the one before can' {
             $global:notHeard = @('0.2.0')
-            { Install-App $bundle $app.Root $me } | Should -Throw '0.2.0*it is not heard'
+            { Install-App $bundle $app.Root $me } | Should -Throw '*0.2.0*it is not heard'
             Get-Content (Join-Path $app.Root 'logs/install.log') -Raw | Should -Match '0\.1\.0 works again'
             Get-NotedVersion $app 'skip.txt' | Should -Be '0.2.0'
         }

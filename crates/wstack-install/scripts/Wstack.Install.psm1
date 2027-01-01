@@ -611,7 +611,7 @@ function Stop-App($App, [switch]$All) {
     if (-not $ours) { return }
     if ($App.BeforeStop) {
         try {
-            & $App.BeforeStop $App | Out-Null
+            $App.Before = & $App.BeforeStop $App
         } catch {
             # It may hang, or be a version that does not know the question.
             Write-InstallLog $App "before the stop: $($_.Exception.Message)"
@@ -724,12 +724,15 @@ function Install-App([string]$Source, [string]$Root = '', [string]$User = '') {
             $isStarted = $true
         } catch {
             $why = $_
+            # The next stop asks the version that does not work.
+            $before = $app.Before
             Write-InstallLog $app "$version is not installed: $($why.Exception.Message)"
             if ($previous -and $previous -ne $version -and (Test-Path (Get-VersionFolder $app $previous))) {
                 Write-InstallLog $app "going back to $previous"
                 Stop-App $app
                 Remove-Brought $app
                 $old = Read-Installed $app $previous
+                $old.Before = $before
                 Receive-Files $old
                 Use-Version $old $previous
                 $running = $old
