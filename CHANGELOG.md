@@ -2,6 +2,10 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.40.0
+
+- `wstack-state`: `Remote::start_at` connects a page to a door that is not at `/api/v1`, for a server with several states and a door for each (#109). Nothing to do.
+
 ## 0.39.0
 
 - `wstack-mixer`: who began to listen to a place could hear the end of the count that was made for somebody before (#107). `Taps::sound` is a map now: it gives with each place the number of the wish with which it began to be wanted, and a `Block` has to say it as `wish`. What to do: a mixer that sends sound keeps that number with the place, hands it along to where the blocks are made, and puts it into each block; numbers of its own for the same purpose can go. It is not to put the newest number into a block that was made before. `false` from `Desk::sound` can mean now that only this number is over, so whoever stops a place for it must not stop a newer one. The number stays over a new list, and no new `Job::Wanted` comes then: it is not to be lost with the strips, and a mixer whose count begins anew with a list leaves out by itself what it made before. A mixer that sends no sound and surfaces have nothing to do, and older surfaces understand the new mixer.

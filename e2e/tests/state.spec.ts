@@ -352,6 +352,37 @@ test('a page of an older version loads itself anew, and only once', async ({ pag
   expect(loads).toBe(2);
 });
 
+test('a page follows a door that is not at the root, and comes back to it', async ({ page, server }) => {
+  const second = `${server.address}/state/show/two/`;
+  let loads = 0;
+  page.on('load', () => loads++);
+  await page.goto(second);
+  await expect(told(page, 'Percent')).toHaveText('20');
+  await expect(told(page, 'Away')).toHaveText('false');
+  await expect(told(page, 'Place')).toHaveText('two');
+  await press(page, '40 %');
+  await expect(told(page, 'Percent')).toHaveText('40');
+  // The lamp at the root is another one.
+  expect(await server.light()).toMatchObject({ percent: 50, by: null });
+  await server.set(70);
+  await page.waitForTimeout(500);
+  await expect(told(page, 'Percent')).toHaveText('40');
+  // Another version is there.
+  expect(loads).toBe(1);
+  await page.route('**/show/two/api/status', async (route) => {
+    const isThere = await server.light().catch(() => null);
+    await (isThere ? route.fulfill({ json: { version: '99.0.0' } }) : route.abort());
+  });
+  await server.stop();
+  await server.start();
+  await expect.poll(() => loads).toBe(2);
+  expect(page.url()).toBe(second);
+  await expect(told(page, 'Version')).toHaveText('99.0.0');
+  await expect(told(page, 'Percent')).toHaveText('20');
+  await page.waitForTimeout(1500);
+  expect(loads).toBe(2);
+});
+
 test('who has to sign in again gets the page for it', async ({ page, server }) => {
   await open(page, server);
   let isSignedIn = false;

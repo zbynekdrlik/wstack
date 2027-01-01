@@ -15,10 +15,18 @@ use wstack_state::{Body, Change, Done, Door, Failed, Link, Outcome, Request, Wat
 
 use lamp::{Command, Lamp, Light, Warning, Why};
 
-/// The door in front of everything else.
+/// The door in front of everything else, and that of a second lamp at `/show/two/api/v1`.
 pub fn router(beside: Router) -> Router {
+    lamp(
+        50,
+        "hall",
+        beside.nest("/show/two", lamp(20, "two", Router::new())),
+    )
+}
+
+fn lamp(percent: u8, place: &'static str, beside: Router) -> Router {
     let (link, requests) = Link::new();
-    tokio::spawn(own(requests));
+    tokio::spawn(own(percent, requests));
     // The name under which the test of a page that is not secure opens it.
     let door = Door::new(link).domains(&["pages.test"]);
     let set = async |Shared(door): Shared<Door<Lamp>>, who: Who, Body(command): Body<Command>| {
@@ -27,15 +35,15 @@ pub fn router(beside: Router) -> Router {
     let own = ApiRouter::new()
         .api_route("/set", post(set).put(set))
         .with_state(door.clone());
-    let status = Json(json!({"version": env!("CARGO_PKG_VERSION"), "state": "on", "box": "hall"}));
+    let status = Json(json!({"version": env!("CARGO_PKG_VERSION"), "state": "on", "box": place}));
     let beside = beside.route("/api/status", get(async move || status));
     door.router(Info::default(), own, beside)
 }
 
-async fn own(mut requests: mpsc::Receiver<Request<Lamp>>) {
+async fn own(percent: u8, mut requests: mpsc::Receiver<Request<Lamp>>) {
     let mut light = Light {
         rev: 1,
-        percent: 50,
+        percent,
         by: None,
     };
     let (changes, _) = broadcast::channel(16);

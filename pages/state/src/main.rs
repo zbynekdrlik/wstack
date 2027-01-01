@@ -32,12 +32,22 @@ fn told(answer: &Answer<Lamp>) -> String {
 
 #[component]
 fn Shown() -> impl IntoView {
-    let remote = Remote::<Lamp>::start(Page {
+    let page = |status| Page {
         client: concat!("page ", env!("CARGO_PKG_VERSION")).into(),
         version: env!("CARGO_PKG_VERSION"),
-        status: "/api/status",
+        status,
         words,
-    });
+    };
+    // The server has more than one lamp: `/state/show/two/` is the page of `/show/two/api/v1`.
+    let path = window().location().pathname().unwrap_or_default();
+    let remote = match path.strip_prefix("/state/show/") {
+        Some(rest) => {
+            let show = format!("/show/{}", rest.trim_end_matches('/'));
+            let status = format!("{show}/api/status").leak();
+            Remote::<Lamp>::start_at(&format!("{show}/api/v1"), page(status))
+        }
+        None => Remote::<Lamp>::start(page("/api/status")),
+    };
     let answer = RwSignal::new(String::new());
     let percent = remote.show(|light| light.percent);
     let by = remote.show(|light| light.by.clone());
