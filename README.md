@@ -222,6 +222,7 @@ while let Some(job) = jobs.blocking_recv() {
         Job::List(list) => {}                    // from now on these strips
         Job::Step(step) => step.done(),          // all writes in one block of sound
         Job::Ramp(ramp) => ramp.started(),       // `Level::on_the_way` says where it is when
+        Job::Play(play) => {}                    // a surface plays into a strip, see below
         Job::Wanted(wanted) => {}                // which sounds and levels somebody wants
     }
 }
