@@ -136,6 +136,8 @@ async fn what_the_answers_mean() {
         (404, None, "", Sent::Gone),
         (410, None, "", Sent::Gone),
         (429, Some("60"), "", Sent::Later(minute)),
+        // Microsoft's, for one that sends too many.
+        (406, Some("60"), "", Sent::Later(minute)),
         (500, None, "", Sent::Later(None)),
         (503, Some("tomorrow"), "", Sent::Later(None)),
         (
@@ -352,4 +354,26 @@ fn a_device_as_a_browser_writes_it() {
         format!("{device:?} {:?}", device.keys),
         "Device(..) Keys(..)"
     );
+}
+
+#[test]
+fn programs_that_begin_together_have_the_same_key() {
+    for _ in 0..50 {
+        let folder = tempfile::tempdir().unwrap();
+        let file = &folder.path().join("push.key");
+        let begin = &std::sync::Barrier::new(8);
+        let keys: Vec<String> = std::thread::scope(|scope| {
+            let programs = [(); 8].map(|()| {
+                scope.spawn(|| {
+                    begin.wait();
+                    Key::open(file).unwrap().public()
+                })
+            });
+            programs.map(|program| program.join().unwrap()).into()
+        });
+        assert!(keys.iter().all(|key| *key == keys[0]), "{keys:?}");
+        assert_eq!(Key::open(file).unwrap().public(), keys[0]);
+        // Nothing is left beside it.
+        assert_eq!(folder.path().read_dir().unwrap().count(), 1);
+    }
 }

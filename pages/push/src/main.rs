@@ -36,6 +36,8 @@ fn Page() -> impl IntoView {
     let trouble = move || bell.trouble().get().map(|trouble| format!("{trouble:?}"));
     view! {
         <button aria-label="Notifications" on:click=move |_| bell.press()>{says}</button>
+        // As before a logout: also while something else is still on its way.
+        <button on:click=move |_| leptos::task::spawn_local(bell.leave())>"LEAVE"</button>
         <p aria-label="Trouble">{trouble}</p>
         <Show when=move || install.offered()>
             <button on:click=move |_| install.press()>"INSTALL"</button>

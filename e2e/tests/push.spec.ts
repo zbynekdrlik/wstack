@@ -155,6 +155,124 @@ test.describe('the switch', () => {
     await expect(trouble(page)).toHaveText('Server');
   });
 
+  test('leaving holds, whatever was still on its way', async ({ page, context }) => {
+    await context.grantPermissions(['notifications']);
+    await service(page);
+    await page.goto('/push/');
+    const leave = page.getByRole('button', { name: 'LEAVE' });
+    /** Holds the next request there until it is let go. */
+    const hold = async (what: string) => {
+      let go = () => {};
+      const until = new Promise<void>((resolve) => (go = resolve));
+      const came = new Promise<void>((resolve) =>
+        page.route(what, async (route) => {
+          resolve();
+          await until;
+          await route.continue();
+          await page.unroute(what);
+        }),
+      );
+      return { go, came };
+    };
+    const isOff = async () => {
+      // Long enough for what was held to do its harm.
+      await page.waitForTimeout(500);
+      await expect(bell(page)).toHaveText('Off');
+      expect(await endpoint(page)).toBeNull();
+      expect(await page.evaluate(() => localStorage.getItem('wstack-push'))).toBeNull();
+    };
+
+    // While a press waits for the key, and while the server is told.
+    for (const what of ['/push-key', '/push-keep']) {
+      const held = await hold(what);
+      await bell(page).click();
+      await held.came;
+      await leave.click();
+      await expect(bell(page)).toHaveText('Off');
+      held.go();
+      await isOff();
+    }
+    // While an opening does.
+    for (const what of ['/push-key', '/push-keep']) {
+      await bell(page).click();
+      await expect(bell(page)).toHaveText('On');
+      const on = await endpoint(page);
+      const held = await hold(what);
+      await page.reload();
+      await held.came;
+      await leave.click();
+      await expect(bell(page)).toHaveText('Off');
+      held.go();
+      await isOff();
+      await expect.poll(() => has(page, on)).toBe(false);
+    }
+    // While the browser asks the person.
+    await page.evaluate(() => {
+      const asked = new Promise<NotificationPermission>((resolve) =>
+        addEventListener('allow', () => resolve('granted'), { once: true }),
+      );
+      Notification.requestPermission = () => asked;
+    });
+    await bell(page).click();
+    await leave.click();
+    await expect(bell(page)).toHaveText('Off');
+    await page.evaluate(() => dispatchEvent(new Event('allow')));
+    await isOff();
+    // And what is pressed after it counts.
+    await bell(page).click();
+    await expect(bell(page)).toHaveText('On');
+  });
+
+  test('a server that never answers holds nobody', async ({ page, context }) => {
+    await context.grantPermissions(['notifications']);
+    await service(page);
+    await page.goto('/push/');
+    await bell(page).click();
+    await expect(bell(page)).toHaveText('On');
+    await page.route('/push-forget', () => {});
+    await bell(page).click();
+    await expect(bell(page)).toHaveText('Changing');
+    await expect(bell(page)).toHaveText('Off', { timeout: 15_000 });
+    await page.route('/push-key', () => {});
+    await bell(page).click();
+    await expect(trouble(page)).toHaveText('Server', { timeout: 15_000 });
+    await expect(bell(page)).toHaveText('Off');
+  });
+
+  test('asks nobody at an opening when the permission was taken back', async ({ page, context }) => {
+    await context.grantPermissions(['notifications']);
+    await service(page);
+    await page.goto('/push/');
+    await bell(page).click();
+    await expect(bell(page)).toHaveText('On');
+    await put(page, 'service', null);
+    await page.addInitScript(() => {
+      Object.defineProperty(Notification, 'permission', { get: () => 'default' });
+    });
+    await page.reload();
+    await expect(bell(page)).toHaveText('Off');
+    await expect(trouble(page)).toBeEmpty();
+    expect(await endpoint(page)).toBeNull();
+  });
+
+  test('can be pressed again when the worker did not come', async ({ page, context }) => {
+    await context.grantPermissions(['notifications']);
+    await service(page);
+    await page.addInitScript(() => {
+      const real = ServiceWorkerContainer.prototype.register;
+      let n = 0;
+      ServiceWorkerContainer.prototype.register = function (...how) {
+        return n++ ? real.apply(this, how) : Promise.reject(new TypeError('503'));
+      };
+    });
+    await page.goto('/push/');
+    await expect(bell(page)).toHaveText('Off');
+    await expect(trouble(page)).toHaveText('Browser');
+    await bell(page).click();
+    await expect(bell(page)).toHaveText('On');
+    await expect(trouble(page)).toBeEmpty();
+  });
+
   test('says that the browser was told to refuse', async ({ page }) => {
     await page.addInitScript(() => {
       Object.defineProperty(Notification, 'permission', { get: () => 'denied' });
@@ -223,31 +341,29 @@ test.describe('the worker', () => {
     return { send, worker };
   }
 
-  const shown = (worker: Worker) =>
-    worker.evaluate(async () => {
-      const self = globalThis as unknown as { registration: ServiceWorkerRegistration };
-      const notes = await self.registration.getNotifications();
-      return notes.map((n) => ({
-        title: n.title, body: n.body, tag: n.tag, icon: n.icon, stays: n.requireInteraction, open: n.data.open,
-      }));
-    });
+  /** What the worker gave the browser to show. To ask for the list at once would take away what is not in it yet. */
+  const shown = (worker: Worker) => worker.evaluate(() => (globalThis as any).shown as unknown[]);
 
   test('shows what was sent, and something when it cannot be read', async ({ page, context }) => {
     const { send, worker } = await open(page, context);
-    const icon = new URL('/push/icon.png', page.url()).href;
+    await worker.evaluate(() => {
+      const self = globalThis as any;
+      self.shown = [];
+      const real = self.registration.showNotification;
+      self.registration.showNotification = async function (title: string, how: any) {
+        await real.call(this, title, how);
+        const { body, tag, renotify, icon, requireInteraction, data } = how;
+        self.shown.push([title, body, tag, renotify, icon, requireInteraction, data.open]);
+      };
+    });
+    const icon = '/push/icon.png';
     await send(JSON.stringify({ title: 'A clip', text: 'Look', tag: 'one', stays: true, open: '/push/#/7' }));
-    const first = { title: 'A clip', body: 'Look', tag: 'one', icon, stays: true, open: '/push/#/7' };
-    await expect.poll(() => shown(worker)).toEqual([first]);
-    // The same tag takes its place.
-    await send(JSON.stringify({ title: 'A clip', text: 'Done', tag: 'one', stays: false }));
-    const second = { title: 'A clip', body: 'Done', tag: 'one', icon, stays: false, open: undefined };
-    await expect.poll(() => shown(worker)).toEqual([second]);
+    await expect.poll(() => shown(worker)).toEqual([['A clip', 'Look', 'one', true, icon, true, '/push/#/7']]);
     for (const [n, unread] of ['not json', 'null', '{}'].entries()) {
       await send(unread);
       await expect.poll(async () => (await shown(worker)).length).toBe(n + 2);
+      expect((await shown(worker)).at(-1)).toEqual(['Example', '', undefined, false, icon, false, undefined]);
     }
-    const names = (await shown(worker)).map((note) => note.title);
-    expect(names.filter((name) => name === 'Example')).toHaveLength(3);
   });
 
   /** A press, without the person that the browser wants for bringing a window forward. */
@@ -260,11 +376,11 @@ test.describe('the worker', () => {
         return this;
       };
       self.clients.openWindow = async (address: string) => void did.push(new URL(address).href);
-      await self.registration.showNotification('n', { data: { open } });
-      const [notification] = (await self.registration.getNotifications()).slice(-1);
       const waits: Promise<unknown>[] = [];
-      const event = new self.NotificationEvent('notificationclick', { notification });
-      event.waitUntil = (what: Promise<unknown>) => waits.push(what);
+      const event = Object.assign(new Event('notificationclick'), {
+        notification: { close: () => {}, data: { open } },
+        waitUntil: (what: Promise<unknown>) => waits.push(what),
+      });
       self.dispatchEvent(event);
       await Promise.all(waits);
       return did;
@@ -280,7 +396,15 @@ test.describe('the worker', () => {
     await expect(page).toHaveURL('/push/#/clip-7');
     // What stands after # does not load it again.
     await expect(page).toHaveTitle('the same page');
+    // The browser tells a worker only where a page was opened, and the person has moved on.
+    await page.reload();
+    await expect(bell(page)).toHaveText('Off');
+    await page.evaluate(() => (document.title = 'the same page'));
+    await page.evaluate(() => void (location.hash = '/clip-9'));
+    await expect(page).toHaveURL('/push/#/clip-9');
     expect(await press(worker, '/push/#/clip-7')).toEqual(['forward']);
+    await expect(page).toHaveURL('/push/#/clip-7');
+    await expect(page).toHaveTitle('the same page');
 
     await page.goto('/look/');
     for (const [open, opened] of [
