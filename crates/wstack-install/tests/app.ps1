@@ -8,6 +8,7 @@
         @{ Task = 'stays'; Exe = 'sample-stays.exe'; Stays = $true; Listens = 'Any' }
         @{ Task = 'icon'; Exe = 'sample-icon.exe'; Always = $false; End = '--end' }
     )
+    Others = @('sample-record.exe')
     Folders = @{ 'logs' = 'Users'; 'wall' = 'Users'; 'placed\state' = 'Users'; 'tls' = 'User'; 'config.toml' = 'Users' }
     Files = @{ 'config.toml' = 'config.default.toml'; 'wall' = 'scenes' }
     Port = @{ File = 'config.toml'; Default = 8999 }

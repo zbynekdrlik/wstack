@@ -33,7 +33,7 @@ function Wait-Until([string]$What, [scriptblock]$Is, [int]$Seconds = 30) {
 function New-Bundle([string]$Version) {
     $folder = Join-Path $work "bundle $Version"
     New-Item -ItemType Directory -Force (Join-Path $folder 'scenes') | Out-Null
-    foreach ($name in 'sample', 'sample-placed', 'sample-stays', 'sample-icon') { Copy-Item $Program "$folder\$name.exe" }
+    foreach ($name in 'sample', 'sample-placed', 'sample-stays', 'sample-icon', 'sample-record', 'sample-old') { Copy-Item $Program "$folder\$name.exe" }
     Copy-Item (Join-Path $PSScriptRoot 'app.ps1') $folder
     Set-Content "$folder\config.default.toml" 'port = 8999'
     Set-Content "$folder\scenes\first.toml" "of $Version"
@@ -80,6 +80,10 @@ try {
     Write-Host '=== A new version'
     Set-Content "$root\config.toml" "port = 8999`n# mine"
     $stays = (Get-One 'sample-stays').Process.Id
+    # Somebody has started these by hand, and the application names only the first.
+    $record = Start-Process "$root\app\1.0.0\sample-record.exe" -PassThru
+    Start-Process "$root\app\1.0.0\sample-old.exe"
+    Wait-Until 'both run' { (Get-One 'sample-record') -and (Get-One 'sample-old') }
     Remove-Item "$root\logs\stopped.log", "$root\logs\icon.log" -ErrorAction SilentlyContinue
     Assert ((Install (New-Bundle '1.1.0')) -eq 0) 'it is installed'
     Assert ((Get-Status).version -eq '1.1.0') 'it answers'
@@ -89,6 +93,9 @@ try {
     Assert ((Get-One 'sample-icon').Path -eq "$root\app\1.1.0\sample-icon.exe") 'the new icon runs'
     Assert ((Get-One 'sample-stays').Process.Id -eq $stays) 'what stays goes on'
     Assert ((Get-Rules) -contains "$root\app\1.0.0\sample-stays.exe") 'and is still let in'
+    Assert (-not $record.HasExited) 'the recording goes on'
+    Assert (-not (Get-One 'sample-old')) 'what nobody has named is ended'
+    Assert ((Get-Content "$root\logs\install.log" -Raw) -match 'stopping sample-old\.exe') 'and the log says so'
     Assert ((Get-Content "$root\wall\first.toml") -eq 'of 1.1.0') 'a scene that nobody changed is the new one'
     Assert ((Get-Content "$root\config.toml" -Raw) -match 'mine') 'the settings stay'
     Stop-Process -InputObject (Get-One 'sample-stays').Process -Force
@@ -104,6 +111,8 @@ try {
     Assert ((Get-Content "$root\skip.txt") -eq '1.2.0') 'it is noted that this one is no good'
     Assert (-not (Test-Path "$root\wall\second.toml")) 'the scene that it brought is gone'
     Assert ((Get-Content "$root\wall\first.toml") -eq 'of 1.1.0') 'and the other is the one from before'
+    Assert (-not $record.HasExited) 'the recording goes on, also through the way back'
+    Stop-Process -InputObject $record -Force
 
     Write-Host '=== An installation that never came to its end'
     Register-Resume $app

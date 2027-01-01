@@ -416,6 +416,23 @@ Describe 'Install-App' {
         { Install-App $bundle $app.Root $me } | Should -Throw '*has no a.exe*'
         $app.Root | Should -Not -Exist
     }
+    It 'copies a new version while the one before still works, and the same one after the stop' {
+        Add-Exe
+        $global:order = New-Object Collections.Generic.List[string]
+        Mock -ModuleName Wstack.Install Copy-Version { $global:order.Add('copy') }
+        Mock -ModuleName Wstack.Install Stop-App { $global:order.Add('stop') }
+        foreach ($name in 'Use-Version', 'Start-App', 'Wait-App') { Mock -ModuleName Wstack.Install $name {} }
+        Install-App $bundle $app.Root $me
+        Install-App $bundle $app.Root $me
+        $global:order | Should -Be @('copy', 'stop', 'stop', 'copy')
+    }
+    It 'stops nothing when the new version cannot be copied' {
+        Add-Exe
+        Mock -ModuleName Wstack.Install Copy-Version { throw 'the disk is full' }
+        Mock -ModuleName Wstack.Install Stop-App {}
+        { Install-App $bundle $app.Root $me } | Should -Throw 'the disk is full'
+        Should -Invoke -ModuleName Wstack.Install Stop-App -Times 0 -Exactly
+    }
     It 'starts what was stopped when even the way back fails' {
         Add-Exe
         Add-Version $app '0.1.0'
