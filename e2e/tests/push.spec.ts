@@ -53,6 +53,8 @@ async function service(page: Page) {
       if (!options?.userVisibleOnly) throw new DOMException('not silent', 'NotAllowedError');
       const key = [...new Uint8Array(options.applicationServerKey as ArrayBuffer)];
       const endpoint = `https://fcm.googleapis.com/fcm/send/${crypto.randomUUID()}`;
+      // The browser makes it, whether the page is still there or not.
+      if (localStorage.slow) await new Promise((resolve) => addEventListener('made', resolve, { once: true }));
       localStorage.service = JSON.stringify({ endpoint, key });
       return made(endpoint, key) as unknown as PushSubscription;
     };
@@ -221,6 +223,42 @@ test.describe('the switch', () => {
     // And what is pressed after it counts.
     await bell(page).click();
     await expect(bell(page)).toHaveText('On');
+  });
+
+  test('who has left is off at once, and what was before it cannot undo what comes after', async ({ page, context }) => {
+    await context.grantPermissions(['notifications']);
+    await service(page);
+    await page.goto('/push/');
+    const leave = page.getByRole('button', { name: 'LEAVE' });
+    // The browser is just making it: an application that loads anew after leaving would keep it.
+    await put(page, 'slow', 'yes');
+    await bell(page).click();
+    await page.waitForTimeout(300);
+    await leave.click();
+    await page.waitForTimeout(300);
+    await expect(bell(page)).toHaveText('Changing');
+    const after = await page.evaluate(async () => {
+      dispatchEvent(new Event('made'));
+      const bell = document.querySelector('[aria-label=Notifications]')!;
+      while (bell.textContent !== 'Off') await new Promise((resolve) => setTimeout(resolve));
+      return localStorage.service ?? 'none';
+    });
+    expect(after).toBe('none');
+    await put(page, 'slow', null);
+
+    // The first press still waits for the server when the second one has come through.
+    await page.route('/push-keep', () => {}, { times: 1 });
+    await bell(page).click();
+    await page.waitForTimeout(300);
+    await leave.click();
+    await expect(bell(page)).toHaveText('Off');
+    await bell(page).click();
+    await expect(bell(page)).toHaveText('On');
+    const on = await endpoint(page);
+    await page.waitForTimeout(10_500);
+    await expect(bell(page)).toHaveText('On');
+    expect(await endpoint(page)).toBe(on);
+    expect(await has(page, on)).toBe(true);
   });
 
   test('a server that never answers holds nobody', async ({ page, context }) => {
