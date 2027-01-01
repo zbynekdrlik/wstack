@@ -136,7 +136,8 @@ impl Player {
     /// 1970 by the clock that the pictures have, such as `wstack_listen::play::heard`. While it is
     /// nothing, and for a picture that comes after its sound, each is shown at once.
     ///
-    /// It is asked many times a second, and must not touch this player.
+    /// It is asked many times a second, and must not touch this player. Once the player is dropped it
+    /// is asked no more, so it can read what goes with the same component.
     pub fn follows(&self, heard: impl Fn() -> Option<f64> + 'static) {
         self.work.work.borrow_mut().heard_now = Some(Box::new(heard));
     }
@@ -146,6 +147,8 @@ impl Drop for Player {
     fn drop(&mut self) {
         let mut work = self.work.work.borrow_mut();
         work.ended = true;
+        // A call for the next picture may still come.
+        work.heard_now = None;
         work.screen.stays_on(false);
         work.again = None;
         work.forget();
