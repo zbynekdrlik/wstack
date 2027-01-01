@@ -383,6 +383,18 @@ test('a page follows a door that is not at the root, and comes back to it', asyn
   expect(loads).toBe(2);
 });
 
+test('what is tried on the reading page of a second door is done by that door', async ({ page, server }) => {
+  const asked: string[] = [];
+  page.on('request', (request) => asked.push(new URL(request.url()).pathname));
+  await page.goto(`${server.address}/show/two/api/v1/docs`);
+  await expect(page.getByText(`${server.address}/show/two`, { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /Test Request.*\/set/ }).first().click();
+  await page.getByRole('button', { name: /^Send/ }).first().click();
+  await expect.poll(() => asked).toContain('/show/two/api/v1/set');
+  expect(asked).toContain('/show/two/api/v1/openapi.json');
+  expect(asked.filter((path) => path.startsWith('/api/'))).toEqual([]);
+});
+
 test('who has to sign in again gets the page for it', async ({ page, server }) => {
   await open(page, server);
   let isSignedIn = false;

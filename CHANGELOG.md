@@ -4,7 +4,7 @@ What an application has to do is said with each breaking change.
 
 ## 0.40.0
 
-- `wstack-state`: `Remote::start_at` connects a page to a door that is not at `/api/v1`, for a server with several states and a door for each (#109). Nothing to do.
+- `wstack-state`: `Remote::start_at` connects a page to a door that is not at `/api/v1`, for a server with several states and a door for each (#109). The description of a nested door and its `docs` lead to that door. Nothing to do.
 
 ## 0.39.0
 

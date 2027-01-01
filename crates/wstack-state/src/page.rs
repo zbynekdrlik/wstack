@@ -122,7 +122,7 @@ impl<A: Api> Remote<A> {
 
     /// Connects to the door at this path of the server that the page came from, such as
     /// `/show/sunday/api/v1`: for a server with several doors, each nested under a path of its own.
-    /// It is the path that has `ws` in it.
+    /// It is the path that has `ws` in it, from the root on.
     #[must_use]
     pub fn start_at(door: &str, page: Page<A>) -> Self {
         let (commands, wanted) = mpsc::unbounded();
@@ -137,7 +137,7 @@ impl<A: Api> Remote<A> {
             commands: StoredValue::new(commands),
             heard: StoredValue::new(now()),
             page: StoredValue::new(Arc::new(page)),
-            door: StoredValue::new(door.trim_end_matches('/').into()),
+            door: StoredValue::new(format!("/{}", door.trim_matches('/'))),
         };
         // A phone that slept has an old state on the screen, and its timers begin only now. Safari
         // before 14 tells it to the document alone.

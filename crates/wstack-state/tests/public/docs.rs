@@ -86,8 +86,26 @@ async fn the_page_needs_no_internet_and_nobody_frames_it() {
     let page = raw(address, asked.as_bytes()).await;
     assert!(page.contains("content-security-policy: frame-ancestors 'self'"));
     assert!(page.contains("<title>Lamp API</title>"));
-    assert!(page.contains("url: '/api/v1/openapi.json', withDefaultFonts: false"));
+    assert!(page.contains("url: 'openapi.json', withDefaultFonts: false"));
     assert!(page.contains("<link rel=\"icon\" href=\"data:,\">"));
+}
+
+/// Else whoever tries a command there would change the state of the door at the root.
+#[tokio::test]
+async fn the_description_of_a_nested_door_leads_to_it() {
+    let door = Door::new(lamp()).router(Info::default(), ApiRouter::new(), Router::new());
+    let two = Router::new().nest_service("/show/two", door.clone());
+    let of = async |router: Router, path: &str| {
+        let asked = Request::get(path).body(Body::empty());
+        let answer = router.oneshot(asked.unwrap()).await.unwrap();
+        let text = to_bytes(answer.into_body(), 1 << 20).await.unwrap();
+        serde_json::from_slice::<Value>(&text).unwrap()
+    };
+    let nested = of(two, "/show/two/api/v1/openapi.json").await;
+    assert_eq!(nested["servers"], json!([{"url": "/show/two"}]));
+    let root = of(door, "/api/v1/openapi.json").await;
+    assert_eq!(root.get("servers"), None);
+    assert_eq!(nested["paths"], root["paths"]);
 }
 
 /// The description of an application whose types say nothing but what is in the test.

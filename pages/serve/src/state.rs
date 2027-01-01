@@ -20,7 +20,7 @@ pub fn router(beside: Router) -> Router {
     lamp(
         50,
         "hall",
-        beside.nest("/show/two", lamp(20, "two", Router::new())),
+        beside.nest_service("/show/two", lamp(20, "two", Router::new())),
     )
 }
 
