@@ -43,7 +43,7 @@ impl Key {
                     std::fs::create_dir_all(folder)?;
                 }
                 let key = Self(key);
-                match key.keep(file) {
+                match key.keep(file, |new, file| std::fs::hard_link(new, file)) {
                     // Another program was faster, and its key counts.
                     Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
                         Self::read(&std::fs::read_to_string(file)?)
@@ -57,15 +57,17 @@ impl Key {
     }
 
     /// Writes it beside the file, and it gets the name only when nobody has it: whole, or not at all.
-    fn keep(&self, file: &Path) -> io::Result<()> {
+    fn keep(&self, file: &Path, link: impl Fn(&Path, &Path) -> io::Result<()>) -> io::Result<()> {
         let mut new = file.as_os_str().to_owned();
         new.push(".");
         new.push(&self.public()[..20]);
         let new = Path::new(&new);
         replace(new, text(&self.0.to_bytes()).as_bytes(), For::Owner)?;
-        let kept = std::fs::hard_link(new, file);
-        let gone = std::fs::remove_file(new);
-        kept.and(gone)
+        match link(new, file) {
+            // Some disks have no links. There the last one counts.
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => std::fs::rename(new, file),
+            linked => linked.and(std::fs::remove_file(new)),
+        }
     }
 
     /// A key that the application has already: 32 bytes in base64url.
@@ -96,5 +98,21 @@ impl Key {
         let signature: Signature = SigningKey::from(&self.0).sign(said.as_bytes());
         let signature = text(&signature.to_bytes());
         format!("vapid t={said}.{signature}, k={}", self.public())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_disk_without_links_keeps_a_key_too() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("key");
+        let key = Key(SecretKey::try_generate().unwrap());
+        key.keep(&file, |_, _| Err(io::ErrorKind::PermissionDenied.into()))
+            .unwrap();
+        assert_eq!(Key::open(&file).unwrap().public(), key.public());
+        assert_eq!(folder.path().read_dir().unwrap().count(), 1);
     }
 }

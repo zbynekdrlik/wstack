@@ -28,6 +28,7 @@ use crate::Device;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use futures_util::future::{Either, LocalBoxFuture, select};
+use futures_util::lock::Mutex;
 use gloo_timers::future::TimeoutFuture;
 use js_sys::{Function, JSON, Promise, Reflect, Uint8Array};
 use leptos::prelude::*;
@@ -109,15 +110,30 @@ struct Does {
     key: std::rc::Rc<Ask>,
     keep: std::rc::Rc<Tell<Device>>,
     forget: std::rc::Rc<Tell<String>>,
-    last: std::rc::Rc<Cell<Turn>>,
+    turns: std::rc::Rc<Turns>,
 }
 
 /// Opening, turning on and turning off wait for others, and the next one does not wait for them: what
-/// was begun later is what counts.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Turn {
-    number: u32,
-    turns_off: bool,
+/// was begun later is what counts. Each has its number.
+#[derive(Default)]
+struct Turns {
+    last: Cell<u32>,
+    /// The last one that turned the device off.
+    off: Cell<u32>,
+    /// Held while the browser makes a subscription, which it does also for a page that is gone.
+    making: Mutex<()>,
+}
+
+impl Turns {
+    fn begin(&self) -> u32 {
+        self.last.set(self.last.get() + 1);
+        self.last.get()
+    }
+
+    /// Whether the device was turned off since.
+    fn is_over(&self, turn: u32) -> bool {
+        self.off.get() > turn
+    }
 }
 
 impl Bell {
@@ -144,7 +160,7 @@ impl Bell {
             key: std::rc::Rc::new(move || Box::pin(key())),
             keep: std::rc::Rc::new(move |device| Box::pin(keep(device))),
             forget: std::rc::Rc::new(move |endpoint| Box::pin(forget(endpoint))),
-            last: std::rc::Rc::default(),
+            turns: std::rc::Rc::default(),
         };
         let bell = Self {
             here: RwSignal::new(Here::Looking),
@@ -152,7 +168,7 @@ impl Bell {
             does: StoredValue::new_local(does.clone()),
         };
         spawn_local(async move {
-            let turn = does.begin(false);
+            let turn = does.turns.begin();
             let stands = does.look(turn).await;
             bell.becomes(&does, turn, stands);
         });
@@ -181,7 +197,7 @@ impl Bell {
             Here::Off => {
                 // Before anything is waited for.
                 let asked = Notification::request_permission();
-                let turn = does.begin(false);
+                let turn = does.turns.begin();
                 self.set(Here::Changing, None);
                 spawn_local(async move {
                     let stands = does.turn_on(turn, asked).await;
@@ -201,7 +217,8 @@ impl Bell {
             return;
         };
         let before = self.here.try_get_untracked();
-        let turn = does.begin(true);
+        let turn = does.turns.begin();
+        does.turns.off.set(turn);
         self.set(Here::Changing, None);
         let stands = match does.turn_off().await {
             // One that cannot stays so.
@@ -218,8 +235,8 @@ impl Bell {
     }
 
     /// What came of it, when nothing was begun after it.
-    fn becomes(self, does: &Does, turn: Turn, (here, trouble): Stands) {
-        if does.last.get() == turn {
+    fn becomes(self, does: &Does, turn: u32, (here, trouble): Stands) {
+        if does.turns.last.get() == turn {
             self.set(here, trouble);
         }
     }
@@ -234,20 +251,7 @@ impl Bell {
 type Stands = (Here, Option<Trouble>);
 
 impl Does {
-    fn begin(&self, turns_off: bool) -> Turn {
-        let number = self.last.get().number.wrapping_add(1);
-        let turn = Turn { number, turns_off };
-        self.last.set(turn);
-        turn
-    }
-
-    /// Whether the device was turned off since. One that was turned on anew is that one's matter.
-    fn is_over(&self, turn: Turn) -> bool {
-        let last = self.last.get();
-        last != turn && last.turns_off
-    }
-
-    async fn look(&self, turn: Turn) -> Stands {
+    async fn look(&self, turn: u32) -> Stands {
         let failed = (Here::Off, Some(Trouble::Browser));
         if let Some(why) = cannot() {
             return (Here::Cannot(why), None);
@@ -262,7 +266,7 @@ impl Does {
             return (Here::Off, None);
         }
         let key = patient((self.key)()).await.flatten();
-        if self.is_over(turn) {
+        if self.turns.is_over(turn) {
             return (Here::Off, None);
         }
         match (there, key) {
@@ -281,7 +285,7 @@ impl Does {
         }
     }
 
-    async fn turn_on(&self, turn: Turn, asked: Result<Promise, JsValue>) -> Stands {
+    async fn turn_on(&self, turn: u32, asked: Result<Promise, JsValue>) -> Stands {
         let failed = (Here::Off, Some(Trouble::Browser));
         let Ok(asked) = asked else {
             return failed;
@@ -305,15 +309,21 @@ impl Does {
     }
 
     /// Makes a new one, and it counts only when the server has it.
-    async fn subscribe(&self, turn: Turn, service: &PushManager, key: &str) -> Stands {
-        if self.is_over(turn) {
+    async fn subscribe(&self, turn: u32, service: &PushManager, key: &str) -> Stands {
+        let making = self.turns.making.lock().await;
+        if self.turns.is_over(turn) {
             return (Here::Off, None);
         }
         let Ok(new) = subscribe(service, key).await else {
             return (Here::Off, Some(Trouble::Browser));
         };
-        let told = !self.is_over(turn) && self.tell(turn, &new).await;
-        if told && !self.is_over(turn) {
+        // From here on whoever turns it off finds it.
+        drop(making);
+        let told = self.tell(turn, &new).await;
+        if self.turns.is_over(turn) {
+            return (Here::Off, None);
+        }
+        if told {
             want(true);
             return (Here::On, None);
         }
@@ -327,6 +337,9 @@ impl Does {
         if cannot().is_some() {
             return Ok(());
         }
+        let Some(_making) = patient(self.turns.making.lock()).await else {
+            return Err(Trouble::Browser);
+        };
         // Without a worker there is none that could be on.
         let Some(service) = self.service().await else {
             return Ok(());
@@ -343,12 +356,12 @@ impl Does {
         Ok(())
     }
 
-    async fn tell(&self, turn: Turn, subscription: &PushSubscription) -> bool {
+    async fn tell(&self, turn: u32, subscription: &PushSubscription) -> bool {
         let Some(device) = device(subscription) else {
             return false;
         };
         let told = patient((self.keep)(device)).await.unwrap_or_default();
-        if self.is_over(turn) {
+        if self.turns.is_over(turn) {
             // It may have come there after the word to forget it.
             patient((self.forget)(subscription.endpoint())).await;
         }
