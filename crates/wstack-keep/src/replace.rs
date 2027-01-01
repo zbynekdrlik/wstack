@@ -179,7 +179,10 @@ fn create_by(
     mut lasts: impl FnMut(&Path) -> Result<()>,
 ) -> Result<()> {
     if let Some(folder) = file.parent() {
+        let is_new = |folder: &&Path| !folder.as_os_str().is_empty() && !folder.exists();
+        let new: Vec<_> = folder.ancestors().take_while(is_new).collect();
         std::fs::create_dir_all(folder)?;
+        new.into_iter().rev().try_for_each(&mut lasts)?;
     }
     // Another one may be at it just now, also on another computer, where a number of a process says
     // nothing.
@@ -191,8 +194,7 @@ fn create_by(
     });
     // It may not be there, and the reason to tell is another one.
     let _ = std::fs::remove_file(new);
-    let _ = &mut lasts;
-    made
+    made.and_then(|()| lasts(file))
 }
 
 /// Not every folder can do it, such as one of another computer, and one that may only be written in

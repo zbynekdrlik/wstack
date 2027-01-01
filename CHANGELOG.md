@@ -2,6 +2,11 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.35.0
+
+- `wstack-push`: a loss of power right after the first start could take the new key, and with it each device that was turned on in between. `Key::open` returns now only when the key and its folder are on the disk (#98). Whoever does that after it can leave it out.
+- `wstack-keep`: `create` makes a file that is not there, whole and with its folder, and only one of several programs makes it. Nothing to do.
+
 ## 0.34.0
 
 - `wstack-mixer`: a surface plays sound into a strip (#95). A strip that takes it says so in `can.play`, a surface that is a program does it with `Surface::play`, and a mixer gets a `Job::Play`. What to do: a mixer that looks at each `Job` has one more, and a `Can` or a `Now` that is written out with all its fields has `play: None`. A mixer that has no such strip never gets that job, so an arm that drops it is enough. Older surfaces and mixers understand the newer ones.
