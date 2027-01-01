@@ -12,7 +12,7 @@
     Folders = @{ 'logs' = 'Users'; 'wall' = 'Users'; 'placed\state' = 'Users'; 'tls' = 'User'; 'config.toml' = 'Users' }
     Files = @{ 'config.toml' = 'config.default.toml'; 'wall' = 'scenes' }
     Port = @{ File = 'config.toml'; Default = 8999 }
-    Update = @{ Release = 'https://127.0.0.1:1/latest'; File = 'sample-{version}.zip' }
+    Update = @{ Release = 'http://127.0.0.1:8099/latest.json'; File = 'sample-{version}.zip'; Hours = 0, 24 }
     WaitS = 20
     BeforeStop = { param($App) Invoke-RestMethod (Get-Address $App '/api/stop') -Method Post -TimeoutSec 3 }
     Prepare = { param($App) Set-Content (Join-Path $App.Root 'prepared.txt') $App.User }

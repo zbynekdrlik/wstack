@@ -236,13 +236,17 @@ function Protect-Programs($App) {
 # 'Users' lets every user of the computer write there, and 'User' the one of the desktop, and then
 # nobody else may look into it.
 function Grant-Folders($App) {
-    foreach ($name in $App.Folders.Keys) {
+    # And the one that Install-Files lays beside a file: programs save through such a name themselves.
+    $beside = @($App.Folders.Keys | Where-Object { -not $App.Folders.Contains("$_.new") -and (Test-Path (Join-Path $App.Root "$_.new") -PathType Leaf) } | ForEach-Object { "$_.new" })
+    foreach ($name in @($App.Folders.Keys) + $beside) {
         $path = Join-Path $App.Root $name
         $isFile = Test-Path $path -PathType Leaf
-        # A file that does not exist yet is laid down later, and this runs again.
-        if (-not $isFile -and (Test-IsFile $App $name)) { continue }
+        # A file that does not exist yet is laid down later, and this runs again. And a program that
+        # saves just now has moved the one beside it away.
+        if (-not $isFile -and ($name -in $beside -or (Test-IsFile $App $name))) { continue }
+        if ($isFile -and ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "$path is a link" }
         $deep = if ($isFile) { '' } else { '(OI)(CI)' }
-        switch ($App.Folders[$name]) {
+        switch ($App.Folders[$(if ($name -in $beside) { $name -replace '\.new$', '' } else { $name })]) {
             'Users' {
                 if (-not $isFile) { New-OwnFolder $path }
                 Invoke-Icacls $path '/grant', "$($script:Users):${deep}M"
@@ -250,6 +254,8 @@ function Grant-Folders($App) {
             'User' {
                 $own = "*$(Get-Sid $App.User):${deep}M"
                 if ($isFile) {
+                    # Who owns a file may always open it again.
+                    Invoke-Icacls $path '/setowner', $script:Admins
                     Invoke-Icacls $path '/inheritance:r', '/grant:r', "$($script:System):F", "$($script:Admins):F", $own
                 } else {
                     Protect-Folder $path $own

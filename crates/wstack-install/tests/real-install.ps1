@@ -145,7 +145,30 @@ try {
         Assert ((Invoke-Script "$root\app\1.1.0\update.ps1" $update) -eq 0) 'while it is turned off, nothing is done'
         Assert ((Get-Status).version -eq '1.1.0') 'really'
         Remove-Item "$root\update.off"
-        Assert ((Invoke-Script "$root\app\1.1.0\update.ps1" $update) -eq 0) 'the right one is installed'
+        # As in the night: by the task, which runs as the system.
+        $asked = Start-Job {
+            $last = Get-Date
+            $longest = 0
+            while ($true) {
+                try {
+                    Invoke-RestMethod 'http://127.0.0.1:8999/api/status' -TimeoutSec 1 | Out-Null
+                    $longest = [Math]::Max($longest, ((Get-Date) - $last).TotalSeconds)
+                    $last = Get-Date
+                    $longest
+                } catch { }
+                Start-Sleep -Milliseconds 100
+            }
+        }
+        Start-ScheduledTask -TaskPath '\wstack-sample\' -TaskName 'update'
+        Wait-Until 'the right one is installed by the task of the system' {
+            (Get-Content "$root\logs\install.log" -Tail 1) -match '1\.3\.0 is installed'
+        } 180
+        Wait-Until 'and the task ends well' {
+            (Get-ScheduledTask -TaskPath '\wstack-sample\' -TaskName 'update').State -eq 'Ready' -and
+                (Get-ScheduledTaskInfo -TaskPath '\wstack-sample\' -TaskName 'update').LastTaskResult -eq 0
+        } 60
+        Stop-Job $asked
+        Write-Host "the page was away for $(Receive-Job $asked | Select-Object -Last 1) s"
     } finally {
         Stop-Process -Id $python.Id -Force
     }

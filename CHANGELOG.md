@@ -2,6 +2,10 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.30.1
+
+- `wstack-install`: a `<name>.new` that an installation lays beside a changed file has the rights that `Folders` gives the file. A program that saves its settings through that name could not save them after an update (#84). Who gave the right in `Prepare` can take that out.
+
 ## 0.30.0
 
 - `wstack-install`: `Others` in `app.ps1` names programs that people start by themselves, such as a recorder; an installation, an update and the way back leave them running (#82). A new version is copied while the one before still works, so the application is away only for seconds. Nothing to do.
