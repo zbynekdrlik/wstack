@@ -243,7 +243,7 @@ impl Standing {
                 let setting = all
                     .iter()
                     .find(|setting| setting.id == *value && setting.writable);
-                (setting.map(crate::Setting::range), *to)
+                (setting.and_then(crate::Setting::range), *to)
             }
         };
         match range {

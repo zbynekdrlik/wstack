@@ -161,7 +161,8 @@ mod tests {
             "",
             "/x",
         ] {
-            assert!(way(bad).is_err(), "{bad}");
+            let why = way(bad).err().expect(bad).to_string();
+            assert!(why.contains("is no address of a mixer"), "{why}");
         }
         assert!(Way::new("http://mixer", "two\nlines", "hub").is_err());
     }

@@ -1,7 +1,6 @@
 //! Who gets in, and how what is there is described.
 
 use std::net::SocketAddr;
-use std::time::Duration;
 
 use axum::Extension;
 use serde_json::{Value, json};
@@ -109,7 +108,13 @@ async fn a_surface_with_a_wrong_key_says_so() {
             .is_some_and(|why| why.contains("refused"))
     })
     .await;
-    tokio::time::sleep(Duration::from_millis(1)).await;
+    // Something else that answers.
+    let address = listen(axum::Router::new(), "127.0.0.1:0").await;
+    let (surface, _live) = crate::mixer::surface(address, WRITE);
+    until(&surface, |seen| {
+        seen.away.as_deref().is_some_and(|why| why.contains("404"))
+    })
+    .await;
 }
 
 /// As the login of the mixer's own page does it.
@@ -139,6 +144,7 @@ async fn what_is_there_is_described() {
     }
     let (_, body) = get(address, "/api/v1/openapi.json", &with(READ)).await;
     let body: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(body["info"]["title"], json!("Hall"));
     assert_eq!(body["info"]["version"], json!("1.2.3"));
     assert!(body["paths"]["/api/v1/live"]["get"]["description"].is_string());
 }

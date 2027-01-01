@@ -63,6 +63,17 @@ impl<T: Serialize + DeserializeOwned + Debug + Send + Sync + 'static> Word for T
 pub trait State: Word + Clone {
     /// Its number. It grows by one with every change.
     fn rev(&self) -> u64;
+
+    /// Takes in the fields that changed. This goes by the JSON of the whole state, which is enough
+    /// for most; a large one with many changes a second does it for its own fields.
+    ///
+    /// # Errors
+    ///
+    /// A field is not what it has to be. The state is not used any more then.
+    fn take(&mut self, change: Change) -> serde_json::Result<()> {
+        *self = follow::after(self, change)?;
+        Ok(())
+    }
 }
 
 /// Why something was not done: the application's own reasons, and those of the door. In JSON the

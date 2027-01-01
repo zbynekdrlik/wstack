@@ -24,8 +24,8 @@ pub fn strips() -> Vec<Strip> {
         id: id.into(),
         name: id.into(),
         unit: "dB".into(),
-        min: 0.0,
-        max: 60.0,
+        min: Some(0.0),
+        max: Some(60.0),
         writable,
     };
     let gate = Device {

@@ -137,26 +137,92 @@ fn sound_goes_in_pieces_of_ten_ms() {
         (2, Some(1), None)
     );
     assert!(play(&mut live, 800, 50));
-    let from = given(&mut live, ear).sound[0].from;
-    let moment = Moment {
-        sample: 800,
-        at_ms: 1100,
-    };
-    assert_eq!(from, Some(moment));
-    assert_eq!(waiting(&mut live, ear), []);
+    assert!(live.next(ear).is_none());
     assert!(play(&mut live, 850, 200));
+    let from = given(&mut live, ear).sound[0].from;
+    assert_eq!(from, Some(moment(800)));
     assert_eq!(
         waiting(&mut live, ear),
         [(800, 80, 1), (880, 80, 1), (960, 80, 1)]
     );
-    // 10 samples wait, and then there is a hole.
+    // 10 samples wait, and then there is a hole. What is from before it comes before its moment.
     assert!(play(&mut live, 2000, 80));
+    let Some(Frame::Sound(sound)) = frame(&mut live, ear) else {
+        panic!("no sound");
+    };
+    assert_eq!((sound.first, sound.samples.len()), (1040, 10));
     let from = given(&mut live, ear).sound[0].from;
+    assert_eq!(from, Some(moment(2000)));
+    assert_eq!(waiting(&mut live, ear), [(2000, 80, 1)]);
+}
+
+fn moment(sample: u64) -> Moment {
+    let at_ms = 1000 + sample / 8;
+    Moment { sample, at_ms }
+}
+
+#[test]
+fn a_moment_is_told_just_before_its_first_piece() {
+    let (mut live, _queue) = live();
+    let (ear, _) = live.open();
+    live.wish(ear, sounds(vec![wish("a", Use::Listening)]));
+    given(&mut live, ear);
+    play(&mut live, 8000, 160);
+    // The mixer counts anew, and the surface has taken nothing yet.
+    play(&mut live, 0, 40);
+    play(&mut live, 40, 40);
+    assert_eq!(given(&mut live, ear).sound[0].from, Some(moment(8000)));
+    assert!(frame(&mut live, ear).is_some() && frame(&mut live, ear).is_some());
+    assert_eq!(given(&mut live, ear).sound[0].from, Some(moment(0)));
+    assert_eq!(waiting(&mut live, ear), [(0, 80, 1)]);
+    // The pieces with the moments are thrown away, and the last moment is not.
+    play(&mut live, 16_000, 80);
+    play(&mut live, 24_000, 80);
+    for ten in 1..9 {
+        play(&mut live, 24_000 + 80 * ten, 80);
+    }
+    assert_eq!(given(&mut live, ear).sound[0].from, Some(moment(24_000)));
+    assert_eq!(waiting(&mut live, ear)[0], (24_320, 80, 1));
+    // Somebody who comes now hears nothing of a count that is over.
+    play(&mut live, 24_720, 8);
+    let both = vec![wish("a", Use::Listening), wish("a", Use::Recording)];
+    live.wish(ear, sounds(both));
+    given(&mut live, ear);
+    play(&mut live, 0, 80);
+    let is = given(&mut live, ear).sound;
+    let froms = [is[0].from, is[1].from];
+    assert_eq!(froms, [Some(moment(24_000)), Some(moment(0))]);
+    let Some(Frame::Sound(sound)) = frame(&mut live, ear) else {
+        panic!("no sound");
+    };
     assert_eq!(
-        from.map(|from| (from.sample, from.at_ms)),
-        Some((2000, 1250))
+        (sound.number, sound.first, sound.samples.len()),
+        (1, 24_720, 8)
     );
-    assert_eq!(waiting(&mut live, ear), [(1040, 10, 1), (2000, 80, 1)]);
+    let is = given(&mut live, ear).sound;
+    assert_eq!([is[0].from, is[1].from], [Some(moment(0)); 2]);
+    assert_eq!(waiting(&mut live, ear), [(0, 80, 1), (0, 80, 2)]);
+}
+
+#[test]
+fn of_a_long_block_nothing_is_lost() {
+    let (mut live, _queue) = live();
+    let (ear, _) = live.open();
+    live.wish(ear, sounds(vec![wish("a", Use::Listening)]));
+    given(&mut live, ear);
+    play(&mut live, 0, 70);
+    // 100 ms, and the 70 samples before them.
+    play(&mut live, 70, 800);
+    given(&mut live, ear);
+    assert_eq!(waiting(&mut live, ear).len(), 10);
+    play(&mut live, 870, 800);
+    play(&mut live, 1670, 800);
+    let all = waiting(&mut live, ear);
+    assert_eq!(
+        (all.len(), all.last().unwrap().0),
+        (11, 2320),
+        "the oldest goes"
+    );
 }
 
 #[test]
@@ -164,10 +230,10 @@ fn another_rate_or_number_of_channels_begins_anew() {
     let (mut live, _queue) = live();
     let (ear, _) = live.open();
     live.wish(ear, sounds(vec![wish("a", Use::Recording)]));
-    play(&mut live, 0, 8);
     given(&mut live, ear);
+    play(&mut live, 0, 88);
     let mut block = Block {
-        first: 8,
+        first: 88,
         at: at(1),
         rate: 16_000,
         channels: 1,
@@ -175,20 +241,27 @@ fn another_rate_or_number_of_channels_begins_anew() {
     };
     let mut play = |block: &Block<'_>| {
         assert!(live.sound("a", "in", block));
-        given(&mut live, ear);
         let mut all = Vec::new();
-        while let Some(Frame::Sound(sound)) = frame(&mut live, ear) {
-            all.push((sound.first, sound.rate, sound.channels, sound.samples.len()));
+        while let Some(out) = live.next(ear) {
+            if let Out::Frame(Frame::Sound(sound)) = out {
+                all.push((sound.first, sound.rate, sound.channels, sound.samples.len()));
+            }
         }
         all
     };
-    assert_eq!(play(&block), [(0, 8000, 1, 8), (8, 16_000, 1, 160)]);
-    block.first = 168;
+    let is = [(0, 8000, 1, 80), (80, 8000, 1, 8), (88, 16_000, 1, 160)];
+    assert_eq!(play(&block), is);
+    block.first = 248;
     block.channels = 2;
     block.samples = &[0.0; 322];
-    assert_eq!(play(&block), [(168, 16_000, 2, 320)]);
-    block.first = 400;
-    assert_eq!(play(&block), [(328, 16_000, 2, 2), (400, 16_000, 2, 320)]);
+    assert_eq!(play(&block), [(248, 16_000, 2, 320)]);
+    // It goes on, with one sample that was left.
+    block.first = 409;
+    block.samples = &[0.0; 320];
+    assert_eq!(play(&block), [(408, 16_000, 2, 320)]);
+    block.first = 480;
+    block.samples = &[0.0; 322];
+    assert_eq!(play(&block), [(568, 16_000, 2, 2), (480, 16_000, 2, 320)]);
 }
 
 #[test]
@@ -313,9 +386,25 @@ fn there_is_an_end_to_wishes() {
         ..wish("a", Use::Listening)
     });
     live.wish(ear, sounds(all.collect()));
-    let is = given(&mut live, ear).sound;
-    assert!(is[63].number.is_some());
-    assert_eq!(is[64].failed.as_ref().unwrap().code, Reason::Cannot);
+    let many = |live: &mut Live| {
+        let is = given(live, ear).sound;
+        let refused = is.iter().filter(|is| is.number.is_none());
+        let refused = refused.map(|is| is.failed.as_ref().unwrap().code);
+        (is.len(), refused.collect::<Vec<_>>())
+    };
+    assert_eq!(many(&mut live), (65, vec![Reason::Cannot]));
+    // Also when a list gives them all at once.
+    live.list(&list(4, vec![]));
+    assert_eq!(many(&mut live).1.len(), 65);
+    live.list(&list(5, vec![strip("a", 1, &places)]));
+    assert_eq!(many(&mut live), (65, vec![Reason::Cannot]));
+    // The one too many gets its turn when there is room.
+    let last = Wish {
+        place: "64".into(),
+        ..wish("a", Use::Listening)
+    };
+    live.wish(ear, sounds(vec![last]));
+    assert_eq!(many(&mut live), (1, vec![]));
 }
 
 #[test]
@@ -465,10 +554,8 @@ async fn the_bell_rings_when_something_waits() {
     live.wish(ear, Ok(wishes));
     assert!(rings().await);
     play(&mut live, 0, 1);
-    assert!(rings().await, "the moment of the first sample");
-    play(&mut live, 1, 1);
-    assert!(!rings().await);
-    play(&mut live, 2, 78);
+    assert!(!rings().await, "no whole piece");
+    play(&mut live, 1, 79);
     assert!(rings().await);
     let later = Instant::now() + Duration::from_secs(1);
     live.peaks_by(2, &[0.0; 3], later);
@@ -484,4 +571,24 @@ async fn the_bell_rings_when_something_waits() {
     assert!(rings().await);
     live.list(&list(3, vec![]));
     assert!(rings().await);
+}
+
+#[test]
+fn of_two_channels_as_much_waits_as_of_one() {
+    let (mut live, _queue) = live();
+    let (ear, _) = live.open();
+    live.wish(ear, sounds(vec![wish("a", Use::Listening)]));
+    given(&mut live, ear);
+    for ten in 0..20 {
+        let block = Block {
+            first: ten * 80,
+            at: at(1),
+            rate: 8000,
+            channels: 2,
+            samples: &[0.0; 160],
+        };
+        assert!(live.sound("a", "in", &block));
+    }
+    given(&mut live, ear);
+    assert_eq!(waiting(&mut live, ear).len(), 5);
 }

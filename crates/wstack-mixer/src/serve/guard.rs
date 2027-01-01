@@ -153,6 +153,8 @@ mod tests {
         assert_eq!(may(&format!("bearer {READ}")), Some(May::Read));
         assert_eq!(may(&format!("Bearer {WRITE}x")), None);
         assert_eq!(may(&format!("Bearer {}x", &WRITE[1..])), None);
+        // Two differences that are the same do not make up for each other.
+        assert_eq!(may(&format!("Bearer 10{}", &WRITE[2..])), None);
         assert_eq!(may(&format!("Basic: {WRITE}")), None);
         assert_eq!(may("Bearer"), None);
     }

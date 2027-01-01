@@ -13,6 +13,8 @@
 //! std::thread::spawn(move || {
 //!     while let Some(job) = jobs.blocking_recv() {
 //!         match job {
+//!             // The surface was told that nobody answers, and it must not be done late.
+//!             _ if job.is_abandoned() => {}
 //!             Job::List(list) => { /* build the strips, then say how each stands: desk.now(…) */ }
 //!             Job::Step(step) => { /* all writes in one block of sound */ step.done(); }
 //!             Job::Ramp(ramp) => ramp.started(),

@@ -317,3 +317,35 @@ pub(super) fn is_only_faders(command: &Command) -> bool {
         Command::Ramp { .. } => false,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_finger_on_a_fader_is_not_written_down() {
+        let set = |whats: Vec<What>| Command::Set {
+            set_up: 1,
+            by: "x".into(),
+            rule: Rule::All,
+            writes: whats
+                .into_iter()
+                .map(|what| Write {
+                    strip: "a".into(),
+                    what,
+                })
+                .collect(),
+        };
+        let fader = || What::Fader(Level::Down);
+        assert!(is_only_faders(&set(vec![fader(), fader()])));
+        assert!(!is_only_faders(&set(vec![fader(), What::Mute(true)])));
+        let ramp = Command::Ramp {
+            set_up: 1,
+            by: "x".into(),
+            strip: "a".into(),
+            to: Level::Down,
+            ms: 1,
+        };
+        assert!(!is_only_faders(&ramp));
+    }
+}

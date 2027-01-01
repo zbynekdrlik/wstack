@@ -1,9 +1,12 @@
 //! What a surface sees and does.
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::Receiver;
+use tokio::sync::watch;
 use tokio::time::timeout;
 use wstack_mixer::follow::{Live, NotDone, Surface};
 use wstack_mixer::serve::{Block, Desk, Job};
@@ -129,7 +132,8 @@ async fn all_of_a_step_or_each_that_can_be_done() {
     let (code, message) = why(surface.set(list, "x", ALL, writes()).await);
     assert_eq!(code, Reason::NoSuchStrip);
     assert!(
-        message.starts_with("write 0: ") && message.contains("write 3: "),
+        message.starts_with(r#"write 0: {"strip":"voc9","mute":true}: "#)
+            && message.contains("write 3: "),
         "{message}"
     );
     assert_eq!(
@@ -299,6 +303,11 @@ async fn another_list_comes_through_the_same_queue() {
         panic!("no step");
     };
     assert!(format!("{step:?}").contains("hall"));
+    let step = Job::Step(step);
+    assert!(!step.is_abandoned());
+    let Job::Step(step) = step else {
+        unreachable!();
+    };
     let mut named = strips();
     named[0].name = "Singer".into();
     assert_eq!(
@@ -308,6 +317,7 @@ async fn another_list_comes_through_the_same_queue() {
     );
     let hall = named.pop().unwrap();
     named[0].into.clear();
+    named[0].can.pan = None;
     let second = desk.list("Monday", named.clone()).unwrap();
     assert!(second > first);
     // The mixer did it, and the strip has gone meanwhile.
@@ -321,6 +331,7 @@ async fn another_list_comes_through_the_same_queue() {
     assert_eq!(state.mixer.set_up.name, "Monday");
     assert_eq!(state.strips, named);
     assert_eq!(state.at.keys().collect::<Vec<_>>(), ["voc1"]);
+    assert_eq!(state.at["voc1"].pan, None, "it cannot do that any more");
     let fader = state.at["voc1"].fader.clone();
     assert_eq!(
         fader,
@@ -551,10 +562,149 @@ async fn who_does_not_take_the_sound_has_what_is_now() {
 #[tokio::test]
 async fn nobody_has_the_surface_any_more() {
     let (_, address) = mixer().await;
-    let (surface, live) = surface(address, WRITE);
+    let (surface, mut live) = surface(address, WRITE);
     there(&surface).await;
     let mut seen = surface.seen();
-    drop((surface, live));
+    drop(surface);
+    let ended = async { while live.recv().await.is_some() {} };
+    timeout(SOON, ended).await.expect("it goes on listening");
     let ended = async { while seen.changed().await.is_ok() {} };
     timeout(SOON, ended).await.expect("it goes on");
+}
+
+/// A whole mixer goes to another scene: a thousand changes a second.
+#[tokio::test]
+async fn a_command_is_done_at_once_while_all_faders_move() {
+    let many = 48;
+    let strip = |n: usize| {
+        let mut strip = strips().swap_remove(0);
+        strip.id = format!("s{n}");
+        strip.into.clear();
+        let gate = strip.devices.pop().unwrap();
+        let device = |n: usize| wstack_mixer::Device {
+            id: n.to_string(),
+            ..gate.clone()
+        };
+        strip.devices = (0..4).map(device).collect();
+        strip
+    };
+    let (desk, jobs) = Desk::new("Hall", "1");
+    let list = desk.list("Sunday", (0..many).map(strip).collect()).unwrap();
+    work(desk.clone(), jobs);
+    let address = listen(router(&desk), "127.0.0.1:0").await;
+    let (surface, _live) = surface(address, WRITE);
+    there(&surface).await;
+    let moves = tokio::spawn(async move {
+        let mut beat = tokio::time::interval(Duration::from_millis(40));
+        for step in 0..100 {
+            beat.tick().await;
+            for n in 0..many {
+                let level = Level::Db(-f64::from(step) / 10.0);
+                desk.now(&format!("s{n}"), |now| {
+                    now.fader = Some(Value::by(level, "scene"));
+                });
+            }
+        }
+    });
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let asked = std::time::Instant::now();
+    let mute = vec![write("s0", What::Mute(true))];
+    assert_eq!(surface.set(list, "x", ALL, mute).await, Ok(vec![]));
+    let took = asked.elapsed();
+    assert!(took < Duration::from_millis(500), "{took:?}");
+    let mute = state(&surface).at["s0"].mute.clone();
+    assert_eq!(mute, Some(Value::by(true, "x")));
+    moves.await.unwrap();
+}
+
+/// A line that can stand still, as when somebody pulls the cable.
+async fn line_to(address: SocketAddr) -> (SocketAddr, watch::Sender<bool>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let here = listener.local_addr().unwrap();
+    let (still, is_still) = watch::channel(false);
+    tokio::spawn(async move {
+        while let Ok((mut near, _)) = listener.accept().await {
+            let mut is_still = is_still.clone();
+            tokio::spawn(async move {
+                let mut far = TcpStream::connect(address).await.unwrap();
+                tokio::select! {
+                    _ = tokio::io::copy_bidirectional(&mut near, &mut far) => {}
+                    () = async { drop(is_still.wait_for(|is| *is).await) } => std::future::pending().await,
+                }
+            });
+        }
+    });
+    (here, still)
+}
+
+#[tokio::test]
+async fn a_line_that_stands_still_is_noticed_also_under_commands() {
+    let (_, address) = mixer().await;
+    let (address, still) = line_to(address).await;
+    let (surface, mut live) = surface(address, WRITE);
+    let list = version(&there(&surface).await);
+    given(&mut live).await;
+    still.send(true).unwrap();
+    let hand = surface.clone();
+    let hand = tokio::spawn(async move {
+        let mut fingers = Vec::new();
+        for n in 0..20 {
+            let finger = hand.clone();
+            fingers.push(tokio::spawn(async move {
+                finger.set(list, "x", ALL, vec![fader("voc1", 0.0)]).await
+            }));
+            hand.wish(Wishes {
+                peaks: n % 2 == 0,
+                ..Wishes::default()
+            });
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+        fingers
+    });
+    until(&surface, |seen| seen.away.is_some()).await;
+    let lost = async { while live.recv().await.unwrap() != Live::Lost {} };
+    timeout(SOON, lost).await.expect("levels seem to be there");
+    for answer in hand.await.unwrap() {
+        let answer = timeout(SOON, answer).await.unwrap().unwrap();
+        let is_told = matches!(answer, Err(NotDone::NobodyKnows | NotDone::Away(_)));
+        assert!(is_told, "{answer:?}");
+    }
+}
+
+#[tokio::test]
+async fn what_somebody_has_given_up_is_not_done() {
+    let (desk, mut jobs) = Desk::new("Hall", "1");
+    let list = desk.list("Sunday", strips()).unwrap();
+    let address = listen(router(&desk), "127.0.0.1:0").await;
+    let (surface, _live) = surface(address, WRITE);
+    there(&surface).await;
+    assert!(matches!(jobs.recv().await, Some(Job::List(_))));
+    {
+        // It is polled once, which hands it over, and dropped before anybody takes it.
+        let asked = surface.set(list, "x", ALL, vec![fader("voc1", 0.0)]);
+        tokio::pin!(asked);
+        tokio::select! {
+            biased;
+            _ = &mut asked => panic!("nobody has answered"),
+            () = std::future::ready(()) => {}
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(jobs.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn a_wish_goes_out_when_it_is_another_one() {
+    let (_, address) = mixer().await;
+    let (surface, mut live) = surface(address, READ);
+    assert!(given(&mut live).await.sound.is_empty());
+    let wishes = Wishes {
+        sound: vec![sound(Use::Listening)],
+        ..Wishes::default()
+    };
+    surface.wish(wishes.clone());
+    assert_eq!(given(&mut live).await.sound.len(), 1);
+    surface.wish(wishes);
+    let again = timeout(Duration::from_millis(300), live.recv()).await;
+    assert!(again.is_err(), "{again:?}");
 }

@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Value as Json, from_value};
 
 #[cfg(feature = "serve")]
 use schemars::JsonSchema;
@@ -34,6 +35,22 @@ pub struct State {
 impl wstack_state::State for State {
     fn rev(&self) -> u64 {
         self.rev
+    }
+
+    /// Ramps of a whole mixer are a thousand changes a second, each of one strip.
+    fn take(&mut self, change: wstack_state::Change) -> serde_json::Result<()> {
+        for (field, value) in change.set {
+            match field.strip_prefix(AT) {
+                Some(id) if value.is_null() => drop(self.at.remove(id)),
+                Some(id) => drop(self.at.insert(id.into(), from_value(value)?)),
+                None if field == "mixer" => self.mixer = from_value(value)?,
+                None if field == "strips" => self.strips = from_value(value)?,
+                // Of a newer mixer.
+                None => {}
+            }
+        }
+        (self.rev, self.at_ms) = (change.rev, change.at_ms);
+        Ok(())
     }
 }
 
@@ -94,13 +111,27 @@ pub struct DeviceNow {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "serve", derive(JsonSchema))]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", from = "Json")]
 pub enum DeviceState {
     Runs,
     #[default]
     Starts,
     /// The sound goes past it, and why.
     PassedBy(String),
+    /// Something that this version does not know.
+    #[cfg_attr(feature = "serve", schemars(skip))]
+    Other,
+}
+
+impl From<Json> for DeviceState {
+    fn from(said: Json) -> Self {
+        match (said.as_str(), said["passedBy"].as_str()) {
+            (Some("runs"), _) => Self::Runs,
+            (Some("starts"), _) => Self::Starts,
+            (_, Some(why)) => Self::PassedBy(why.into()),
+            _ => Self::Other,
+        }
+    }
 }
 
 /// A fader on its way.
@@ -117,13 +148,28 @@ pub struct Ramp {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "serve", derive(JsonSchema))]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", from = "Json")]
 pub enum End {
     Reached,
     /// By whom.
     Ended(String),
     /// Why.
     Failed(String),
+    /// It has ended in a way that this version does not know.
+    #[cfg_attr(feature = "serve", schemars(skip))]
+    Other,
+}
+
+impl From<Json> for End {
+    fn from(said: Json) -> Self {
+        let words = (said["ended"].as_str(), said["failed"].as_str());
+        match (said.as_str(), words) {
+            (Some("reached"), _) => Self::Reached,
+            (_, (Some(by), _)) => Self::Ended(by.into()),
+            (_, (_, Some(why))) => Self::Failed(why.into()),
+            _ => Self::Other,
+        }
+    }
 }
 
 #[cfg(feature = "serve")]
@@ -271,10 +317,58 @@ mod tests {
         said["at:b"] = json!(null);
         said["scenes"] = json!([1, 2]);
         said["at:a"]["silent"] = json!("because");
+        let whole = said.clone();
         assert_eq!(from_value::<State>(said).unwrap(), state());
+        let mut said = whole;
+        said["at:a"]["devices"]["gate"]["state"] = json!("sleeps");
+        said["at:a"]["ramp"]["end"] = json!({"replaced": 1});
+        let at = &from_value::<State>(said).unwrap().at["a"];
+        assert_eq!(at.devices["gate"].state, DeviceState::Other);
+        assert_eq!(at.ramp.as_ref().unwrap().end, Some(End::Other));
         let mut said = to_value(state()).unwrap();
         said["at:a"] = json!(7);
         assert!(from_value::<State>(said).is_err());
+    }
+
+    #[test]
+    fn a_change_takes_the_place_of_its_fields() {
+        let change = |set| wstack_state::Change {
+            rev: 4,
+            at_ms: None,
+            set: from_value(set).unwrap(),
+        };
+        let take = |set| {
+            let mut now = state();
+            wstack_state::State::take(&mut now, change(set)).map(|()| now)
+        };
+        let set = json!({
+            "at:a": null, "at:b": {"mute": {"is": true}}, "strips": [{"id": "b"}],
+            "mixer": {"name": "Hall", "version": "1", "ready": true, "setUp": {"name": "", "version": 5}},
+            "scenes": 1,
+        });
+        let now = take(set).unwrap();
+        assert_eq!((now.rev, now.at_ms), (4, None));
+        assert_eq!(now.at.keys().collect::<Vec<_>>(), ["b"]);
+        assert_eq!(now.at["b"].mute, Some(Value::is(true)));
+        assert_eq!(
+            (now.strips[0].id.as_str(), now.mixer.set_up.version),
+            ("b", 5)
+        );
+        assert!(take(json!({"strips": 1})).is_err());
+        let words = [
+            (json!("runs"), DeviceState::Runs),
+            (json!("starts"), DeviceState::Starts),
+        ];
+        for (said, is) in words {
+            assert_eq!(from_value::<DeviceState>(said).unwrap(), is);
+        }
+        let ends = [
+            (json!("reached"), End::Reached),
+            (json!({"failed": "x"}), End::Failed("x".into())),
+        ];
+        for (said, is) in ends {
+            assert_eq!(from_value::<End>(said).unwrap(), is);
+        }
     }
 
     #[cfg(feature = "serve")]

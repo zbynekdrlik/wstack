@@ -34,7 +34,9 @@ const MARK: Duration = Duration::from_millis(20);
 const AWAY: Duration = Duration::from_millis(50);
 /// How far the surface is taken to be until it has answered a ping.
 const FAR: Duration = Duration::from_secs(1);
-const LARGEST: usize = 256 * 1024;
+/// So long the shortest way counts, and once more.
+const RECENT: Duration = Duration::from_secs(10);
+const LARGEST: usize = 262_144;
 
 pub(super) async fn upgrade(
     Shared(core): Shared<Arc<Core>>,
@@ -134,8 +136,11 @@ struct Line {
     pings: VecDeque<(u32, Instant)>,
     number: u32,
     marked: Instant,
-    /// How long one needs there and back when nothing is before it.
+    /// How long one needs there and back when nothing is before it: the shortest of this time and of
+    /// the one before. The way to a surface can get longer while it listens.
     way: Duration,
+    way_before: Duration,
+    since: Instant,
 }
 
 impl Line {
@@ -147,6 +152,8 @@ impl Line {
             number: 0,
             marked: now,
             way: FAR,
+            way_before: FAR,
+            since: now,
         }
     }
 
@@ -171,13 +178,17 @@ impl Line {
             return;
         };
         if let Some((_, sent)) = self.pings.drain(..=place).next_back() {
+            if self.since.elapsed() > RECENT {
+                self.way_before = std::mem::replace(&mut self.way, FAR);
+                self.since = Instant::now();
+            }
             self.way = self.way.min(sent.elapsed());
         }
     }
 
     fn is_free(&self) -> bool {
         let oldest = self.pings.front();
-        oldest.is_none_or(|(_, sent)| sent.elapsed() <= self.way + AWAY)
+        oldest.is_none_or(|(_, sent)| sent.elapsed() <= self.way.min(self.way_before) + AWAY)
     }
 }
 
@@ -220,5 +231,22 @@ mod tests {
         line.pong(&3u32.to_le_bytes());
         assert!(line.is_free(), "the next one is young");
         assert_eq!(line.way, Duration::from_millis(10));
+        // From now on it needs 200 ms.
+        line.pings.clear();
+        let mut free = Vec::new();
+        for _ in 0..4 {
+            after(8_000).await;
+            line.ping();
+            after(200).await;
+            free.push(line.is_free());
+            line.pong(&line.number.to_le_bytes());
+        }
+        assert_eq!(free, [false; 4]);
+        after(8_000).await;
+        line.ping();
+        after(250).await;
+        assert!(line.is_free(), "the short way is long ago");
+        after(1).await;
+        assert!(!line.is_free());
     }
 }

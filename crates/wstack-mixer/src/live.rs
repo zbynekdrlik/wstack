@@ -135,12 +135,10 @@ impl Frame {
     #[must_use]
     pub fn to_bytes(&self) -> Vec<u8> {
         match self {
-            Self::Peaks { set_up, peaks } => {
-                levels(PEAKS, *set_up, peaks.len(), peaks.iter().copied())
-            }
+            Self::Peaks { set_up, peaks } => levels(PEAKS, *set_up, peaks),
             Self::Loudness { set_up, places } => {
                 let all = places.iter().flat_map(|place| [place.short, place.voice]);
-                levels(LOUDNESS, *set_up, 2 * places.len(), all)
+                levels(LOUDNESS, *set_up, &all.collect::<Vec<_>>())
             }
             Self::Sound(sound) => sound.to_bytes(),
         }
@@ -200,11 +198,11 @@ impl Sound {
     }
 }
 
-fn levels(kind: u8, set_up: u64, many: usize, all: impl Iterator<Item = f32>) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(12 + 4 * many);
+fn levels(kind: u8, set_up: u64, all: &[f32]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(12 + 4 * all.len());
     bytes.extend([kind, 0, 0, 0]);
     bytes.extend(set_up.to_le_bytes());
-    bytes.extend(all.flat_map(f32::to_le_bytes));
+    bytes.extend(all.iter().flat_map(|level| level.to_le_bytes()));
     bytes
 }
 
@@ -350,6 +348,7 @@ mod tests {
         assert_eq!(Frame::read(&sound.to_bytes()), None, "half a sample");
         let sound = Sound {
             channels: 0,
+            samples: vec![],
             ..sound
         };
         assert_eq!(Frame::read(&sound.to_bytes()), None, "without a channel");

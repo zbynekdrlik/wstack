@@ -33,6 +33,12 @@ pub enum Heard<State, Code, Warning> {
 }
 
 impl<A: Api> Follower<A> {
+    /// What was heard last. Whoever reads many messages at once looks here after the last of them.
+    #[must_use]
+    pub fn state(&self) -> Option<&Arc<A::State>> {
+        self.state.as_ref()
+    }
+
     /// Reads a message.
     ///
     /// # Errors
@@ -43,10 +49,14 @@ impl<A: Api> Follower<A> {
         message: &str,
     ) -> serde_json::Result<Heard<A::State, A::Code, A::Warning>> {
         let new = match serde_json::from_str(message)? {
-            ServerMessage::State { state } => *state,
+            ServerMessage::State { state } => Arc::from(state),
             ServerMessage::Change(change) => {
-                match self.state.as_ref().filter(|s| s.rev() + 1 == change.rev) {
-                    Some(before) => after(&**before, change)?,
+                match self.state.take_if(|s| s.rev() + 1 == change.rev) {
+                    Some(mut state) => {
+                        // It is copied only when somebody still looks at the one before.
+                        Arc::make_mut(&mut state).take(change)?;
+                        state
+                    }
                     None => return Ok(Heard::Gap),
                 }
             }
@@ -54,14 +64,13 @@ impl<A: Api> Follower<A> {
             ServerMessage::Error { error } => return Ok(Heard::Error(error)),
             ServerMessage::Alive { .. } | ServerMessage::Unknown => return Ok(Heard::Nothing),
         };
-        let new = Arc::new(new);
         self.state = Some(Arc::clone(&new));
         Ok(Heard::State(new))
     }
 }
 
 /// The state after a change.
-fn after<S: State>(before: &S, change: Change) -> serde_json::Result<S> {
+pub(crate) fn after<S: State>(before: &S, change: Change) -> serde_json::Result<S> {
     let mut state = serde_json::to_value(before)?;
     for (field, value) in change.set {
         state[field] = value;

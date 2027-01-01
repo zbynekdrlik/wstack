@@ -74,7 +74,11 @@ struct Ear {
 
 struct Tap {
     wanted: Wanted,
-    waiting: VecDeque<Arc<Cut>>,
+    /// With the moment of a sample where the count begins anew. It is told just before that piece:
+    /// those before it go by the moment before.
+    waiting: VecDeque<(Arc<Cut>, Option<Moment>)>,
+    /// The same for the next piece.
+    moment: Option<Moment>,
 }
 
 /// 10 ms of a place, or less before a hole.
@@ -163,12 +167,11 @@ impl Live {
         for ear in self.ears.values_mut() {
             (ear.peaks, ear.loudness) = (None, None);
             for tap in &mut ear.sounds {
-                let why = missing(&self.strips, &tap.wanted.wish);
-                if why.is_some() || tap.wanted.number.is_none() {
-                    let number = why.is_none().then(|| next(&mut ear.number));
-                    *tap = Tap::new(tap.wanted.wish.clone(), number, why);
+                if missing(&self.strips, &tap.wanted.wish).is_some() {
+                    tap.wanted.number = None;
                 }
             }
+            ear.give(&self.strips);
             ear.due();
         }
         self.look();
@@ -219,18 +222,11 @@ impl Live {
             }
             let tap = match before.iter().position(|tap| tap.wanted.wish == *wish) {
                 Some(place) => before.swap_remove(place),
-                None => {
-                    let many = (ear.sounds.len() >= MOST).then(|| ErrorInfo {
-                        code: Reason::Cannot,
-                        message: format!("no more than {MOST} at once"),
-                    });
-                    let why = many.or_else(|| missing(&self.strips, wish));
-                    let number = why.is_none().then(|| next(&mut ear.number));
-                    Tap::new(wish.clone(), number, why)
-                }
+                None => Tap::new(wish.clone(), None, None),
             };
             ear.sounds.push(tap);
         }
+        ear.give(&self.strips);
         if !wishes.peaks {
             ear.peaks = None;
         }
@@ -317,8 +313,11 @@ impl Live {
         let has = (source.samples.len() / usize::from(source.channels)) as u64;
         let goes_on = (source.rate, source.channels) == (block.rate, block.channels)
             && source.first + has == block.first;
+        // Of them so many are from before the hole.
+        let mut old = 0;
         if !goes_on {
             cuts.extend(source.cut(source.samples.len()));
+            old = cuts.len();
             *source = Source::of(block);
         }
         source.samples.extend(block.samples);
@@ -326,22 +325,23 @@ impl Live {
         while source.samples.len() >= ten {
             cuts.extend(source.cut(ten));
         }
-        let taps = self.ears.values_mut().flat_map(|ear| {
-            let Ear {
-                sounds,
-                is_due,
-                bell,
-                ..
-            } = ear;
-            let mine = sounds.iter_mut().filter(|tap| tap.place() == place);
-            let mut is_new = false;
-            for tap in mine {
-                is_new |= tap.take(&cuts, block, !goes_on);
+        // All of a block comes at once, however long it is.
+        let long = Duration::from_secs_f64(
+            (block.samples.len() / channels) as f64 / f64::from(block.rate),
+        );
+        let moment = Moment {
+            sample: block.first,
+            at_ms: ms(block.at),
+        };
+        let (before, now) = cuts.split_at(old);
+        for ear in self.ears.values_mut() {
+            for tap in ear.sounds.iter_mut().filter(|tap| tap.place() == place) {
+                tap.take(before, now, long, (!goes_on).then_some(moment), moment);
+                if !cuts.is_empty() {
+                    ear.bell.notify_one();
+                }
             }
-            *is_due |= is_new;
-            (is_new || !cuts.is_empty()).then_some(bell)
-        });
-        taps.for_each(|bell| bell.notify_one());
+        }
         true
     }
 
@@ -349,6 +349,7 @@ impl Live {
     pub fn next(&mut self, ear: u64) -> Option<Out> {
         let set_up = self.set_up;
         let ear = self.ears.get_mut(&ear)?;
+        ear.look_for_moments();
         if std::mem::take(&mut ear.is_due) {
             let sound = ear.sounds.iter().map(|tap| tap.wanted.clone()).collect();
             let error = ear.error.take();
@@ -377,6 +378,43 @@ impl Ear {
         self.bell.notify_one();
     }
 
+    /// Gives each wish its number that can have one and has none, and the others why.
+    fn give(&mut self, strips: &[Strip]) {
+        let mut many = self
+            .sounds
+            .iter()
+            .filter(|tap| tap.wanted.number.is_some())
+            .count();
+        for tap in self
+            .sounds
+            .iter_mut()
+            .filter(|tap| tap.wanted.number.is_none())
+        {
+            let wish = tap.wanted.wish.clone();
+            let why = missing(strips, &wish).or_else(|| {
+                (many >= MOST).then(|| ErrorInfo {
+                    code: Reason::Cannot,
+                    message: format!("no more than {MOST} at once"),
+                })
+            });
+            let number = why.is_none().then(|| next(&mut self.number));
+            many += usize::from(number.is_some());
+            *tap = Tap::new(wish, number, why);
+        }
+    }
+
+    /// Before a piece with which the count begins anew the surface has to know its moment.
+    fn look_for_moments(&mut self) {
+        for tap in &mut self.sounds {
+            if let Some((_, moment)) = tap.waiting.front_mut()
+                && let Some(moment) = moment.take()
+            {
+                tap.wanted.from = Some(moment);
+                self.is_due = true;
+            }
+        }
+    }
+
     /// Of whichever has most waiting.
     fn sound(&mut self, to: Use) -> Option<Frame> {
         let all = self
@@ -384,7 +422,7 @@ impl Ear {
             .iter_mut()
             .filter(|tap| tap.wanted.wish.to == to);
         let tap = all.max_by_key(|tap| tap.waiting.len())?;
-        let cut = tap.waiting.pop_front()?;
+        let (cut, _) = tap.waiting.pop_front()?;
         Some(Frame::Sound(Sound {
             number: tap.wanted.number?,
             rate: cut.rate,
@@ -406,6 +444,7 @@ impl Tap {
         Self {
             wanted,
             waiting: VecDeque::new(),
+            moment: None,
         }
     }
 
@@ -414,24 +453,54 @@ impl Tap {
         (strip.clone(), place.clone())
     }
 
-    /// Whether there is another moment now, which the surface has to know.
-    fn take(&mut self, cuts: &[Arc<Cut>], block: &Block<'_>, is_other: bool) -> bool {
-        self.waiting.extend(cuts.iter().map(Arc::clone));
-        let most = self.wanted.wish.to.waits();
-        let mut waits: Duration = self.waiting.iter().map(|cut| cut.long()).sum();
+    /// The pieces of a block: those before a hole, and those after it.
+    fn take(
+        &mut self,
+        before: &[Arc<Cut>],
+        now: &[Arc<Cut>],
+        long: Duration,
+        other: Option<Moment>,
+        moment: Moment,
+    ) {
+        if self.wanted.number.is_none() {
+            return;
+        }
+        let is_first =
+            self.wanted.from.is_none() && self.moment.is_none() && self.waiting.is_empty();
+        if is_first {
+            // What was before it came has a count that it does not know.
+            self.moment = Some(moment);
+        } else {
+            for cut in before {
+                self.waiting
+                    .push_back((Arc::clone(cut), self.moment.take()));
+            }
+            self.moment = other.or(self.moment.take());
+        }
+        for cut in now {
+            self.waiting
+                .push_back((Arc::clone(cut), self.moment.take()));
+        }
+        // A whole block and what was left of the one before may wait in any case.
+        let most = self
+            .wanted
+            .wish
+            .to
+            .waits()
+            .max(long + Duration::from_millis(10));
+        let mut waits: Duration = self.waiting.iter().map(|(cut, _)| cut.long()).sum();
         while waits > most
-            && let Some(cut) = self.waiting.pop_front()
+            && let Some((cut, moment)) = self.waiting.pop_front()
         {
             waits = waits.saturating_sub(cut.long());
+            // The next one goes by it, when it has none of its own.
+            if moment.is_some() {
+                match self.waiting.front_mut() {
+                    Some((_, next)) => *next = next.take().or(moment),
+                    None => self.moment = self.moment.take().or(moment),
+                }
+            }
         }
-        let is_new = is_other || self.wanted.from.is_none();
-        if is_new {
-            self.wanted.from = Some(Moment {
-                sample: block.first,
-                at_ms: ms(block.at),
-            });
-        }
-        is_new
     }
 }
 

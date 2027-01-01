@@ -28,12 +28,13 @@ mod connect;
 
 use std::collections::HashMap;
 use std::fmt;
+use std::future::ready;
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::{mpsc, oneshot, watch};
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, sleep_until, timeout};
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{debug, info, warn};
 use wstack_state::{ClientMessage, ErrorInfo, Follower, Heard, Outcome};
@@ -49,6 +50,10 @@ pub use connect::BadAddress;
 const SILENCE: Duration = Duration::from_secs(3);
 /// The pause before it is tried again.
 const AGAIN: Duration = Duration::from_millis(500);
+
+/// The longest that something new is not shown while there is more to read: nobody sees more than so
+/// many pictures a second, and each costs a copy of the state.
+const SHOW: Duration = Duration::from_millis(20);
 
 /// What a surface knows of the mixer.
 #[derive(Clone, Debug, Default)]
@@ -272,16 +277,37 @@ async fn talk(
     let mut follower = Follower::<Mixer>::default();
     let mut waiting = HashMap::<String, oneshot::Sender<Answer>>::new();
     let mut number = 0_u64;
+    let mut last = Instant::now();
+    // Something is known and not shown yet, because there may be more to read at once.
+    let mut is_new = false;
+    let mut shown = Instant::now();
     loop {
+        if is_new && shown.elapsed() >= SHOW {
+            (is_new, shown) = (show(&follower, see), Instant::now());
+        }
         let message = tokio::select! {
-            message = timeout(SILENCE, socket.next()) => match heard(message) {
+            biased;
+            asked = asked.recv() => {
+                let Asked { command, answer } = asked?;
+                // Whoever wanted it has given up, and must not get it later.
+                if answer.is_closed() {
+                    continue;
+                }
+                number += 1;
+                let id = number.to_string();
+                waiting.insert(id.clone(), answer);
+                ClientMessage::Command { id, command }
+            }
+            message = socket.next() => match heard(message, &mut last) {
                 Ok(Message::Text(text)) => match follower.hear(&text) {
-                    Ok(Heard::State(state)) => {
-                        see.send_replace(Seen { state: Some(state), away: None });
+                    Ok(Heard::State(_)) => {
+                        is_new = true;
                         continue;
                     }
                     Ok(Heard::Gap) => ClientMessage::State,
                     Ok(Heard::Answer { id, outcome }) => {
+                        // Whoever asked finds there what came of it.
+                        is_new = is_new && show(&follower, see);
                         if let Some(to) = waiting.remove(&id) {
                             drop(to.send(answer(outcome)));
                         }
@@ -294,13 +320,11 @@ async fn talk(
                 Ok(_) => continue,
                 Err(why) => return Some(why),
             },
-            asked = asked.recv() => {
-                let Asked { command, answer } = asked?;
-                number += 1;
-                let id = number.to_string();
-                waiting.insert(id.clone(), answer);
-                ClientMessage::Command { id, command }
+            () = ready(()), if is_new => {
+                (is_new, shown) = (show(&follower, see), Instant::now());
+                continue;
             }
+            () = sleep_until(last + SILENCE) => return Some(SILENT.into()),
         };
         if let Err(why) = say(&mut socket, &message).await {
             return Some(why);
@@ -321,13 +345,22 @@ fn answer(outcome: Outcome<Reason, Left>) -> Answer {
 
 type Came = Option<Result<Message, tokio_tungstenite::tungstenite::Error>>;
 
-fn heard(message: Result<Came, tokio::time::error::Elapsed>) -> Result<Message, String> {
+const SILENT: &str = "nothing is heard of it";
+
+fn heard(message: Came, last: &mut Instant) -> Result<Message, String> {
+    *last = Instant::now();
     match message {
-        Ok(Some(Ok(Message::Close(_))) | None) => Err("it has closed the connection".into()),
-        Ok(Some(Ok(message))) => Ok(message),
-        Ok(Some(Err(e))) => Err(e.to_string()),
-        Err(_) => Err("nothing is heard of it".into()),
+        Some(Ok(Message::Close(_))) | None => Err("it has closed the connection".into()),
+        Some(Ok(message)) => Ok(message),
+        Some(Err(e)) => Err(e.to_string()),
     }
+}
+
+/// Shows what is known. Returns that nothing is new any more.
+fn show(follower: &Follower<Mixer>, see: &watch::Sender<Seen>) -> bool {
+    let state = follower.state().cloned();
+    see.send_replace(Seen { state, away: None });
+    false
 }
 
 async fn say(socket: &mut Socket, what: &impl serde::Serialize) -> Result<(), String> {
@@ -367,6 +400,7 @@ async fn hear(
     tell: &mpsc::Sender<Live>,
 ) -> String {
     wished.mark_changed();
+    let mut last = Instant::now();
     loop {
         let message = tokio::select! {
             changed = wished.changed() => {
@@ -380,10 +414,11 @@ async fn hear(
                 }
             }
             () = tell.closed() => return "nobody takes it".into(),
-            message = timeout(SILENCE, socket.next()) => match heard(message) {
+            message = socket.next() => match heard(message, &mut last) {
                 Ok(message) => message,
                 Err(why) => return why,
             },
+            () = sleep_until(last + SILENCE) => return SILENT.into(),
         };
         let live = match message {
             Message::Text(text) => match serde_json::from_str(&text) {
@@ -400,6 +435,34 @@ async fn hear(
         // While this waits nothing is read, and the mixer keeps back what the surface cannot take.
         if tell.send(live).await.is_err() {
             return "nobody takes it".into();
+        }
+        // That was no silence of the mixer.
+        last = Instant::now();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn why_a_command_was_not_done_is_said() {
+        let refused = ErrorInfo {
+            code: Reason::Cannot,
+            message: "it starts".into(),
+        };
+        for (why, said) in [
+            (
+                NotDone::Away("no line".into()),
+                "the mixer is not there: no line",
+            ),
+            (NotDone::Refused(refused), "it starts"),
+            (
+                NotDone::NobodyKnows,
+                "the mixer did not answer, and may have done it",
+            ),
+        ] {
+            assert_eq!(why.to_string(), said);
         }
     }
 }

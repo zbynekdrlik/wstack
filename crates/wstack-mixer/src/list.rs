@@ -133,16 +133,26 @@ pub struct Setting {
     /// Such as `dB`, `ms` or `Hz`. Nothing for a bare number.
     #[serde(default)]
     pub unit: String,
-    pub min: f64,
-    pub max: f64,
+    /// A value that can be written has both ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
     #[serde(default)]
     pub writable: bool,
 }
 
 #[cfg(feature = "serve")]
 impl Setting {
-    pub(crate) fn range(&self) -> Range {
-        Range::new(self.min, self.max)
+    pub(crate) fn range(&self) -> Option<Range> {
+        Some(Range::new(self.min?, self.max?))
+    }
+
+    fn is_sound(&self) -> bool {
+        match self.range() {
+            Some(range) => range.is_sound(),
+            None => !self.writable && self.min.or(self.max).is_none_or(f64::is_finite),
+        }
     }
 }
 
@@ -178,6 +188,9 @@ pub(crate) fn mistake(strips: &[Strip]) -> Option<String> {
         {
             return at(format!("the id {id:?} is empty or there twice"));
         }
+        if strip.sound.iter().any(|place| !place.late_ms.is_finite()) {
+            return at("how late a place is, is no number".into());
+        }
         let can = &strip.can;
         let ranges = [can.fader, can.trim, can.pan].into_iter().flatten();
         if ranges.into_iter().any(|range| !range.is_sound()) {
@@ -190,10 +203,7 @@ pub(crate) fn mistake(strips: &[Strip]) -> Option<String> {
                     device.id
                 ));
             }
-            let bad = device
-                .values
-                .iter()
-                .find(|value| !value.range().is_sound())?;
+            let bad = device.values.iter().find(|value| !value.is_sound())?;
             at(format!(
                 "the range of {:?} in {:?} has no order",
                 bad.id, device.id
@@ -226,7 +236,10 @@ pub(crate) fn fits(before: &[Strip], now: &[Strip]) -> bool {
 #[cfg(feature = "serve")]
 fn same_device(a: &Device, b: &Device) -> bool {
     let same = |a: &Setting, b: &Setting| {
-        a.id == b.id && a.unit == b.unit && a.range() == b.range() && a.writable == b.writable
+        a.id == b.id
+            && a.unit == b.unit
+            && (a.min, a.max) == (b.min, b.max)
+            && a.writable == b.writable
     };
     a.id == b.id
         && a.values.len() == b.values.len()
@@ -243,6 +256,7 @@ mod tests {
     fn an_older_surface_passes_over_what_it_does_not_know() {
         let strip = json!({
             "id": "a", "kind": "matrix", "name": "A", "silent": "because",
+            "devices": [{"id": "x", "values": [{"id": "mode", "choices": ["a", "b"]}]}],
             "can": {"fader": {"min": -70, "max": 6, "step": 1}, "play": {}, "mute": {"soft": true}},
         });
         let strip: Strip = from_value(strip).unwrap();
@@ -261,8 +275,8 @@ mod tests {
                 id: id.into(),
                 name: String::new(),
                 unit: "dB".into(),
-                min: 0.0,
-                max: 1.0,
+                min: Some(0.0),
+                max: Some(1.0),
                 writable: true,
             };
             Strip {
@@ -316,9 +330,24 @@ mod tests {
                 r#"the id "x" in "gate""#,
             );
             says(
-                |b| b.devices[0].values[1].min = 2.0,
+                |b| b.devices[0].values[1].min = Some(2.0),
                 r#"range of "y" in "gate""#,
             );
+            says(
+                |b| b.devices[0].values[1].max = None,
+                r#"range of "y" in "gate""#,
+            );
+            says(|b| b.sound[0].late_ms = f64::NAN, "how late");
+            let only_read = |min, max| {
+                mistake(&changed(|b| {
+                    let value = &mut b.devices[0].values[1];
+                    (value.min, value.max, value.writable) = (min, max, false);
+                }))
+            };
+            assert_eq!(only_read(None, None), None);
+            assert_eq!(only_read(Some(1.0), None), None);
+            assert!(only_read(Some(f64::NAN), None).is_some());
+            assert!(only_read(None, Some(f64::INFINITY)).is_some());
             for range in [
                 Range::new(1.0, 0.0),
                 Range::new(f64::NAN, 1.0),
@@ -353,7 +382,7 @@ mod tests {
             assert!(!still(|b| drop(b.devices[0].values.pop())));
             assert!(!still(|b| b.devices[0].values[0].id = "z".into()));
             assert!(!still(|b| b.devices[0].values[0].unit = "ms".into()));
-            assert!(!still(|b| b.devices[0].values[0].max = 2.0));
+            assert!(!still(|b| b.devices[0].values[0].max = Some(2.0)));
             assert!(!still(|b| b.devices[0].values[0].writable = false));
             assert!(!fits(&before, &before[..1]));
         }
