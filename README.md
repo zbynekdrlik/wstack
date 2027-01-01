@@ -6,9 +6,9 @@ An application takes a part by a tag, and of the part only the half that it need
 
 ```toml
 # the server
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.33.0", features = ["serve"] }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.34.0", features = ["serve"] }
 # the page, compiled to WebAssembly
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.33.0" }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.34.0" }
 ```
 
 | Part | Without a feature | Features |
@@ -18,7 +18,7 @@ wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.33.0" 
 | `wstack-listen` | the rules of when a page plays, connects and gives up | `encode` (server): an Opus packet of 20 ms of sound; `send` (server): no page falls behind or stays for ever; `play` (page): the player with its volume and limiter |
 | `wstack-login` | what the two halves say to each other | `serve`: the PINs, the logins, and a guard that makes guessing slow; `page`: logs in and out, and asks who is in |
 | `wstack-state` | the messages of the door to an application's state, and how a client follows it | `link`: the way from the server to whoever owns the state, in the same program or at a socket of Linux; `serve` (server): the door over HTTP and WebSocket, with its description; `page`: a page's end of it, which comes back by itself, for Leptos 0.8 |
-| `wstack-mixer` | what a surface and a mixer say to each other: strips and what each can do, faders, steps, ramps, and the frames of levels and sound | `serve`: a mixer's side, with its keys, its checks and the queue of what there is to do; `follow`: a surface's side, for a program |
+| `wstack-mixer` | what a surface and a mixer say to each other: strips and what each can do, faders, steps, ramps, the frames of levels and sound, and a song that is played into a strip | `serve`: a mixer's side, with its keys, its checks and the queue of what there is to do; `follow`: a surface's side, for a program |
 | `wstack-keep` | keeps an application's state in a file through a crash and a loss of power, and says when it is time to write | |
 | `wstack-log` | a program's log: a file for each day, or the console, and a panic is in it | |
 | `wstack-push` | a device and a notification, as the halves say them, and the service worker that shows it | `serve`: the key, the check of what a browser sends, the encryption and the sending; `page`: whether this device is on, turning it on and off, and Android's offer to install the page, for Leptos 0.8; `phone`: a device for the tests of an application, which reads what was sent to it |
@@ -222,6 +222,7 @@ while let Some(job) = jobs.blocking_recv() {
         Job::List(list) => {}                    // from now on these strips
         Job::Step(step) => step.done(),          // all writes in one block of sound
         Job::Ramp(ramp) => ramp.started(),       // `Level::on_the_way` says where it is when
+        Job::Play(play) => {}                    // a surface plays into a strip, see below
         Job::Wanted(wanted) => {}                // which sounds and levels somebody wants
     }
 }
@@ -242,6 +243,19 @@ surface.ramp(list, "scene Sermon", "voc1", Level::Down, 3000).await?;
 ```
 
 Levels and sound come out of `live`. What a surface does not take in time is left out: of what is listened to 50 ms wait, of a recording 500 ms, and the number of the first sample in each frame shows a hole. Both sides together are in [the tests](crates/wstack-mixer/tests/public/mixer.rs).
+
+A surface can play sound into a strip, such as a song for a rehearsal. The strip says in its `can.play` which rates it takes and how many channels; nothing here turns one rate into another. One plays at a time, and the state says who, and how the last one has ended:
+
+```rust
+let play = Play { set_up: list, strip: "song".into(), by: "review".into(), rate: 96_000, channels: 2 };
+let mut playing = surface.play(play, from).await?; // `from`: the sample in the song where it begins
+while let Some(samples) = file.next() {
+    playing.send(&samples).await?; // waits while 500 ms are on their way
+}
+let end = playing.finish().await; // `playing.head()` says meanwhile which sample is heard
+```
+
+The mixer gets a `Job::Play` and answers with `started()` or `refused(no)`. Out of the `Feed` that it has then it takes sound, holes and the end, beside the thread of the sound: `take()` has a lock and does not wait. It says with `heard` how far it is, and decides itself when sound is late. After `End(Finished)` it plays what it has, goes on asking, and drops the `Feed` when all was heard. Every other end, before that or after it, means quiet now, without a click: the surface has stopped or vanished, and another may play there. A surface that sends nothing keeps the strip until the mixer ends it as `Late`.
 
 A state outlives a restart in a file that is replaced whole. The application says when something changed and writes from the thread that it chooses; there is no thread and no clock in the part:
 

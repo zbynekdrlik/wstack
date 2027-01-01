@@ -27,7 +27,7 @@ pub(super) const ABOUT: &str = "The surface sends as text all that it wants, eac
 
 /// Every second a surface answers a ping, and by that is known to be there.
 const BEAT: Duration = Duration::from_secs(1);
-const SILENCE: Duration = Duration::from_secs(3);
+pub(super) const SILENCE: Duration = Duration::from_secs(3);
 /// So often a ping goes along with what is sent.
 const MARK: Duration = Duration::from_millis(20);
 /// So much may be on its way.
@@ -36,7 +36,7 @@ const AWAY: Duration = Duration::from_millis(50);
 const FAR: Duration = Duration::from_secs(1);
 /// So long the shortest way counts, and once more.
 const RECENT: Duration = Duration::from_secs(10);
-const LARGEST: usize = 262_144;
+pub(super) const LARGEST: usize = 262_144;
 
 pub(super) async fn upgrade(
     Shared(core): Shared<Arc<Core>>,
@@ -124,7 +124,7 @@ async fn session(core: Arc<Core>, mut socket: WebSocket) -> &'static str {
     }
 }
 
-async fn takes(socket: &mut WebSocket, message: Message) -> bool {
+pub(super) async fn takes(socket: &mut WebSocket, message: Message) -> bool {
     matches!(timeout(SILENCE, socket.send(message)).await, Ok(Ok(())))
 }
 

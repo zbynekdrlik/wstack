@@ -1,4 +1,4 @@
-//! A mixer's side: both sockets, who is let in, and the queue of what there is to do.
+//! A mixer's side: its sockets, who is let in, and the queue of what there is to do.
 //!
 //! The mixer says by a [`Desk`] what it has and how it stands, from any thread. What is asked of it
 //! comes out of one queue, in its order: a command is checked against the list that went through the
@@ -18,6 +18,7 @@
 //!             Job::List(list) => { /* build the strips, then say how each stands: desk.now(…) */ }
 //!             Job::Step(step) => { /* all writes in one block of sound */ step.done(); }
 //!             Job::Ramp(ramp) => ramp.started(),
+//!             Job::Play(play) => { let feed = play.started(); /* feed.take() until all was heard */ }
 //!             Job::Wanted(wanted) => { /* which sounds somebody wants */ }
 //!         }
 //!     }
@@ -29,6 +30,7 @@ mod core;
 mod guard;
 mod job;
 mod live;
+mod play;
 mod socket;
 
 use std::sync::Arc;
@@ -47,6 +49,7 @@ use core::Core;
 pub use guard::{Keys, May, WeakKey};
 pub use job::{Job, List, No, RampStep, Step, Taps};
 pub use live::Block;
+pub use play::{Fed, Feed, PlayStep};
 
 /// The mixer's end. Clones lead to the same one. Nothing here waits for a surface, but there is a
 /// lock: call it beside the thread of the sound, not in it.
@@ -114,9 +117,9 @@ impl Desk {
         self.0.live().sound(strip, place, block)
     }
 
-    /// Both sockets, and the description at `/api/v1/docs`, for whoever has a key. `domains` are
+    /// The three sockets, and the description at `/api/v1/docs`, for whoever has a key. `domains` are
     /// those of [`Door::domains`], and `beside` is what the mixer has outside of `/api/v1`, such as
-    /// its page, and is not guarded here.
+    /// its page, and is not guarded here: [`Keys::may`] says what a request may do.
     ///
     /// Where somebody is let in by something else, as by the login of the mixer's own page, a layer
     /// around this puts [`May`] into the extensions of the request.
@@ -137,6 +140,17 @@ impl Desk {
                         .description(socket::ABOUT)
                 }),
             );
+            let play = ApiRouter::new().api_route(
+                "/play",
+                get_with(play::upgrade, |op| {
+                    op.tag("Live")
+                        .summary("WebSocket: a surface plays sound into a strip")
+                        .description(play::ABOUT)
+                }),
+            );
+            let own = live
+                .with_state(Arc::clone(&self.0))
+                .merge(play.with_state((Arc::clone(&self.0), may)));
             let about = Info {
                 title: self.0.state().mixer.name,
                 version: self.0.state().mixer.version,
@@ -146,7 +160,7 @@ impl Desk {
             let door = Door::<Mixer>::new(link)
                 .domains(domains)
                 .quiet(job::is_only_faders);
-            door.router(about, live.with_state(Arc::clone(&self.0)), beside)
+            door.router(about, own, beside)
         };
         guard::router(
             keys,

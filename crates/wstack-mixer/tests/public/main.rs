@@ -2,4 +2,5 @@
 
 mod door;
 mod mixer;
+mod play;
 mod surface;

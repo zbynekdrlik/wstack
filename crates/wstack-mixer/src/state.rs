@@ -8,7 +8,7 @@ use serde_json::{Value as Json, from_value};
 #[cfg(feature = "serve")]
 use schemars::JsonSchema;
 
-use crate::{Level, Strip, Value};
+use crate::{Level, PlayNow, Strip, Value};
 
 /// Before the id of a strip, in the name of its field. A change sends whole fields, and a fader that
 /// moves must not send all strips.
@@ -97,6 +97,10 @@ pub struct Now {
     /// The last one, also after its end.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ramp: Option<Ramp>,
+    /// What a surface plays into it, and the last one also after its end. The mixer does not write
+    /// it: what it does with the [`Feed`](crate::serve::Feed) is here by itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub play: Option<PlayNow>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -197,6 +201,7 @@ impl Now {
             pan: keep(can.pan.as_ref(), before.pan),
             devices,
             ramp: before.ramp.filter(|_| can.fader.is_some()),
+            play: before.play.filter(|_| can.play.is_some()),
         }
     }
 
