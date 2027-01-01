@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::mpsc::Receiver;
+use tokio::sync::mpsc::{Receiver, UnboundedReceiver};
 use tokio::sync::watch;
 use tokio::time::timeout;
 use wstack_mixer::follow::{Live, NotDone, Surface};
@@ -453,6 +453,16 @@ fn sound(to: Use) -> Wish {
     }
 }
 
+/// That of the one place that is wanted.
+async fn number(jobs: &mut UnboundedReceiver<Job>) -> u64 {
+    match jobs.recv().await {
+        Some(Job::Wanted(wanted)) if wanted.sound.len() == 1 => {
+            wanted.sound[&("voc1".to_owned(), "before".to_owned())]
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
 #[tokio::test]
 async fn levels_and_sound_come_as_they_are_wanted() {
     let (desk, mut jobs) = Desk::new("Hall", "1");
@@ -467,7 +477,7 @@ async fn levels_and_sound_come_as_they_are_wanted() {
     });
     assert_eq!(given(&mut live).await.sound[0].number, Some(1));
     assert!(matches!(jobs.recv().await, Some(Job::List(_))));
-    assert!(matches!(jobs.recv().await, Some(Job::Wanted(wanted)) if wanted.sound.len() == 1));
+    let wish = number(&mut jobs).await;
     assert!(desk.peaks(list, &[-3.0, -6.0, f32::NEG_INFINITY]));
     let place = Loudness {
         short: -23.0,
@@ -479,6 +489,7 @@ async fn levels_and_sound_come_as_they_are_wanted() {
     for n in 0..30 {
         let samples: Vec<_> = (n * 64..(n + 1) * 64).map(|sample| sample as f32).collect();
         let block = Block {
+            wish,
             first: n * 64,
             at: at + Duration::from_micros(n * 64 * 1_000_000 / 96_000),
             rate: 96_000,
@@ -522,7 +533,7 @@ async fn levels_and_sound_come_as_they_are_wanted() {
 /// 4 s of sound of two channels at 96 kHz would be 3 MB.
 #[tokio::test]
 async fn who_does_not_take_the_sound_has_what_is_now() {
-    let (desk, _jobs) = Desk::new("Hall", "1");
+    let (desk, mut jobs) = Desk::new("Hall", "1");
     desk.list("Sunday", strips()).unwrap();
     let address = listen(router(&desk), "127.0.0.1:0").await;
     let (surface, mut live) = surface(address, READ);
@@ -531,8 +542,11 @@ async fn who_does_not_take_the_sound_has_what_is_now() {
         ..Wishes::default()
     });
     given(&mut live).await;
+    assert!(matches!(jobs.recv().await, Some(Job::List(_))));
+    let wish = number(&mut jobs).await;
     let block = |ten: u64| {
         let block = Block {
+            wish,
             first: ten * 960,
             at: SystemTime::now(),
             rate: 96_000,

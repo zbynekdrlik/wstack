@@ -19,7 +19,7 @@
 //!             Job::Step(step) => { /* all writes in one block of sound */ step.done(); }
 //!             Job::Ramp(ramp) => ramp.started(),
 //!             Job::Play(play) => { let feed = play.started(); /* feed.take() until all was heard */ }
-//!             Job::Wanted(wanted) => { /* which sounds somebody wants */ }
+//!             Job::Wanted(wanted) => { /* which sounds somebody wants, and the number for their blocks */ }
 //!         }
 //!     }
 //! });
@@ -111,8 +111,8 @@ impl Desk {
         self.0.live().loudness(set_up, places)
     }
 
-    /// The next block of a place, as long as it may be. `false` when nobody wants it, see
-    /// [`Job::Wanted`].
+    /// The next block of a place, as long as it may be. `false` when nobody wants it, or not with this
+    /// [`Block::wish`] any more: see [`Job::Wanted`].
     pub fn sound(&self, strip: &str, place: &str, block: &Block<'_>) -> bool {
         self.0.live().sound(strip, place, block)
     }

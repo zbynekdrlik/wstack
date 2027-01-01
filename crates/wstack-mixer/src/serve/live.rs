@@ -1,6 +1,6 @@
 //! What surfaces want to get, and what waits for each of them.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -31,6 +31,9 @@ impl Use {
 /// A piece of the sound of a place.
 #[derive(Clone, Copy, Debug)]
 pub struct Block<'a> {
+    /// The wish that it was made for, out of [`Taps::sound`]. One for a wish that is over is not
+    /// taken, so who begins to listen hears nothing of the count before.
+    pub wish: u64,
     /// The number of its first sample. The mixer counts them as it likes, without a hole; the
     /// channels of one moment are one sample.
     pub first: u64,
@@ -48,6 +51,8 @@ pub(super) struct Live {
     strips: Vec<Strip>,
     jobs: UnboundedSender<Job>,
     wanted: Taps,
+    /// The last number of a wish that was given.
+    wishes: u64,
     ears: BTreeMap<u64, Ear>,
     next_ear: u64,
     /// The highest of each channel since the last frame.
@@ -140,6 +145,7 @@ impl Live {
             strips: Vec::new(),
             jobs,
             wanted: Taps::default(),
+            wishes: 0,
             ears: BTreeMap::new(),
             next_ear: 0,
             peaks: Vec::new(),
@@ -241,8 +247,14 @@ impl Live {
     fn look(&mut self) {
         let sounds = self.ears.values().flat_map(|ear| &ear.sounds);
         let sounds = sounds.filter(|tap| tap.wanted.number.is_some());
-        let sound: BTreeSet<_> = sounds.map(|tap| tap.place()).collect();
-        self.sources.retain(|place, _| sound.contains(place));
+        self.wishes += 1;
+        let number = |place: &_| *self.wanted.sound.get(place).unwrap_or(&self.wishes);
+        let sound: BTreeMap<_, _> = sounds
+            .map(|tap| tap.place())
+            .map(|place| (number(&place), place))
+            .map(|(wish, place)| (place, wish))
+            .collect();
+        self.sources.retain(|place, _| sound.contains_key(place));
         let wanted = Taps {
             peaks: self.ears.values().any(|ear| ear.wishes.peaks),
             loudness: self.ears.values().any(|ear| ear.wishes.loudness),
@@ -302,7 +314,7 @@ impl Live {
             return false;
         }
         let place = (strip.to_owned(), place.to_owned());
-        if !self.wanted.sound.contains(&place) {
+        if !self.wanted.sound.contains_key(&place) {
             return false;
         }
         let source = self

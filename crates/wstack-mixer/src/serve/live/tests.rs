@@ -75,7 +75,18 @@ fn at(ms: u64) -> SystemTime {
 
 /// One channel, 8 samples in a ms.
 fn play(live: &mut Live, first: u64, many: usize) -> bool {
+    let wish = now(live);
+    play_for(live, wish, first, many)
+}
+
+/// The number that the place has now.
+fn now(live: &Live) -> u64 {
+    live.wanted.sound.values().next().copied().unwrap_or(0)
+}
+
+fn play_for(live: &mut Live, wish: u64, first: u64, many: usize) -> bool {
     let block = Block {
+        wish,
         first,
         at: at(1000 + first / 8),
         rate: 8000,
@@ -102,7 +113,7 @@ fn the_mixer_hears_what_is_wanted_and_only_when_it_changes() {
     live.wish(one, sounds(vec![wish("a", Use::Listening)]));
     let a = ("a".to_owned(), "in".to_owned());
     let mut is = Taps {
-        sound: [a].into(),
+        sound: [(a, now(&live))].into(),
         ..Taps::default()
     };
     assert_eq!(wanted(&mut queue), Some(is.clone()));
@@ -124,6 +135,57 @@ fn the_mixer_hears_what_is_wanted_and_only_when_it_changes() {
     assert_eq!(wanted(&mut queue), Some(is));
     live.close(two);
     assert_eq!(wanted(&mut queue), Some(Taps::default()));
+}
+
+/// The mixer may not have worked the job yet, or has blocks on their way.
+#[test]
+fn who_begins_gets_nothing_that_was_made_for_the_one_before() {
+    let (mut live, mut queue) = live();
+    let (one, _) = live.open();
+    let (two, _) = live.open();
+    live.wish(one, sounds(vec![wish("a", Use::Recording)]));
+    let old = now(&live);
+    assert!(play_for(&mut live, old, 8000, 120));
+    live.wish(one, Ok(Wishes::default()));
+    assert!(!play_for(&mut live, old, 8120, 80), "nobody wants it");
+    live.wish(two, sounds(vec![wish("a", Use::Recording)]));
+    given(&mut live, two);
+    assert!(!play_for(&mut live, old, 8200, 80), "it is for the first");
+    assert!(live.next(two).is_none());
+    let all: Vec<_> = std::iter::from_fn(|| wanted(&mut queue)).collect();
+    let numbers: Vec<_> = all
+        .iter()
+        .map(|taps| taps.sound.values().copied().collect::<Vec<_>>())
+        .collect();
+    let new = now(&live);
+    assert_ne!(new, old);
+    assert_eq!(numbers, [vec![old], vec![], vec![new]]);
+    assert!(play_for(&mut live, new, 0, 80));
+    assert_eq!(given(&mut live, two).sound[0].from, Some(moment(0)));
+    assert_eq!(waiting(&mut live, two), [(0, 80, 1)]);
+}
+
+#[test]
+fn who_goes_on_listening_has_no_hole_when_others_come_and_go() {
+    let strips = vec![strip("a", 1, &["in"]), strip("c", 1, &["in"])];
+    let (mut live, _queue) = live();
+    live.list(&list(3, strips));
+    let (one, _) = live.open();
+    let (two, _) = live.open();
+    live.wish(one, sounds(vec![wish("a", Use::Recording)]));
+    given(&mut live, one);
+    let number = now(&live);
+    assert!(play_for(&mut live, number, 0, 80));
+    let both = vec![wish("a", Use::Listening), wish("c", Use::Listening)];
+    live.wish(two, sounds(both));
+    assert!(play_for(&mut live, number, 80, 80));
+    live.close(two);
+    assert!(play_for(&mut live, number, 160, 80));
+    given(&mut live, one);
+    assert_eq!(
+        waiting(&mut live, one),
+        [(0, 80, 1), (80, 80, 1), (160, 80, 1)]
+    );
 }
 
 #[test]
@@ -233,6 +295,7 @@ fn another_rate_or_number_of_channels_begins_anew() {
     given(&mut live, ear);
     play(&mut live, 0, 88);
     let mut block = Block {
+        wish: now(&live),
         first: 88,
         at: at(1),
         rate: 16_000,
@@ -270,6 +333,7 @@ fn a_block_that_cannot_be_one_is_not_taken() {
     let (ear, _) = live.open();
     live.wish(ear, sounds(vec![wish("a", Use::Recording)]));
     let good = Block {
+        wish: now(&live),
         first: 0,
         at: at(1),
         rate: 100,
@@ -581,6 +645,7 @@ fn of_two_channels_as_much_waits_as_of_one() {
     given(&mut live, ear);
     for ten in 0..20 {
         let block = Block {
+            wish: now(&live),
             first: ten * 80,
             at: at(1),
             rate: 8000,
@@ -594,6 +659,7 @@ fn of_two_channels_as_much_waits_as_of_one() {
     // Blocks of 100 ms: one, and 10 ms of the one before.
     for hundred in 2..5 {
         let block = Block {
+            wish: now(&live),
             first: hundred * 800,
             at: at(1),
             rate: 8000,

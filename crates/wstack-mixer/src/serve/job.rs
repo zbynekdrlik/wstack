@@ -1,6 +1,6 @@
 //! What a mixer has to do, and its answers.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
@@ -39,8 +39,10 @@ pub struct List {
 pub struct Taps {
     pub peaks: bool,
     pub loudness: bool,
-    /// A strip and the place in it.
-    pub sound: BTreeSet<(String, String)>,
+    /// A strip and the place in it, and the number of the wish with which it began to be wanted. Each
+    /// block says it ([`Block::wish`](super::Block::wish)). While anybody goes on wanting the place it
+    /// stays the same. With another one somebody begins anew, also when the place was wanted before.
+    pub sound: BTreeMap<(String, String), u64>,
 }
 
 /// Why the mixer does not do something, by its own knowledge: a plug-in that starts, a card that is

@@ -2,6 +2,10 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.39.0
+
+- `wstack-mixer`: who began to listen to a place could hear the end of the count that was made for somebody before (#107). `Taps::sound` is a map now: it gives with each place the number of the wish with which it began to be wanted, and a `Block` has to say it as `wish`. What to do: a mixer that sends sound keeps that number with the place, hands it along to where the blocks are made, and puts it into each block; numbers of its own for the same purpose can go. It is not to put the newest number into a block that was made before. A mixer that sends no sound and surfaces have nothing to do, and older surfaces understand the new mixer.
+
 ## 0.38.0
 
 - `wstack-keep`: `Keep::of_version_that` takes a check of the application: a file that reads and does not fit is passed by like one that does not read, and the next one is looked at (#105). Whoever checks the state after `Keep::of_version` and ends when it does not fit should take it; what it should refuse is in the README.
