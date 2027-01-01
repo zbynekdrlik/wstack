@@ -28,8 +28,8 @@ pub enum KeyError {
 }
 
 impl Key {
-    /// The key in this file, which is made when there is none, and lasts when this returns. Only
-    /// the user of this program can read it.
+    /// The key in this file, which is made when there is none, and then it lasts when this returns.
+    /// Only the user of this program can read it.
     ///
     /// # Errors
     ///
@@ -40,13 +40,10 @@ impl Key {
             Ok(text) => Self::read(&text),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 let key = SecretKey::try_generate().map_err(|_| KeyError::NoChance)?;
-                let key = Self(key);
-                match create(file, text(&key.0.to_bytes()).as_bytes(), For::Owner) {
-                    // Another program was faster, and its key counts.
-                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                        Self::read(&std::fs::read_to_string(file)?)
-                    }
-                    made => Ok(made.map(|()| key)?),
+                match create(file, text(&key.to_bytes()).as_bytes(), For::Owner) {
+                    Err(e) if e.kind() != io::ErrorKind::AlreadyExists => Err(e.into()),
+                    // Another program may have been faster, and then its key counts.
+                    _ => Self::read(&std::fs::read_to_string(file)?),
                 }
             }
             Err(e) if e.kind() == io::ErrorKind::InvalidData => Err(KeyError::NotAKey),

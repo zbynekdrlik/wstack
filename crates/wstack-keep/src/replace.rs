@@ -152,10 +152,11 @@ fn lasts(file: &Path) -> Result<()> {
 
 /// Makes a file that is not there, whole or not at all, and its folder with it. Of several programs
 /// that do it at once one has made it, and the others hear [`ErrorKind::AlreadyExists`]: then it is
-/// there, and whole. When this returns, a loss of power does not take it any more; on Windows one
-/// within the next seconds can.
+/// there, and whole. When this returns either of the two, a loss of power does not take it any more;
+/// on Windows one within the next seconds can. A link counts as a file, wherever it leads.
 ///
-/// On a disk that has no links, such as a memory stick, the last one counts.
+/// On a disk that has no links, such as a memory stick, of those at the very same moment the last one
+/// counts: whoever needs to know what is in the file reads it.
 ///
 /// # Errors
 ///
@@ -181,20 +182,36 @@ fn create_by(
     if let Some(folder) = file.parent() {
         let is_new = |folder: &&Path| !folder.as_os_str().is_empty() && !folder.exists();
         let new: Vec<_> = folder.ancestors().take_while(is_new).collect();
-        std::fs::create_dir_all(folder)?;
+        std::fs::create_dir_all(folder).map_err(|error| match error.kind() {
+            // Said of the file it would mean that all is well.
+            ErrorKind::AlreadyExists => {
+                let why = format!("{} is no folder", folder.display());
+                Error::new(ErrorKind::NotADirectory, why)
+            }
+            _ => error,
+        })?;
         new.into_iter().rev().try_for_each(&mut lasts)?;
     }
     // Another one may be at it just now, also on another computer, where a number of a process says
     // nothing.
     let chance = RandomState::new().build_hasher().finish();
     let new = &crate::beside(file, &format!(".{chance:016x}"));
+    let is_there = |error: &Error| error.kind() == ErrorKind::AlreadyExists;
     let made = write(new, file, content, to).and_then(|()| match link(new, file) {
-        Err(error) if error.kind() != ErrorKind::AlreadyExists => std::fs::rename(new, file),
+        // Here the name is taken by what would replace a file that is there.
+        Err(error) if !is_there(&error) => match std::fs::symlink_metadata(file) {
+            Ok(_) => Err(ErrorKind::AlreadyExists.into()),
+            Err(_) => std::fs::rename(new, file),
+        },
         linked => linked,
     });
     // It may not be there, and the reason to tell is another one.
     let _ = std::fs::remove_file(new);
-    made.and_then(|()| lasts(file))
+    // Whoever has made it may not have come so far yet.
+    if made.as_ref().err().is_none_or(is_there) {
+        lasts(file)?;
+    }
+    made
 }
 
 /// Not every folder can do it, such as one of another computer, and one that may only be written in
@@ -277,8 +294,20 @@ mod tests {
         let file = folder.path().join("key");
         let none = |_: &Path, _: &Path| Err(ErrorKind::PermissionDenied.into());
         create_by(&file, b"1", For::Owner, none, lasts).unwrap();
+        let why = create_by(&file, b"2", For::Owner, none, lasts).unwrap_err();
+        assert_eq!(why.kind(), ErrorKind::AlreadyExists);
         assert_eq!(std::fs::read(&file).unwrap(), b"1");
         assert_eq!(folder.path().read_dir().unwrap().count(), 1);
+    }
+
+    #[test]
+    fn what_stands_in_the_place_of_the_folder_is_said() {
+        let folder = tempfile::tempdir().unwrap();
+        let at = folder.path().join("data");
+        std::fs::write(&at, "").unwrap();
+        let why = create(&at.join("key"), b"1", For::Owner).unwrap_err();
+        assert_eq!(why.kind(), ErrorKind::NotADirectory);
+        assert!(why.to_string().contains("data is no folder"), "{why}");
     }
 
     #[test]
@@ -288,16 +317,17 @@ mod tests {
         let made = |name: &str| {
             let mut last = Vec::new();
             let link = |new: &Path, file: &Path| std::fs::hard_link(new, file);
-            create_by(&at(name), b"1", For::Owner, link, |path| {
+            let made = create_by(&at(name), b"1", For::Owner, link, |path| {
                 assert!(path.exists(), "its name is not there yet");
                 last.push(path.to_path_buf());
                 Ok(())
-            })
-            .unwrap();
-            last
+            });
+            (made.is_ok(), last)
         };
-        assert_eq!(made("key"), [at("key")]);
-        assert_eq!(made("a/b/key"), [at("a"), at("a/b"), at("a/b/key")]);
+        assert_eq!(made("key"), (true, vec![at("key")]));
+        assert_eq!(made("key"), (false, vec![at("key")]), "of somebody else");
+        let all = vec![at("a"), at("a/b"), at("a/b/key")];
+        assert_eq!(made("a/b/key"), (true, all));
         let fails = |_: &Path| Err(ErrorKind::StorageFull.into());
         let link = |new: &Path, file: &Path| std::fs::hard_link(new, file);
         let why = create_by(&at("other"), b"1", For::Owner, link, fails).unwrap_err();
