@@ -9,14 +9,14 @@ use serde::de::DeserializeOwned;
 
 use crate::{Keep, Pace, replace, why};
 
-/// What [`Keep::of_version`] has found.
+/// What [`Keep::of_version`] or [`Keep::of_version_that`] has found.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Newest<T> {
-    /// `None` when there is no file, or when none of them reads: then `unread` has them all.
+    /// `None` when there is no file, or when none of them reads and fits: then `unread` has them all.
     pub state: Option<T>,
     /// The file that it is from.
     pub from: Option<PathBuf>,
-    /// Newer than that one, and this version cannot read them, the newest first. So the settings are
+    /// Newer than that one, and this version cannot read them or refuses them, the newest first. So the settings are
     /// older than the last ones, and the application should say so. They stay where they are.
     pub unread: Vec<Unread>,
     /// The file that this version wrote itself, when another one has written since. What only this
@@ -28,7 +28,7 @@ pub struct Newest<T> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unread {
     pub file: PathBuf,
-    /// It has nothing of what is in the file.
+    /// It has nothing of what is in the file, or it is what the application's own check has said.
     pub why: String,
 }
 
@@ -57,6 +57,27 @@ impl Keep {
         file: &Path,
         version: &str,
         pace: Pace,
+    ) -> Result<(Self, Newest<T>)> {
+        Self::of_version_that(file, version, pace, |_| Ok(()))
+    }
+
+    /// As [`Keep::of_version`], and a state has to fit, too: another version may have written one
+    /// that reads and is beyond what this one allows. `fits` says why it does not. Such a file is
+    /// passed by like one that does not read, with these words, and the next one is looked at.
+    ///
+    /// It should refuse only what this version can never use. The next file can be of long ago, so
+    /// what does not fit any more for another reason, such as a part that is gone from a set-up, is
+    /// better left out by the application afterwards. [`Keep::write`] does not ask it: a state that
+    /// is beyond the limits is written, and passed by at the next start.
+    ///
+    /// # Errors
+    ///
+    /// As [`Keep::of_version`]. A state that does not fit is none.
+    pub fn of_version_that<T: DeserializeOwned>(
+        file: &Path,
+        version: &str,
+        pace: Pace,
+        fits: impl Fn(&T) -> std::result::Result<(), String>,
     ) -> Result<(Self, Newest<T>)> {
         let given = file;
         let file = &replace::behind_links(given);
@@ -89,17 +110,15 @@ impl Keep {
                 }
                 Err(error) => return Err(crate::named(&file, &error)),
             };
-            match serde_json::from_slice(&content) {
+            let state = serde_json::from_slice(&content).map_err(|error| why(&error));
+            match state.and_then(|state| fits(&state).map(|()| state)) {
                 Ok(state) => {
                     written = Some(content);
                     newest.state = Some(state);
                     newest.from = Some(file);
                     break;
                 }
-                Err(error) => newest.unread.push(Unread {
-                    file,
-                    why: why(&error),
-                }),
+                Err(why) => newest.unread.push(Unread { file, why }),
             }
         }
         // The place where a disk comes is there without it, and empty.
@@ -411,6 +430,47 @@ mod tests {
     }
 
     #[test]
+    fn one_that_reads_and_does_not_fit_is_passed_by() {
+        let folder = tempfile::tempdir().unwrap();
+        let open_to = |version, most| {
+            let file = folder.path().join("set.json");
+            Keep::of_version_that(&file, version, PACE, |state: &Old| {
+                let fits = state.fader <= most;
+                fits.then_some(())
+                    .ok_or(format!("a fader at {}", state.fader))
+            })
+            .unwrap()
+        };
+        write(&mut open_to("1.0.0", 6).0, Old { fader: 5 });
+        write(&mut open_to("1.1.0", 10).0, Old { fader: 8 });
+        // The way back, at each start.
+        for _ in 0..2 {
+            let (_, newest) = open_to("1.0.0", 6);
+            assert_eq!(newest.unread[0].why, "a fader at 8");
+            let unread = vec!["set.1.1.0.json".into()];
+            let state = Some(Old { fader: 5 });
+            assert_eq!(found(newest), (state, "set.1.0.0.json".into(), unread));
+        }
+        // What is the same as in the file that was taken is not written again, and another state is
+        // the newest from then on.
+        let (mut keep, _) = open_to("1.0.0", 6);
+        write(&mut keep, Old { fader: 5 });
+        assert_eq!(open_to("1.0.0", 6).1.unread.len(), 1);
+        write(&mut keep, Old { fader: 4 });
+        let (_, newest) = open_to("1.0.0", 6);
+        let state = Some(Old { fader: 4 });
+        assert_eq!(found(newest), (state, "set.1.0.0.json".into(), vec![]));
+
+        // The own one, of a time when more was allowed, is kept before it is written over.
+        let (mut keep, newest) = open_to("1.1.0", 3);
+        assert_eq!((&newest.state, &newest.own), (&None, &None));
+        assert_eq!(newest.unread.len(), 2);
+        write(&mut keep, Old { fader: 3 });
+        let old = fs::read_to_string(folder.path().join("set.1.1.0.json.old1")).unwrap();
+        assert!(old.contains('8'), "{old}");
+    }
+
+    #[test]
     fn a_folder_of_that_name_is_no_state() {
         let folder = tempfile::tempdir().unwrap();
         fs::create_dir(folder.path().join("set.1.1.0.json")).unwrap();
@@ -525,6 +585,32 @@ mod tests {
         fs::write(&own, "by another hand").unwrap();
         keep.write(&state, Instant::now()).unwrap_err();
         assert!(folder.path().join("set.1.0.0.json.old2").exists());
+    }
+
+    #[test]
+    fn who_deletes_the_damaged_one_meanwhile_stops_no_write() {
+        let folder = tempfile::tempdir().unwrap();
+        let own = folder.path().join("set.1.0.0.json");
+        fs::write(&own, "by hand").unwrap();
+        let (mut keep, _) = open::<Old>(&folder, "1.0.0");
+        fs::remove_file(&own).unwrap();
+        write(&mut keep, Old { fader: 1 });
+        let (_, newest) = open::<Old>(&folder, "1.0.0");
+        assert_eq!(newest.state, Some(Old { fader: 1 }));
+        assert_eq!(names(&folder), ["set.1.0.0.json"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_cannot_be_kept_is_not_written_over() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let own = folder.path().join("set.1.0.0.json");
+        fs::write(&own, "by hand").unwrap();
+        let (mut keep, _) = open::<Old>(&folder, "1.0.0");
+        fs::set_permissions(&own, fs::Permissions::from_mode(0o000)).unwrap();
+        let why = keep.write(&Old { fader: 1 }, Instant::now()).unwrap_err();
+        assert_eq!(why.kind(), ErrorKind::PermissionDenied);
     }
 
     #[test]
