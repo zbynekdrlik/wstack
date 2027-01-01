@@ -29,15 +29,17 @@
 //! ```
 
 mod replace;
+mod versions;
 
 use std::io::{Error, ErrorKind, Result};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 pub use replace::{For, create, replace};
+pub use versions::{Newest, Unread};
 
 /// When a change is written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +77,10 @@ pub struct Keep {
     written: Option<Vec<u8>>,
     /// The first change that is not written, and the last.
     changed: Option<(Instant, Instant)>,
+    /// The file has something that the state is not from, and it was not put aside yet.
+    is_passed: bool,
+    /// When the newest of the other versions' files was written.
+    others: Option<SystemTime>,
 }
 
 impl Keep {
@@ -94,7 +100,7 @@ impl Keep {
                     Found::State(state)
                 }
                 Err(error) => {
-                    let aside = free_aside(&file);
+                    let aside = free_aside(&file, UNREADABLE);
                     replace::take_the_place(&file, &aside)?;
                     let why = why(&error);
                     Found::Unreadable { aside, why }
@@ -117,6 +123,8 @@ impl Keep {
                 pace,
                 written,
                 changed,
+                is_passed: false,
+                others: None,
             },
             found,
         ))
@@ -167,24 +175,36 @@ impl Keep {
                 let why = format!("the state would not be read again: {}", why(&error));
                 Error::new(ErrorKind::InvalidData, why)
             })?;
-            replace(&self.file, &text, For::Everybody)?;
+            if self.is_passed {
+                let content = replace::read(&self.file)?;
+                let has_it = |aside: PathBuf| std::fs::read(aside).is_ok_and(|one| one == content);
+                // It can be that the write failed after that, at a start before this one.
+                if !asides(&self.file, OLD).any(has_it) {
+                    replace::keep_as(&self.file, &free_aside(&self.file, OLD))?;
+                }
+                self.is_passed = false;
+            }
+            replace::replace_after(&self.file, &text, For::Everybody, self.others)?;
             self.written = Some(text);
         }
         Ok(())
     }
 }
 
-fn asides(file: &Path) -> impl DoubleEndedIterator<Item = PathBuf> {
-    (1..=9).map(move |number| beside(file, &format!(".unreadable{number}")))
+const UNREADABLE: &str = "unreadable";
+const OLD: &str = "old";
+
+fn asides(file: &Path, word: &str) -> impl DoubleEndedIterator<Item = PathBuf> {
+    (1..=9).map(move |number| beside(file, &format!(".{word}{number}")))
 }
 
-fn free_aside(file: &Path) -> PathBuf {
-    let free = asides(file).find(|aside| !aside.exists());
-    free.unwrap_or_else(|| beside(file, ".unreadable9"))
+fn free_aside(file: &Path, word: &str) -> PathBuf {
+    let free = asides(file, word).find(|aside| !aside.exists());
+    free.unwrap_or_else(|| beside(file, &format!(".{word}9")))
 }
 
 fn last_aside(file: &Path) -> Option<PathBuf> {
-    asides(file).rev().find(|aside| aside.exists())
+    asides(file, UNREADABLE).rev().find(|aside| aside.exists())
 }
 
 fn beside(file: &Path, what: &str) -> PathBuf {

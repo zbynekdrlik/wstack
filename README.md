@@ -6,9 +6,9 @@ An application takes a part by a tag, and of the part only the half that it need
 
 ```toml
 # the server
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.36.0", features = ["serve"] }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.37.0", features = ["serve"] }
 # the page, compiled to WebAssembly
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.36.0" }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.37.0" }
 ```
 
 | Part | Without a feature | Features |
@@ -19,7 +19,7 @@ wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.36.0" 
 | `wstack-login` | what the two halves say to each other | `serve`: the PINs, the logins, and a guard that makes guessing slow; `page`: logs in and out, and asks who is in |
 | `wstack-state` | the messages of the door to an application's state, and how a client follows it | `link`: the way from the server to whoever owns the state, in the same program or at a socket of Linux; `serve` (server): the door over HTTP and WebSocket, with its description; `page`: a page's end of it, which comes back by itself, for Leptos 0.8 |
 | `wstack-mixer` | what a surface and a mixer say to each other: strips and what each can do, faders, steps, ramps, the frames of levels and sound, and a song that is played into a strip | `serve`: a mixer's side, with its keys, its checks and the queue of what there is to do; `follow`: a surface's side, for a program |
-| `wstack-keep` | keeps an application's state in a file through a crash and a loss of power, and says when it is time to write; makes a file, such as a key, once and for good | |
+| `wstack-keep` | keeps an application's state in a file through a crash and a loss of power, and says when it is time to write; with a file for each version, for who can go back to the one before; makes a file, such as a key, once and for good | |
 | `wstack-log` | a program's log: a file for each day, or the console, and a panic is in it | |
 | `wstack-push` | a device and a notification, as the halves say them, and the service worker that shows it | `serve`: the key, the check of what a browser sends, the encryption and the sending; `page`: whether this device is on, turning it on and off, and Android's offer to install the page, for Leptos 0.8; `phone`: a device for the tests of an application, which reads what was sent to it |
 | `wstack-tray` | the icon beside the clock with its menu, on Windows and on Linux | |
@@ -273,6 +273,21 @@ keep.changed(Instant::now());
 // In a loop. An error is told, and it is due again by itself:
 if keep.is_due(Instant::now()) { keep.write(&state, Instant::now())?; }
 ```
+
+An application that can go back to the version before, as `wstack-install` does by itself, takes `Keep::of_version`. Each version writes a file of its own beside the others, `state.1.2.3.json`, and begins with the newest state that it can read, of whatever version:
+
+```rust
+let (mut keep, newest) = Keep::of_version(&data.join("state.json"), env!("CARGO_PKG_VERSION"), pace)?;
+for one in &newest.unread { warn!(file = ?one.file, why = %one.why, "newer, and this version cannot read it"); }
+let state = match newest.state {
+    Some(state) => state,
+    None if newest.unread.is_empty() => State::default(),
+    // None of them reads. Nothing was moved: the version before still finds its own.
+    None => bail!("no settings that this version can read"),
+};
+```
+
+`state.json` itself is read as one of them and never written, so a file from before `of_version`, or one that a person puts there, counts when it was written last. Whoever copies an old file there has to give it a new time, or take the others away; whoever copies the whole folder has to copy the times, too (`cp -a`, `robocopy`). What only the newer version knows is lost when the one before has written meanwhile: `newest.own` names the file that still has it, and the first write keeps that as `.old1`. A file that may be there and cannot be read is an error, as with `open`. Where `state.json` is a link to another disk, lay a file there before the first start: as long as nothing is there, it is told as unread. Nobody cleans up the files of old versions. A new version that goes on with a default, although there are files, makes that the newest state for the version before, too.
 
 JSON has no infinite number: a state with -∞ in it is refused and not written, and in an `Option` it comes back as `None`, so it needs a word of its own. A file of another shape goes through `wstack_keep::replace(file, content, For::Everybody)`, and with `For::Owner` nobody else can read it.
 
