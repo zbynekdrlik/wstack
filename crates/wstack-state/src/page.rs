@@ -17,7 +17,8 @@
 //! # }
 //! ```
 
-use std::future::poll_fn;
+use std::convert::Infallible;
+use std::future::{pending, poll_fn};
 use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -264,8 +265,15 @@ impl<A: Api> Remote<A> {
         }
         // The person does not have to wait for the rest to hear how it stands.
         self.is_away.set(true);
-        spawn_local(self.look_at_server());
-        within(OPENING_MS - SILENCE_MS, ready).await.is_some()
+        // It ends with the wait: after that somebody looks anew, and a late answer would be an old one.
+        let look = async {
+            self.look_at_server().await;
+            pending::<Infallible>().await
+        };
+        match select(pin!(within(OPENING_MS - SILENCE_MS, ready)), pin!(look)).await {
+            Either::Left((opened, _)) => opened.is_some(),
+            Either::Right((never, _)) => match never {},
+        }
     }
 
     /// A page that stood still for a while gives the connection up, and the answer to a command may
