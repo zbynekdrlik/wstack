@@ -37,7 +37,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-pub use replace::{For, replace};
+pub use replace::{For, create, replace};
 
 /// When a change is written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
