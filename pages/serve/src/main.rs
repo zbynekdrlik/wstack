@@ -4,6 +4,7 @@
 #[cfg(unix)]
 mod film;
 mod picture;
+mod push;
 mod state;
 
 use std::borrow::Cow;
@@ -72,6 +73,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         )
         .merge(door.routes())
         .merge(picture::routes())
+        .merge(push::routes(folder.path())?)
         // As somebody on the way does it who wants a sign-in first.
         .route(
             "/elsewhere",
@@ -80,6 +82,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .nest_service("/login", page("login"))
         .nest_service("/look", page("look"))
         .nest_service("/parts", page("parts"))
+        .nest_service("/push", page("push"))
         .nest_service("/state", Router::new().fallback(state_page))
         .nest_service("/view", page("view"))
         .fallback(listen_page)

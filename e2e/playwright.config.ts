@@ -10,11 +10,13 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   use: { baseURL: `http://127.0.0.1:${PORT}`, trace: 'retain-on-failure' },
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
-    { name: 'phone', use: { ...devices['Pixel 7'] } },
+    { name: 'desktop', use: { ...devices['Desktop Chrome'] }, testIgnore: /push/ },
+    { name: 'phone', use: { ...devices['Pixel 7'] }, testIgnore: /push/ },
+    // The browser of the two above is a smaller one, which refuses every notification.
+    { name: 'push', use: { ...devices['Pixel 7'], channel: 'chromium' }, testMatch: /push\.spec\.ts/ },
     // The kind of browser that every iPhone and iPad has. The one here is made for Linux and has no decoder
     // for the live picture.
-    { name: 'webkit', use: { ...devices['iPhone 15'] }, testMatch: /(listen|page|plain|state)\.spec\.ts/ },
+    { name: 'webkit', use: { ...devices['iPhone 15'] }, testMatch: /(listen|page|plain|push-iphone|state)\.spec\.ts/ },
   ],
   webServer: {
     command: `cargo run --locked -p serve-pages -- ${PORT}`,

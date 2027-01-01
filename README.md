@@ -1,14 +1,14 @@
 # wstack
 
-Shared Rust parts around a web page: HTTPS, the page in the program, login, the door to an application's state, listening in the browser, a live picture in a page, the talk between a surface and a mixer, a state that is kept, a program's log, the tray icon, look and controls. And what installs such an application on Windows.
+Shared Rust parts around a web page: HTTPS, the page in the program, login, the door to an application's state, listening in the browser, a live picture in a page, the talk between a surface and a mixer, a state that is kept, a program's log, notifications to a phone, the tray icon, look and controls. And what installs such an application on Windows.
 
 An application takes a part by a tag, and of the part only the half that it needs:
 
 ```toml
 # the server
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.32.0", features = ["serve"] }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.33.0", features = ["serve"] }
 # the page, compiled to WebAssembly
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.32.0" }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.33.0" }
 ```
 
 | Part | Without a feature | Features |
@@ -21,6 +21,7 @@ wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.32.0" 
 | `wstack-mixer` | what a surface and a mixer say to each other: strips and what each can do, faders, steps, ramps, and the frames of levels and sound | `serve`: a mixer's side, with its keys, its checks and the queue of what there is to do; `follow`: a surface's side, for a program |
 | `wstack-keep` | keeps an application's state in a file through a crash and a loss of power, and says when it is time to write | |
 | `wstack-log` | a program's log: a file for each day, or the console, and a panic is in it | |
+| `wstack-push` | a device and a notification, as the halves say them, and the service worker that shows it | `serve`: the key, the check of what a browser sends, the encryption and the sending; `page`: whether this device is on, turning it on and off, and Android's offer to install the page, for Leptos 0.8; `phone`: a device for the tests of an application, which reads what was sent to it |
 | `wstack-tray` | the icon beside the clock with its menu, on Windows and on Linux | |
 | `wstack-install` | the scripts that install an application on Windows, keep its programs running, update it and go back to the version before | |
 | `wstack-look` | how a control's way is shared among its values, how a finger moves a fader, how a level falls, what is asked for and not answered yet, what is typed on a keypad | `page`: our colours, letters and controls, and the page that wants a PIN, for Leptos 0.8; `letters` (on by default): the letters, 90 kB |
@@ -453,3 +454,31 @@ Beside them and the programs lies an `app.ps1` of the application's own, in plai
 The letters are Inter and JetBrains Mono, under the [SIL Open Font License](crates/wstack-look/fonts).
 
 What changed is in [CHANGELOG.md](CHANGELOG.md). [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), as you like.
+
+Notifications to a phone whose page is closed. The application keeps its devices and decides what is news:
+
+```rust
+// Made once. Whoever has a key already takes `Key::read`: with another one every device is lost.
+let push = Push::new(Key::open(&data.join("push.key"))?, "https://page.example.org")?;
+
+// Its three routes, behind its login: the key, a device to keep, an address to forget.
+push.public();
+push.knows(&device)?; // before it is kept: the server will send there
+
+let note = Note { open: Some("/#/clip-7".into()), ..Note::new("A new clip", "It can be looked at now.") };
+match push.send(&device, &note).await {
+    Sent::Sent => {}
+    Sent::Gone => devices.forget(&device.endpoint),
+    Sent::Later(after) => again(after),
+    Sent::Refused(why) => tracing::error!("{why}"),
+}
+```
+
+The page has `wstack_push::page::Bell`, which takes the three routes as functions and is a signal and a press; the words are the application's. The server gives `wstack_push::WORKER` at `/wstack-push.js` as `text/javascript`, and the application's own `sw.js`, at its root, takes it:
+
+```js
+self.wstackPush = { name: 'Example', icon: '/icon-192.png', start: '/' };
+importScripts('/wstack-push.js');
+```
+
+Both files have to be asked for anew each time (`Cache-Control: no-cache`, as `wstack-page` gives `sw.js`). A browser asks for the worker without what stands on the way in: behind Cloudflare Access both files need the login's cookie, which they get on the page's own address. An iPhone gives notifications only to a page on its home screen, and for that the page needs a manifest with `"display": "standalone"`. In a test `push.also("http://127.0.0.1:4000")` allows the test itself as a service, and `Phone` of the feature `phone` reads what arrives there.
