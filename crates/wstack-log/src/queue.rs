@@ -3,7 +3,7 @@
 use std::io::{Result, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::thread::ThreadId;
 use std::time::{Duration, Instant};
@@ -23,6 +23,8 @@ enum Next {
 pub struct Queue {
     to: SyncSender<Next>,
     lost: Arc<AtomicU64>,
+    /// So many wait for a place. Meanwhile all others are left out, or they would take it.
+    waiting: Arc<AtomicUsize>,
     /// The thread that writes.
     writer: ThreadId,
 }
@@ -37,11 +39,19 @@ impl Queue {
         let write = move || write(&from, disk);
         let thread = std::thread::Builder::new().name("log".into());
         let writer = thread.spawn(write)?.thread().id();
-        let lost = Arc::default();
-        Ok(Self { to, lost, writer })
+        Ok(Self {
+            to,
+            lost: Arc::default(),
+            waiting: Arc::default(),
+            writer,
+        })
     }
 
     fn say(&self, line: &[u8]) {
+        if self.waiting.load(Ordering::SeqCst) > 0 {
+            self.lost.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
         let lost = self.lost.swap(0, Ordering::Relaxed);
         if self.to.try_send(Next::Line(lost, line.into())).is_err() {
             self.lost.fetch_add(lost + 1, Ordering::Relaxed);
@@ -57,12 +67,14 @@ impl Queue {
             return;
         }
         let until = Instant::now() + most;
+        self.waiting.fetch_add(1, Ordering::SeqCst);
         let lost = self.lost.swap(0, Ordering::Relaxed);
         if self.find_a_place(Next::Line(lost, line), until) {
             self.flush_until(until);
         } else {
             self.lost.fetch_add(lost + 1, Ordering::Relaxed);
         }
+        self.waiting.fetch_sub(1, Ordering::SeqCst);
     }
 
     /// Waits until all that was said before is written, and no longer than `most`.
@@ -249,6 +261,47 @@ mod tests {
             // It is there as soon as it returns.
             let hole = "3 lines are missing here: the disk did not follow\n";
             assert_eq!(*disk.hold(), format!("a\nb\n{hole}panic\n"));
+        });
+    }
+
+    /// It needs a second and a half for what waits, and others go on without a pause.
+    #[test]
+    fn what_must_not_be_left_out_comes_through_a_storm() {
+        #[derive(Clone)]
+        struct Slow(Disk);
+        impl Write for Slow {
+            fn write(&mut self, text: &[u8]) -> Result<usize> {
+                std::thread::sleep(Duration::from_millis(15));
+                self.0.write(text)
+            }
+
+            fn flush(&mut self) -> Result<()> {
+                Ok(())
+            }
+        }
+        let disk = Disk::default();
+        let queue = Queue::holding(100, Slow(disk.clone())).unwrap();
+        let ended = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    while !ended.load(Ordering::SeqCst) {
+                        queue.say(b"an error\n");
+                    }
+                });
+            }
+            std::thread::sleep(Duration::from_millis(100));
+            let start = Instant::now();
+            queue.say_and_wait(b"panic\n".into(), LONG);
+            assert!(start.elapsed() < LONG / 2);
+            assert!(disk.hold().contains("panic\n"));
+            let before = disk.hold().len();
+            // The others are heard again.
+            while disk.hold().len() == before && start.elapsed() < LONG {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(disk.hold().len() > before);
+            ended.store(true, Ordering::SeqCst);
         });
     }
 

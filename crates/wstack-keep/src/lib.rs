@@ -56,7 +56,8 @@ pub enum Found<T> {
     /// There is no file: nothing was ever written.
     Nothing,
     /// It is not what this application writes. It was put aside, so that nothing is written over it.
-    /// This is said at each start until the first [`Keep::write`].
+    /// This is said at each start as long as there is no other file: until the first
+    /// [`Keep::write`], and again when somebody deletes only the new one.
     Unreadable {
         /// Where it is now: beside the other one, with `.unreadable` and a number behind its name.
         /// Nine are kept, and then the last gives way.
@@ -147,6 +148,7 @@ impl Keep {
     ///
     /// The file is as it was before. It is due again after [`Pace::rest`]. That is also so when the
     /// state would not be read again: JSON has no infinite number, so -∞ dB needs a word of its own.
+    /// In an `Option` nobody notices it: it comes back as `None`.
     pub fn write<T>(&mut self, state: &T, now: Instant) -> Result<()>
     where
         T: Serialize + DeserializeOwned,

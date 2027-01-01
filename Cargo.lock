@@ -4550,6 +4550,7 @@ dependencies = [
 name = "wstack-keep"
 version = "0.32.0"
 dependencies = [
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

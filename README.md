@@ -259,7 +259,7 @@ keep.changed(Instant::now());
 if keep.is_due(Instant::now()) { keep.write(&state, Instant::now())?; }
 ```
 
-JSON has no infinite number: a state with -∞ in it is refused and not written, so it needs a word of its own. A file of another shape goes through `wstack_keep::replace(file, content, For::Everybody)`, and with `For::Owner` nobody else can read it.
+JSON has no infinite number: a state with -∞ in it is refused and not written, and in an `Option` it comes back as `None`, so it needs a word of its own. A file of another shape goes through `wstack_keep::replace(file, content, For::Everybody)`, and with `For::Owner` nobody else can read it.
 
 The log begins with the program, and what still waits is written when it is dropped:
 

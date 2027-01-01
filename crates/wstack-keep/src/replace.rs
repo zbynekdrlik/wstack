@@ -27,8 +27,9 @@ const PAUSE: Duration = Duration::from_millis(20);
 /// on Windows a loss of power within the next seconds can still bring the old one back.
 ///
 /// Only one at a time may do it for a file. It writes `<file>.new` beside it, and what is there of
-/// that name is thrown away. Where the file is a link, what it leads to is replaced; for
-/// [`For::Owner`] the link itself is.
+/// that name is thrown away. Where the file is a link, what it leads to is replaced. The link itself
+/// is when it is for [`For::Owner`], or when neither root nor the user of this program made it: root
+/// would else write where somebody else leads it.
 ///
 /// # Errors
 ///
@@ -54,12 +55,30 @@ pub(crate) fn behind_links(file: &Path) -> PathBuf {
     let mut file = file.to_path_buf();
     // Links can go in a circle.
     for _ in 0..16 {
-        let Ok(to) = std::fs::read_link(&file) else {
+        let Some(to) = std::fs::read_link(&file).ok().filter(|_| is_trusted(&file)) else {
             break;
         };
         file = file.parent().unwrap_or(Path::new("")).join(to);
     }
     file
+}
+
+#[cfg(unix)]
+fn is_trusted(link: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let own = rustix::process::geteuid().as_raw();
+    std::fs::symlink_metadata(link).is_ok_and(|link| may_lead(link.uid(), own))
+}
+
+#[cfg(unix)]
+fn may_lead(whose: u32, own: u32) -> bool {
+    whose == own || whose == 0
+}
+
+/// Only an administrator can make one there.
+#[cfg(not(unix))]
+fn is_trusted(_: &Path) -> bool {
+    true
 }
 
 fn write(new: &Path, old: &Path, content: &[u8], to: For) -> Result<()> {
@@ -232,6 +251,13 @@ mod tests {
         symlink("circle", at("circle")).unwrap();
         replace(&at("circle"), b"3", For::Everybody).unwrap();
         assert_eq!(read("circle"), b"3");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nobody_else_leads_root_somewhere() {
+        assert!(may_lead(1000, 1000) && may_lead(0, 1000) && may_lead(0, 0));
+        assert!(!may_lead(1000, 0) && !may_lead(1000, 1001));
     }
 
     #[test]

@@ -55,26 +55,30 @@ impl Days {
                 let date = now
                     .get(..10)
                     .ok_or_else(|| Error::other("the clock has no day"))?;
-                let path = self.folder.join(format!("{}.{date}.log", self.name));
+                let date = format!("{}.{date}.log", self.name);
+                let path = self.folder.join(&date);
                 let file = File::options().create(true).append(true).open(path)?;
-                self.delete_old();
+                self.delete_old(&date);
                 self.open.insert((day, file))
             }
         };
         Ok(file)
     }
 
-    /// Only files of this program: another one's name can begin with the same word.
-    fn delete_old(&self) {
+    /// Only files of this program: another one's name can begin with the same word. And never the
+    /// one that is open: a clock without a battery starts long ago.
+    fn delete_old(&self, open: &str) {
         let Ok(files) = std::fs::read_dir(&self.folder) else {
             return;
         };
         let names = files
             .flatten()
             .filter_map(|file| file.file_name().into_string().ok());
-        let mut mine: Vec<_> = names.filter(|file| is_day_of(&self.name, file)).collect();
+        let mut mine: Vec<_> = names
+            .filter(|file| file != open && is_day_of(&self.name, file))
+            .collect();
         mine.sort_unstable();
-        mine.truncate(mine.len().saturating_sub(KEPT));
+        mine.truncate(mine.len().saturating_sub(KEPT - 1));
         for old in mine {
             // What somebody holds goes another day.
             let _ = std::fs::remove_file(self.folder.join(old));
@@ -148,6 +152,23 @@ mod tests {
         assert!(old("engine-tray", 0).exists());
         let all = std::fs::read_dir(&folder).unwrap().count();
         assert_eq!(all, KEPT + KEPT + 5 + others.len());
+    }
+
+    #[test]
+    fn a_clock_that_is_behind_keeps_its_file() {
+        let folder = tempfile::tempdir().unwrap();
+        for day in 10..KEPT {
+            let later = format!("engine.2999-01-{day}.log");
+            std::fs::write(folder.path().join(later), "").unwrap();
+        }
+        for day in 1..=KEPT - 10 {
+            let later = format!("engine.2999-02-{day:02}.log");
+            std::fs::write(folder.path().join(later), "").unwrap();
+        }
+        Days::new(folder.path(), "engine").unwrap();
+        let today = format!("engine.{}.log", &now()[..10]);
+        assert!(folder.path().join(today).exists());
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), KEPT);
     }
 
     #[test]
