@@ -52,20 +52,23 @@ test.beforeEach(async ({ page }, info) => {
 });
 test.afterEach(() => picture.is('kill'));
 
-/** How many ms the picture is behind the beep, for each beep so far. */
+/** How many ms after its own sound the picture was drawn that is there at the beep, for each beep so
+ * far. Where the pictures stand within a second is another at each start of the server, so how old
+ * the picture is at the beep would say nothing. */
 const behind = (page: Page) =>
   page.evaluate(() => {
     const { beeps, drawn } = (window as any).seen as { beeps: number[]; drawn: { at: number; grid: number }[] };
     return beeps.slice(1).flatMap((at) => {
       const shown = drawn.findLast((one) => one.at <= at);
       if (!shown || at > drawn.at(-1)!.at) return [];
-      return [Math.round(Math.round(shown.grid / 1000) * 1000 - shown.grid)];
+      const second = Math.round(shown.grid / 1000) * 1000;
+      return [Math.round(shown.at - at - (shown.grid - second))];
     });
   });
 
 const middle = (all: number[]) => [...all].sort((a, b) => a - b)[all.length >> 1];
-// A picture stands for 33 ms, so in the middle it is half as old.
-const fits = (all: number[]) => all.filter((ms) => Math.abs(ms - 17) < 20).length;
+// A picture stands for 33 ms.
+const fits = (all: number[]) => all.filter((ms) => Math.abs(ms) < 20).length;
 const key = (page: Page) => page.getByRole('button', { name: 'LISTEN' });
 const late = async () => parseFloat(await picture.told('Delay').innerText());
 
