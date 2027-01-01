@@ -1,14 +1,14 @@
 # wstack
 
-Shared Rust parts around a web page: HTTPS, the page in the program, login, the door to an application's state, listening in the browser, a live picture in a page, the tray icon, look and controls.
+Shared Rust parts around a web page: HTTPS, the page in the program, login, the door to an application's state, listening in the browser, a live picture in a page, the tray icon, look and controls. And what installs such an application on Windows.
 
 An application takes a part by a tag, and of the part only the half that it needs:
 
 ```toml
 # the server
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.28.1", features = ["serve"] }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.29.0", features = ["serve"] }
 # the page, compiled to WebAssembly
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.28.1" }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.29.0" }
 ```
 
 | Part | Without a feature | Features |
@@ -19,6 +19,7 @@ wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.28.1" 
 | `wstack-login` | what the two halves say to each other | `serve`: the PINs, the logins, and a guard that makes guessing slow; `page`: logs in and out, and asks who is in |
 | `wstack-state` | the messages of the door to an application's state, and how a client follows it | `link`: the way from the server to whoever owns the state, in the same program or at a socket of Linux; `serve` (server): the door over HTTP and WebSocket, with its description; `page`: a page's end of it, which comes back by itself, for Leptos 0.8 |
 | `wstack-tray` | the icon beside the clock with its menu, on Windows and on Linux | |
+| `wstack-install` | the scripts that install an application on Windows, keep its programs running, update it and go back to the version before | |
 | `wstack-look` | how a control's way is shared among its values, how a finger moves a fader, how a level falls, what is asked for and not answered yet, what is typed on a keypad | `page`: our colours, letters and controls, and the page that wants a PIN, for Leptos 0.8; `letters` (on by default): the letters, 90 kB |
 | `wstack-view` | what a page decides about a live picture, what the three say to each other, and the program's end of the socket | `card` (Linux with an NVIDIA card): takes a picture from the card and encodes it there; `serve` (server): gives it to every page, and in fewer bits to a narrow line; `page`: decodes it into a canvas, or parts of it into several |
 
@@ -315,6 +316,47 @@ let player = Player::new(canvas, "/ws/picture", move |now: &Shown| shown.set(now
 ```
 
 The picture is the size it has on the card; on the page the canvas is as large as CSS says, and what the application draws over it, or does with a click, is its own. `Player::of` puts parts of the one picture into several canvases, which stand where the page wants them. A browser decodes only on `https://` or on its own computer. While pictures come and the page is seen, the player keeps the screen of the computer on, where the browser can (Chrome, Safari since 16.4, Firefox since 126). [pages/view](pages/view/src/main.rs) is such a page, [pages/serve](pages/serve/src/picture.rs) the server's side, and [examples/card](crates/wstack-view/examples/card/main.rs) the program, which can also draw a picture to try it with.
+
+On Windows an application is installed by the scripts that `wstack-install` carries. It has the crate as a dev-dependency and an example of one line, which its CI runs for the folder of the bundle; so the scripts are of the version in `Cargo.lock`:
+
+```rust
+fn main() -> std::io::Result<()> {
+    wstack_install::write("bundle".as_ref(), env!("CARGO_PKG_VERSION"))
+}
+```
+
+Beside them and the programs lies an `app.ps1` of the application's own, in plain ASCII, which says what there is to install. Only `Name`, `Programs` and `Port` have to be there:
+
+```powershell
+@{
+    Name = 'example'              # of its tasks and its firewall rules
+    Folder = 'Example'            # in ProgramData, when it is not the name
+    Programs = @(
+        @{ Task = 'server'; Exe = 'example.exe'; Arguments = '--root "{root}"'; Listens = 'LocalSubnet'; GraceS = 15 }
+        @{ Task = 'ears'; Exe = 'example-ears.exe'; Place = 'ears' }
+        @{ Task = 'sound'; Exe = 'example-sound.exe'; Stays = $true }
+        @{ Task = 'icon'; Exe = 'example-tray.exe'; Always = $false; End = '--end' }
+    )
+    Port = @{ File = 'config.toml'; Section = 'server'; Key = 'port'; Default = 8940 }
+    Folders = @{ 'logs' = 'Users'; 'tls' = 'User'; 'config.toml' = 'Users' }
+    Files = @{ 'config.toml' = 'config.default.toml'; 'scenes' = 'scenes' }
+    Fetch = @(@{ File = 'tool.exe'; Url = 'https://example.org/tool.exe'; Size = 1234; Sha256 = '…' })
+    Update = @{ Release = 'https://api.github.com/repos/example/example/releases/latest'; File = 'example-windows-{version}.zip'; Hours = 3, 5 }
+    WaitS = 60
+    BeforeStop = { param($App) Invoke-RestMethod (Get-Address $App '/api/stop') -Method Post -TimeoutSec 3 }
+    Prepare = { param($App) Write-InstallLog $App 'the files are there and the tasks are not' }
+    Works = { param($App, $Status) if ($Status.state -ne 'on') { "state $($Status.state)" } }
+}
+```
+
+- **Programs** run as tasks of the desktop user, without the rights of an administrator, at the logon and again within a minute when they are gone; with `Always = $false` only at the logon. They lie in `app\<version>`, or with `Place` at one path in every version. Before they are killed they get `GraceS` seconds to end by themselves after `BeforeStop`, and one with `End` is started once more with these words as its user. One that `Stays` goes on during an update, and its next start is the new version. `Listens` opens the firewall for it, to those addresses.
+- **Folders** are what the programs write: `Users` is every user of the computer, `User` only the one of the desktop, and nobody else reads there. Where the programs lie only administrators write.
+- **Files** come with a version and belong to people afterwards. One that nobody has changed follows the versions; one that somebody has changed stays, and the new one lies beside it as `<name>.new`. One that somebody has deleted comes again.
+- **Fetch** gets a file from elsewhere into `fetched`, once, and only if it is exactly that one.
+- **It works** when `http://127.0.0.1:<port>/api/status` says this `version`, and `Works` gives nothing; what it gives is the reason in the log. When that does not come in `WaitS` seconds, the version before is put back.
+- **Update** looks every hour for a newer release, and installs it in these hours after it has checked its `SHA256SUMS`. A version that did not work here, or from which somebody has gone back by hand, is not taken again (`skip.txt`); a file `update.off` turns it off.
+
+`install.ps1` in the unpacked bundle, as administrator, installs; the one in `app\<version>` goes back to that version, when it was installed by this part; `uninstall.ps1` takes everything away but the folder. What was done is in `logs\install.log`. An application that had an installer of its own keeps its folder when that has the same form (`app\<version>`, `current.txt`); old tasks under the same path (`\<Name>\`) go by themselves. Those under another one have to go before, or they start the old program again; old firewall rules are for `Prepare`.
 
 The letters are Inter and JetBrains Mono, under the [SIL Open Font License](crates/wstack-look/fonts).
 

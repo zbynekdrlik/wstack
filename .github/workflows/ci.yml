@@ -195,9 +195,32 @@ jobs:
           cargo mutants --in-diff "$RUNNER_TEMP/pr.diff" --shard ${{ matrix.shard }}/4 \
             --sharding round-robin --baseline=skip --timeout 300 --jobs 2 -o "$RUNNER_TEMP" -- --all-targets
 
+  # The installer with real tasks, in the Windows PowerShell that the computers have.
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with: { toolchain: "${{ env.RUST }}" }
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked -p wstack-install --examples
+      - name: The functions
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-PSRepository PSGallery -InstallationPolicy Trusted
+          Install-Module Pester -MinimumVersion 5.0 -MaximumVersion 5.99 -Force -SkipPublisherCheck -Scope CurrentUser
+          Import-Module Pester -MinimumVersion 5.0
+          $result = Invoke-Pester -Path crates/wstack-install/tests/install.Tests.ps1 -PassThru -Output Detailed
+          if ($result.Result -ne 'Passed') { throw "$($result.FailedCount) failed" }
+      - name: A real installation
+        shell: powershell
+        run: crates/wstack-install/tests/real-install.ps1 -Program target/debug/examples/program.exe -Writer target/debug/examples/bundle.exe
+
   all-pass:
     if: always()
-    needs: [fmt, version, advisories, halves, test, pebble, coverage, e2e, mutants]
+    needs: [fmt, version, advisories, halves, test, pebble, coverage, e2e, mutants, installer]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
