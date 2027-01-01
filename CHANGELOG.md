@@ -4,7 +4,7 @@ What an application has to do is said with each breaking change.
 
 ## 0.28.1
 
-- `wstack-state`: the page is back within seconds after a server that was away for minutes. Chromium holds new WebSockets back by up to 5 s after several have failed, and the page gave each up after 3 s, so it could stay away for half a minute more. It waits 8 s for the opening now; that it is away it says after 3 s, as before. Nothing to do.
+- `wstack-state`: the page is back within seconds after a server that was away for minutes. Chromium holds new WebSockets back by up to 5 s after several have failed, and the page gave each up after 3 s, so it could stay away for half a minute more. It waits 8 s for the opening now; that it is away it says after 3 s, as before. A `get`, `put` or `ask` whose future is dropped ends its request at once. Nothing to do.
 
 ## 0.28.0
 

@@ -475,6 +475,17 @@ enum Why {
     Unauthorized,
 }
 
+/// Ends a request that nobody waits for any more: a browser has only a few open at once for each
+/// server.
+struct Ending(AbortController);
+
+impl Drop for Ending {
+    fn drop(&mut self) {
+        // One that has its answer does not hear it.
+        self.0.abort();
+    }
+}
+
 async fn exchange<T: DeserializeOwned>(
     request: fn(&str) -> RequestBuilder,
     path: &str,
@@ -482,9 +493,9 @@ async fn exchange<T: DeserializeOwned>(
     limit_ms: u32,
 ) -> Result<(Response, T), Why> {
     // Safari before 16 has no `AbortSignal.timeout`.
-    let stop = AbortController::new().map_err(|_| Why::Nothing)?;
+    let stop = Ending(AbortController::new().map_err(|_| Why::Nothing)?);
     let request = request(path)
-        .abort_signal(Some(&stop.signal()))
+        .abort_signal(Some(&stop.0.signal()))
         .cache(RequestCache::NoStore)
         .redirect(RequestRedirect::Manual);
     let request = match body {
@@ -505,11 +516,7 @@ async fn exchange<T: DeserializeOwned>(
             Err(_) => Err(Why::Nothing),
         }
     });
-    let answer = exchanged.await;
-    if answer.is_none() {
-        stop.abort();
-    }
-    answer.unwrap_or(Err(Why::Nothing))
+    exchanged.await.unwrap_or(Err(Why::Nothing))
 }
 
 /// Loads the page anew, but not again and again where that does not help.
