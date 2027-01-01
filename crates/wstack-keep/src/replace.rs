@@ -3,6 +3,7 @@
 #[cfg(unix)]
 use std::fs::File;
 use std::fs::OpenOptions;
+use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -135,11 +136,63 @@ fn folder_of(file: &Path) -> &Path {
 /// Puts a file in the place of another one, and that is so after a loss of power, too.
 pub(crate) fn take_the_place(new: &Path, file: &Path) -> Result<()> {
     patiently(|| std::fs::rename(new, file), HELD, std::thread::sleep)?;
-    // The name is in the folder, which is kept by itself.
+    lasts(file)
+}
+
+/// The name is in the folder, which is kept by itself.
+fn lasts(file: &Path) -> Result<()> {
     #[cfg(unix)]
     return written_down(File::open(folder_of(file)).and_then(|folder| folder.sync_all()));
     #[cfg(not(unix))]
-    Ok(())
+    {
+        let _ = file;
+        Ok(())
+    }
+}
+
+/// Makes a file that is not there, whole or not at all, and its folder with it. Of several programs
+/// that do it at once one has made it, and the others hear [`ErrorKind::AlreadyExists`]: then it is
+/// there, and whole. When this returns, a loss of power does not take it any more; on Windows one
+/// within the next seconds can.
+///
+/// On a disk that has no links, such as a memory stick, the last one counts.
+///
+/// # Errors
+///
+/// There is a file, and it stays as it is, or it cannot be written. Only when the folder cannot be
+/// written down on Linux the new one is there already, and a loss of power could take it.
+pub fn create(file: &Path, content: &[u8], to: For) -> Result<()> {
+    create_by(
+        file,
+        content,
+        to,
+        |new, file| std::fs::hard_link(new, file),
+        lasts,
+    )
+}
+
+fn create_by(
+    file: &Path,
+    content: &[u8],
+    to: For,
+    link: impl Fn(&Path, &Path) -> Result<()>,
+    mut lasts: impl FnMut(&Path) -> Result<()>,
+) -> Result<()> {
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    // Another one may be at it just now, also on another computer, where a number of a process says
+    // nothing.
+    let chance = RandomState::new().build_hasher().finish();
+    let new = &crate::beside(file, &format!(".{chance:016x}"));
+    let made = write(new, file, content, to).and_then(|()| match link(new, file) {
+        Err(error) if error.kind() != ErrorKind::AlreadyExists => std::fs::rename(new, file),
+        linked => linked,
+    });
+    // It may not be there, and the reason to tell is another one.
+    let _ = std::fs::remove_file(new);
+    let _ = &mut lasts;
+    made
 }
 
 /// Not every folder can do it, such as one of another computer, and one that may only be written in
@@ -203,6 +256,58 @@ mod tests {
         std::fs::create_dir_all(taken.join("inside")).unwrap();
         assert!(replace(&taken, b"x", For::Everybody).is_err());
         assert!(!folder.path().join("taken.new").exists());
+    }
+
+    #[test]
+    fn a_file_is_made_once_with_its_folder() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("a/b/key");
+        create(&file, b"first", For::Owner).unwrap();
+        let why = create(&file, b"second", For::Owner).unwrap_err();
+        assert_eq!(why.kind(), ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&file).unwrap(), b"first");
+        assert_eq!(file.parent().unwrap().read_dir().unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_disk_without_links_keeps_a_file_too() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("key");
+        let none = |_: &Path, _: &Path| Err(ErrorKind::PermissionDenied.into());
+        create_by(&file, b"1", For::Owner, none, lasts).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"1");
+        assert_eq!(folder.path().read_dir().unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_file_that_is_made_lasts_and_each_new_folder_too() {
+        let folder = tempfile::tempdir().unwrap();
+        let at = |name: &str| folder.path().join(name);
+        let made = |name: &str| {
+            let mut last = Vec::new();
+            let link = |new: &Path, file: &Path| std::fs::hard_link(new, file);
+            create_by(&at(name), b"1", For::Owner, link, |path| {
+                assert!(path.exists(), "its name is not there yet");
+                last.push(path.to_path_buf());
+                Ok(())
+            })
+            .unwrap();
+            last
+        };
+        assert_eq!(made("key"), [at("key")]);
+        assert_eq!(made("a/b/key"), [at("a"), at("a/b"), at("a/b/key")]);
+        let fails = |_: &Path| Err(ErrorKind::StorageFull.into());
+        let link = |new: &Path, file: &Path| std::fs::hard_link(new, file);
+        let why = create_by(&at("other"), b"1", For::Owner, link, fails).unwrap_err();
+        assert_eq!(why.kind(), ErrorKind::StorageFull);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_is_not_there_does_not_last() {
+        let folder = tempfile::tempdir().unwrap();
+        lasts(&folder.path().join("key")).unwrap();
+        lasts(&folder.path().join("none/key")).unwrap_err();
     }
 
     #[cfg(unix)]
