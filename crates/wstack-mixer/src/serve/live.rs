@@ -248,12 +248,12 @@ impl Live {
         let sounds = self.ears.values().flat_map(|ear| &ear.sounds);
         let sounds = sounds.filter(|tap| tap.wanted.number.is_some());
         self.wishes += 1;
-        let number = |place: &_| *self.wanted.sound.get(place).unwrap_or(&self.wishes);
-        let sound: BTreeMap<_, _> = sounds
-            .map(|tap| tap.place())
-            .map(|place| (number(&place), place))
-            .map(|(wish, place)| (place, wish))
-            .collect();
+        let numbered = |tap: &Tap| {
+            let place = tap.place();
+            let before = self.wanted.sound.get(&place).copied();
+            (place, before.unwrap_or(self.wishes))
+        };
+        let sound: BTreeMap<_, _> = sounds.map(numbered).collect();
         self.sources.retain(|place, _| sound.contains_key(place));
         let wanted = Taps {
             peaks: self.ears.values().any(|ear| ear.wishes.peaks),
@@ -314,7 +314,7 @@ impl Live {
             return false;
         }
         let place = (strip.to_owned(), place.to_owned());
-        if !self.wanted.sound.contains_key(&place) {
+        if self.wanted.sound.get(&place) != Some(&block.wish) {
             return false;
         }
         let source = self
