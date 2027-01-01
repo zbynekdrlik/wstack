@@ -112,7 +112,8 @@ impl Desk {
     }
 
     /// The next block of a place, as long as it may be. `false` when nobody wants it, or not with this
-    /// [`Block::wish`] any more: see [`Job::Wanted`].
+    /// [`Block::wish`] any more: see [`Job::Wanted`]. So it says nothing about a newer wish for the same
+    /// place, and what ends for it ends only for that number.
     pub fn sound(&self, strip: &str, place: &str, block: &Block<'_>) -> bool {
         self.0.live().sound(strip, place, block)
     }

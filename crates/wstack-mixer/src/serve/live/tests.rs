@@ -141,6 +141,13 @@ fn the_mixer_hears_what_is_wanted_and_only_when_it_changes() {
 #[test]
 fn who_begins_gets_nothing_that_was_made_for_the_one_before() {
     let (mut live, mut queue) = live();
+    let strips = vec![strip("a", 1, &["in"]), strip("c", 1, &["in"])];
+    live.list(&list(3, strips));
+    // Another place is listened to all the time.
+    let (other, _) = live.open();
+    live.wish(other, sounds(vec![wish("c", Use::Listening)]));
+    let c = now(&live);
+    wanted(&mut queue);
     let (one, _) = live.open();
     let (two, _) = live.open();
     live.wish(one, sounds(vec![wish("a", Use::Recording)]));
@@ -159,7 +166,7 @@ fn who_begins_gets_nothing_that_was_made_for_the_one_before() {
         .collect();
     let new = now(&live);
     assert_ne!(new, old);
-    assert_eq!(numbers, [vec![old], vec![], vec![new]]);
+    assert_eq!(numbers, [vec![old, c], vec![c], vec![new, c]]);
     assert!(play_for(&mut live, new, 0, 80));
     assert_eq!(given(&mut live, two).sound[0].from, Some(moment(0)));
     assert_eq!(waiting(&mut live, two), [(0, 80, 1)]);

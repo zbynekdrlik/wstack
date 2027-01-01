@@ -42,6 +42,10 @@ pub struct Taps {
     /// A strip and the place in it, and the number of the wish with which it began to be wanted. Each
     /// block says it ([`Block::wish`](super::Block::wish)). While anybody goes on wanting the place it
     /// stays the same. With another one somebody begins anew, also when the place was wanted before.
+    ///
+    /// A new list does not change it, and then no [`Job::Wanted`] comes: the number has to outlive
+    /// the strips. A mixer whose count begins anew with a list leaves out by itself what it made
+    /// before.
     pub sound: BTreeMap<(String, String), u64>,
 }
 
