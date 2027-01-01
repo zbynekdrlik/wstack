@@ -264,10 +264,10 @@ test('a look at the server that hangs does not take back what a later one said',
   let tries = 0;
   await page.routeWebSocket(/\/api\/v1\/ws$/, async (socket) => {
     tries += 1;
-    // The first is refused when the page has looked already, and the second stays as it is.
-    if (tries > 1) return;
+    // The first ends when the page has looked already, and the second never opens.
+    if (tries > 1) await new Promise(() => {});
     await new Promise((resolve) => setTimeout(resolve, 3500));
-    void socket.close();
+    setTimeout(() => void socket.close(), 50);
   });
   await page.goto(`${server.address}/state/`);
   await expect(told(page, 'Off')).toHaveText('true');
