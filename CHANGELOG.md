@@ -2,6 +2,11 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.34.0
+
+- `wstack-mixer`: a surface plays sound into a strip (#95). A strip that takes it says so in `can.play`, a surface that is a program does it with `Surface::play`, and a mixer gets a `Job::Play`. What to do: a mixer that looks at each `Job` has one more, and a `Can` or a `Now` that is written out with all its fields has `play: None`. A mixer that has no such strip never gets that job, so an arm that drops it is enough. Older surfaces and mixers understand the newer ones.
+- `wstack-mixer`: `Keys::may` says what a request may do, for the routes that a mixer has beside `/api/v1` (#96). Nothing to do.
+
 ## 0.33.0
 
 - `wstack-push` is new: notifications to a phone or a browser whose page is closed, out of iemmixer and spinbike (#92). `serve` has the key, the check of a device and the sending, `page` the switch of a device and Android's offer to install the page, and the service worker is a file that an application takes into its own. Nothing to do for the other parts.

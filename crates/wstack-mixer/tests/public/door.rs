@@ -148,3 +148,20 @@ async fn what_is_there_is_described() {
     assert_eq!(body["info"]["version"], json!("1.2.3"));
     assert!(body["paths"]["/api/v1/live"]["get"]["description"].is_string());
 }
+
+#[test]
+fn a_mixer_asks_the_keys_for_its_own_routes() {
+    let keys = wstack_mixer::serve::Keys::new(WRITE.into(), Some(READ.into())).unwrap();
+    let may = |key: &str| {
+        let request = axum::http::Request::post("/api/off");
+        let request = request.header("authorization", format!("Bearer {key}"));
+        keys.may(&request.body(()).unwrap())
+    };
+    assert_eq!(may(WRITE), Some(May::Write));
+    assert_eq!(may(READ), Some(May::Read));
+    assert_eq!(may("a-key-that-nobody-knows"), None);
+    let mut request = axum::http::Request::new(());
+    assert_eq!(keys.may(&request), None);
+    request.extensions_mut().insert(May::Write);
+    assert_eq!(keys.may(&request), Some(May::Write), "let in by a layer");
+}

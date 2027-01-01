@@ -12,10 +12,12 @@ use wstack_state::{Change, ErrorInfo, Watch};
 use super::job::{Job, List, No};
 use super::live::Live;
 use super::ms;
+use super::play::{PlayStep, Playback};
 use crate::list::{fits, mistake};
 use crate::state::AT;
 use crate::{
-    Device, End, Level, Mixer, MixerNow, Now, Ramp, Reason, SetUp, State, Strip, Value, What, Write,
+    Device, End, Level, Mixer, MixerNow, Now, Play, PlayEnd, PlayNow, Ramp, Reason, SetUp, State,
+    Strip, Value, What, Write,
 };
 
 pub(super) struct Core {
@@ -28,6 +30,8 @@ pub(super) struct Standing {
     state: State,
     changes: broadcast::Sender<Change>,
     jobs: UnboundedSender<Job>,
+    /// What is played into the strips now.
+    plays: BTreeMap<String, Arc<Playback>>,
 }
 
 /// A thread that broke while it held the lock leaves nothing half done that matters here.
@@ -62,6 +66,7 @@ impl Core {
                 state,
                 changes,
                 jobs,
+                plays: BTreeMap::new(),
             }),
             live: Mutex::new(live),
         })
@@ -105,17 +110,33 @@ impl Core {
             return Err(mistake);
         }
         let mut now = lock(&self.now);
-        let state = &mut now.state;
+        let Standing { state, plays, .. } = &mut *now;
         if !fits(&state.strips, &strips) {
             state.mixer.set_up.version += 1;
         }
         state.mixer.set_up.name = set_up.into();
         let mut before = std::mem::take(&mut state.at);
+        // What the new list does not allow ends.
+        let mut ended = Vec::new();
+        plays.retain(|id, playback| {
+            let takes = strips.iter().find(|strip| strip.id == *id);
+            let takes = takes.and_then(|strip| strip.can.play.as_ref());
+            if takes.is_some_and(|takes| takes.fits(&playback.play)) {
+                return true;
+            }
+            let how = PlayEnd::Failed("the strip takes it no more".into());
+            playback.end(how.clone(), None);
+            if let Some(play) = before.get_mut(id).and_then(|at| at.play.as_mut()) {
+                play.end = Some(how);
+            }
+            ended.push(id.clone());
+            false
+        });
         let mut set = Map::new();
         for strip in &strips {
             let known = before.remove(&strip.id);
             let at = Now::of(strip, known.clone().unwrap_or_default());
-            if known.as_ref() != Some(&at) {
+            if known.as_ref() != Some(&at) || ended.contains(&strip.id) {
                 set.insert(format!("{AT}{}", strip.id), json!(at));
             }
             state.at.insert(strip.id.clone(), at);
@@ -141,7 +162,58 @@ impl Core {
     }
 
     pub fn now(&self, strip: &str, change: impl FnOnce(&mut Now)) -> bool {
-        lock(&self.now).change(strip, change)
+        lock(&self.now).change(strip, |at| {
+            let play = at.play.clone();
+            change(at);
+            at.play = play;
+        })
+    }
+
+    /// Somebody wants to play, and the mixer is asked when nothing speaks against it.
+    pub fn play(self: &Arc<Self>, play: Play) -> Result<Arc<Playback>, No> {
+        let mut now = lock(&self.now);
+        now.is_of(play.set_up)?;
+        now.takes(&play)?;
+        let (strip, by) = (play.strip.clone(), play.by.clone());
+        let playback = Arc::new(Playback::new(play));
+        now.plays.insert(strip.clone(), Arc::clone(&playback));
+        now.change(&strip, |at| at.play = Some(PlayNow { by, end: None }));
+        let step = PlayStep::new(Arc::clone(self), Arc::clone(&playback));
+        let sent = now.jobs.send(Job::Play(step));
+        // What comes back is dropped without the lock, which it needs for itself.
+        drop(now);
+        drop(sent);
+        Ok(playback)
+    }
+
+    /// It has ended, if it has not before.
+    pub fn played(&self, playback: &Arc<Playback>, how: PlayEnd) {
+        self.ended(playback, how, None);
+    }
+
+    /// The mixer does not play it.
+    pub fn refused(&self, playback: &Arc<Playback>, no: No) {
+        self.ended(playback, PlayEnd::Failed(no.message.clone()), Some(no));
+    }
+
+    fn ended(&self, playback: &Arc<Playback>, how: PlayEnd, refused: Option<No>) {
+        let mut now = lock(&self.now);
+        if !playback.end(how.clone(), refused) {
+            return;
+        }
+        let strip = &playback.play.strip;
+        if now
+            .plays
+            .get(strip)
+            .is_some_and(|is| Arc::ptr_eq(is, playback))
+        {
+            now.plays.remove(strip);
+            now.change(strip, |at| {
+                if let Some(play) = &mut at.play {
+                    play.end = Some(how);
+                }
+            });
+        }
     }
 
     /// The values that were taken. Returns the number of the state that has them.
@@ -216,6 +288,31 @@ impl Standing {
             Reason::OldSetUp,
             format!("it is for the list {set_up}, and now there is {now}"),
         )
+    }
+
+    /// Whether the list has a strip for it, and nobody else plays there.
+    fn takes(&self, play: &Play) -> Result<(), No> {
+        let id = &play.strip;
+        let Some(strip) = self.state.strips.iter().find(|strip| strip.id == *id) else {
+            return no(Reason::NoSuchStrip, format!("there is no strip {id:?}"));
+        };
+        let Some(takes) = &strip.can.play else {
+            return no(
+                Reason::Cannot,
+                "nothing can be played into the strip".into(),
+            );
+        };
+        if !takes.fits(play) {
+            let text = format!(
+                "it takes {} channels with one of the rates {:?}",
+                takes.channels, takes.rates
+            );
+            return no(Reason::OutOfRange, text);
+        }
+        match self.plays.get(id) {
+            Some(other) => no(Reason::Busy, format!("{:?} plays there", other.play.by)),
+            None => Ok(()),
+        }
     }
 
     /// Whether the list has what is to be written.

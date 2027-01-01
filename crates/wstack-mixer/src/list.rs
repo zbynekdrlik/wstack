@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "serve")]
 use schemars::JsonSchema;
 
+use crate::Takes;
+
 /// A strip: an input, a bus or an output.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "serve", derive(JsonSchema))]
@@ -64,6 +66,9 @@ pub struct Can {
     /// From -1, left, to 1, right.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pan: Option<Range>,
+    /// A surface can play sound into it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub play: Option<Takes>,
 }
 
 /// It can be muted. There is nothing to say about it.
@@ -195,6 +200,11 @@ pub(crate) fn mistake(strips: &[Strip]) -> Option<String> {
         let ranges = [can.fader, can.trim, can.pan].into_iter().flatten();
         if ranges.into_iter().any(|range| !range.is_sound()) {
             return at("a range has no order".into());
+        }
+        if can.play.as_ref().is_some_and(|takes| {
+            takes.channels == 0 || takes.rates.is_empty() || takes.rates.contains(&0)
+        }) {
+            return at("nothing can be played without a rate and a channel".into());
         }
         strip.devices.iter().find_map(|device| {
             if let Some(id) = twice(device.values.iter().map(|value| value.id.as_str())) {
@@ -357,6 +367,14 @@ mod tests {
                 assert!(mistake(&strips).unwrap().contains("a range has no order"));
             }
             assert!(Range::new(1.0, 1.0).is_sound());
+            let takes = |rates: &[u32], channels| {
+                let rates = rates.into();
+                mistake(&changed(|b| b.can.play = Some(Takes { rates, channels })))
+            };
+            assert_eq!(takes(&[48_000, 96_000], 1), None);
+            for none in [takes(&[48_000], 0), takes(&[], 2), takes(&[48_000, 0], 2)] {
+                assert!(none.unwrap().contains("nothing can be played"));
+            }
         }
 
         #[test]
@@ -375,6 +393,7 @@ mod tests {
             assert!(!still(|b| b.kind = Kind::Bus));
             assert!(!still(|b| b.channels = 2));
             assert!(!still(|b| b.can.fader = Some(Range::new(-60.0, 6.0))));
+            assert!(!still(|b| b.can.play = Some(Takes::default())));
             assert!(!still(|b| b.loudness.swap(0, 1)));
             assert!(!still(|b| b.sound.swap(0, 1)));
             assert!(!still(|b| b.devices.clear()));

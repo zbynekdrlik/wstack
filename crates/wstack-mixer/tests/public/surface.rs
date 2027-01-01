@@ -618,7 +618,7 @@ async fn a_command_is_done_at_once_while_all_faders_move() {
 }
 
 /// A line that can stand still, as when somebody pulls the cable.
-async fn line_to(address: SocketAddr) -> (SocketAddr, watch::Sender<bool>) {
+pub async fn line_to(address: SocketAddr) -> (SocketAddr, watch::Sender<bool>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let here = listener.local_addr().unwrap();
     let (still, is_still) = watch::channel(false);

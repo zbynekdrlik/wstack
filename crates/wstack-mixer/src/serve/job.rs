@@ -9,6 +9,7 @@ use wstack_state::{ErrorInfo, Failed, Outcome, Request};
 
 use super::core::Core;
 use super::guard::May;
+use super::play::PlayStep;
 use crate::{Command, Left, Level, Mixer, Reason, Refused, Rule, SetUp, Strip, What, Write};
 
 pub(super) type Answer = Outcome<Reason, Left>;
@@ -20,6 +21,8 @@ pub enum Job {
     List(Arc<List>),
     Step(Step),
     Ramp(RampStep),
+    /// A surface wants to play sound into a strip.
+    Play(PlayStep),
     /// Somebody wants other sounds than before, or other levels: these and no more.
     Wanted(Taps),
 }
@@ -52,6 +55,7 @@ impl Job {
         match self {
             Self::Step(step) => step.to.is_abandoned(),
             Self::Ramp(ramp) => ramp.asked.is_abandoned(),
+            Self::Play(play) => play.is_abandoned(),
             Self::List(_) | Self::Wanted(_) => false,
         }
     }

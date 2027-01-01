@@ -173,6 +173,8 @@ pub enum Reason {
     /// The strip has nothing like this, or it cannot be written.
     Cannot,
     OutOfRange,
+    /// Somebody else has it now.
+    Busy,
     /// The mixer could not do it.
     Failed,
     /// One that this version does not know.

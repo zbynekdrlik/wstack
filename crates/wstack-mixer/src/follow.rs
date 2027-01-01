@@ -25,6 +25,7 @@
 //! ```
 
 mod connect;
+mod play;
 
 use std::collections::HashMap;
 use std::fmt;
@@ -40,11 +41,12 @@ use tracing::{debug, info, warn};
 use wstack_state::{ClientMessage, ErrorInfo, Follower, Heard, Outcome};
 
 use crate::{
-    Command, Frame, Given, Left, Level, Mixer, Reason, Refused, Rule, State, Wishes, Write,
+    Command, Frame, Given, Left, Level, Mixer, Play, Reason, Refused, Rule, State, Wishes, Write,
 };
 use connect::{Socket, Way};
 
 pub use connect::BadAddress;
+pub use play::{Playhead, Playing};
 
 /// The mixer says something every second.
 const SILENCE: Duration = Duration::from_secs(3);
@@ -110,6 +112,7 @@ pub struct Surface {
     commands: mpsc::Sender<Asked>,
     wishes: Arc<watch::Sender<Wishes>>,
     seen: watch::Receiver<Seen>,
+    way: Way,
 }
 
 impl Surface {
@@ -134,13 +137,14 @@ impl Surface {
         let (see, seen) = watch::channel(Seen { state: None, away });
         let (tell, live) = mpsc::channel(16);
         tokio::spawn(follow(way.clone(), asked, see));
-        tokio::spawn(listen(way, wished, tell));
+        tokio::spawn(listen(way.clone(), wished, tell));
         let wishes = Arc::new(wishes);
         Ok((
             Self {
                 commands,
                 wishes,
                 seen,
+                way,
             },
             live,
         ))
@@ -203,6 +207,16 @@ impl Surface {
         })
         .await
         .map(drop)
+    }
+
+    /// Plays sound into a strip that takes it. `from` is the number of the first sample: with the
+    /// place in the song there, [`Playhead::heard`] is the place that is heard.
+    ///
+    /// # Errors
+    ///
+    /// As with [`Surface::set`]. Somebody else who plays there is [`Reason::Busy`].
+    pub async fn play(&self, play: Play, from: u64) -> Result<Playing, NotDone> {
+        play::begin(&self.way, play, from).await
     }
 
     async fn ask(&self, command: Command) -> Answer {
@@ -370,7 +384,11 @@ fn show(follower: &Follower<Mixer>, see: &watch::Sender<Seen>) -> bool {
 
 async fn say(socket: &mut Socket, what: &impl serde::Serialize) -> Result<(), String> {
     let text = serde_json::to_string(what).map_err(|e| e.to_string())?;
-    match timeout(SILENCE, socket.send(Message::text(text))).await {
+    sent(socket, Message::text(text)).await
+}
+
+async fn sent(socket: &mut Socket, message: Message) -> Result<(), String> {
+    match timeout(SILENCE, socket.send(message)).await {
         Ok(sent) => sent.map_err(|e| e.to_string()),
         Err(_) => Err("it takes nothing".into()),
     }

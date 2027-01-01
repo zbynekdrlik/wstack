@@ -40,7 +40,23 @@ impl Keys {
         Ok(Self { write, read })
     }
 
-    fn may(&self, request: &Request) -> Option<May> {
+    /// What whoever sent this request may do, and `None` when nothing. `/api/v1` is guarded already;
+    /// this is for the routes that a mixer has beside it.
+    ///
+    /// ```
+    /// # use axum::{extract::Request, http::StatusCode, middleware::Next, response::{IntoResponse, Response}};
+    /// # use wstack_mixer::serve::{Keys, May};
+    /// // With `axum::middleware::from_fn`, around the routes that only the key that writes may use.
+    /// async fn only_writes(keys: Keys, request: Request, next: Next) -> Response {
+    ///     match keys.may(&request) {
+    ///         Some(May::Write) => next.run(request).await,
+    ///         Some(May::Read) => StatusCode::FORBIDDEN.into_response(),
+    ///         None => StatusCode::UNAUTHORIZED.into_response(),
+    ///     }
+    /// }
+    /// ```
+    #[must_use]
+    pub fn may<B>(&self, request: &axum::http::Request<B>) -> Option<May> {
         if let Some(may) = request.extensions().get::<May>() {
             return Some(*may);
         }

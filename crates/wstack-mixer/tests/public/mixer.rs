@@ -44,6 +44,7 @@ pub fn strips() -> Vec<Strip> {
             mute: Some(Muting {}),
             trim: Some(Range::new(-24.0, 24.0)),
             pan: Some(Range::new(-1.0, 1.0)),
+            play: None,
         },
         into: vec!["hall".into()],
         loudness: vec!["before".into()],
@@ -111,7 +112,7 @@ pub fn work(desk: Desk, mut jobs: UnboundedReceiver<Job>) {
                         });
                     }
                 }
-                Job::List(_) | Job::Wanted(_) => {}
+                Job::List(_) | Job::Wanted(_) | Job::Play(_) => {}
             }
         }
     });
