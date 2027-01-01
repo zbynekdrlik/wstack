@@ -214,7 +214,9 @@ async fn only_the_services_of_the_browsers_are_sent_to() {
     ] {
         assert_eq!(push.knows(&at(good)), Ok(()), "{good}");
     }
-    let long = format!("https://web.push.apple.com/{}", "a".repeat(2000));
+    let of = |length: usize| format!("{:a<length$}", "https://web.push.apple.com/");
+    assert_eq!(push.knows(&at(&of(2000))), Ok(()));
+    let long = of(2001);
     for bad in [
         "http://fcm.googleapis.com/fcm/send/abc",
         "https://fcm.googleapis.com:8443/fcm/send/abc",
