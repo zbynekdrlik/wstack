@@ -427,10 +427,11 @@ Describe 'Install-App' {
         Mock -ModuleName Wstack.Install Stop-App {}
         Mock -ModuleName Wstack.Install Start-App {}
         # As with Ctrl+C, no catch sees it.
-        Mock -ModuleName Wstack.Install Copy-Version { break }
-        foreach ($once in 1) { Install-App $bundle $app.Root $me }
+        Set-Content (Join-Path $bundle 'app.ps1') "@{ Name = 'wstack-test'; Programs = @(@{ Task = 'server'; Exe = 'a.exe' }); Port = @{ Default = 8000 }; Prepare = { break } }"
+        $isOver = $false
+        foreach ($once in 1) { Install-App $bundle $app.Root $me; $isOver = $true }
+        $isOver | Should -BeFalse
         Should -Invoke -ModuleName Wstack.Install Start-App -Times 1 -Exactly
-        Should -Invoke -ModuleName Wstack.Install Copy-Version -Times 1 -Exactly
         Get-CurrentVersion $app | Should -Be ''
         Get-ScheduledTask -TaskPath '\wstack-test\' -TaskName 'resume' -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
     }
