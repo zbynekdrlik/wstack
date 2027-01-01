@@ -1,0 +1,301 @@
+//! A file that is replaced in one step.
+
+#[cfg(unix)]
+use std::fs::File;
+use std::fs::OpenOptions;
+use std::io::{ErrorKind, Result, Write};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// Who can read a file, beside its user.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum For {
+    /// Whoever could read the one before; a new one as the system has it for new files.
+    Everybody,
+    /// Nobody, not even while it is being written: it has a secret. On Windows the folder says who
+    /// can.
+    Owner,
+}
+
+/// How often it is tried to take the place of a file that another program holds, and the pause
+/// between: half a second in all.
+const TRIES: u32 = 25;
+const PAUSE: Duration = Duration::from_millis(20);
+
+/// Writes a file whole or not at all: whoever reads it sees the old one or the new one, never a half
+/// of it, also after a crash or a loss of power in the middle. When this returns, it is the new one;
+/// on Windows a loss of power within the next seconds can still bring the old one back.
+///
+/// Only one at a time may do it for a file. It writes `<file>.new` beside it, and what is there of
+/// that name is thrown away. Where the file is a link, what it leads to is replaced; for
+/// [`For::Owner`] the link itself is.
+///
+/// # Errors
+///
+/// The old one is there as it was, and nothing else. Only when the folder cannot be written down on
+/// Linux it is the new one already, and a loss of power could bring the old one back.
+pub fn replace(file: &Path, content: &[u8], to: For) -> Result<()> {
+    let file = &match to {
+        For::Everybody => behind_links(file),
+        // A secret goes nowhere else.
+        For::Owner => file.into(),
+    };
+    let new = &crate::beside(file, ".new");
+    let replaced = write(new, file, content, to).and_then(|()| take_the_place(new, file));
+    if replaced.is_err() {
+        // It may not be there, and the reason to tell is the first one.
+        let _ = std::fs::remove_file(new);
+    }
+    replaced
+}
+
+/// Somebody may have put the file on another disk.
+pub(crate) fn behind_links(file: &Path) -> PathBuf {
+    let mut file = file.to_path_buf();
+    // Links can go in a circle.
+    for _ in 0..16 {
+        let Ok(to) = std::fs::read_link(&file) else {
+            break;
+        };
+        file = file.parent().unwrap_or(Path::new("")).join(to);
+    }
+    file
+}
+
+fn write(new: &Path, old: &Path, content: &[u8], to: For) -> Result<()> {
+    // The rights are given only to a file that is made here, so one that was left behind goes.
+    if let Err(error) = std::fs::remove_file(new)
+        && error.kind() != ErrorKind::NotFound
+    {
+        return Err(error);
+    }
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if to == For::Owner {
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    }
+    let mut open = options.open(new)?;
+    // Before there is something in it to be read.
+    #[cfg(unix)]
+    give(&open, old, to)?;
+    #[cfg(not(unix))]
+    let _ = (old, to);
+    open.write_all(content)?;
+    open.sync_all()
+}
+
+/// Root may write for somebody else, as with a command line of a server: then the file belongs to
+/// whom the one before belongs to, or its folder. It goes by what is open and not by a name, behind
+/// which somebody could put another file meanwhile.
+#[cfg(unix)]
+fn give(open: &File, old: &Path, to: For) -> Result<()> {
+    use std::os::unix::fs::{MetadataExt, fchown};
+    let before = std::fs::metadata(old).ok().filter(|_| to == For::Everybody);
+    let whose = match &before {
+        Some(before) => before.clone(),
+        None => std::fs::metadata(folder_of(old))?,
+    };
+    // Only root can do it, and for everybody else the file is their own.
+    let _ = fchown(open, Some(whose.uid()), Some(whose.gid()));
+    before.map_or(Ok(()), |before| open.set_permissions(before.permissions()))
+}
+
+#[cfg(unix)]
+fn folder_of(file: &Path) -> &Path {
+    let folder = file
+        .parent()
+        .filter(|folder| !folder.as_os_str().is_empty());
+    folder.unwrap_or(Path::new("."))
+}
+
+/// Puts a file in the place of another one, and that is so after a loss of power, too.
+pub(crate) fn take_the_place(new: &Path, file: &Path) -> Result<()> {
+    patiently(|| std::fs::rename(new, file), std::thread::sleep)?;
+    // The name is in the folder, which is kept by itself.
+    #[cfg(unix)]
+    return written_down(File::open(folder_of(file)).and_then(|folder| folder.sync_all()));
+    #[cfg(not(unix))]
+    Ok(())
+}
+
+/// Not every folder can do it, such as one of another computer, and one that may only be written in
+/// cannot be opened; that is no fault of the file.
+#[cfg(unix)]
+fn written_down(folder: Result<()>) -> Result<()> {
+    folder.or_else(|error| match error.kind() {
+        ErrorKind::InvalidInput | ErrorKind::PermissionDenied | ErrorKind::Unsupported => Ok(()),
+        _ => Err(error),
+    })
+}
+
+/// On Windows another program, such as one that looks for viruses, can hold a file for a moment.
+fn patiently(mut this: impl FnMut() -> Result<()>, pause: impl Fn(Duration)) -> Result<()> {
+    for _ in 1..TRIES {
+        match this() {
+            Err(error) if is_held(&error) => pause(PAUSE),
+            done => return done,
+        }
+    }
+    this()
+}
+
+/// Windows refuses access also to who has no right to it; that is then told half a second later.
+#[cfg(windows)]
+fn is_held(error: &std::io::Error) -> bool {
+    const ACCESS_DENIED: i32 = 5;
+    const SHARING_VIOLATION: i32 = 32;
+    const LOCK_VIOLATION: i32 = 33;
+    let code = error.raw_os_error();
+    code.is_some_and(|code| [ACCESS_DENIED, SHARING_VIOLATION, LOCK_VIOLATION].contains(&code))
+}
+
+/// Elsewhere a file that is open can be replaced.
+#[cfg(not(windows))]
+fn is_held(_: &std::io::Error) -> bool {
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_is_the_old_one_or_the_new_one_and_nothing_is_left_behind() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("state");
+        // Left behind by a program that was killed.
+        std::fs::write(folder.path().join("state.new"), "left").unwrap();
+        for (content, to) in [
+            (&b"one"[..], For::Everybody),
+            (&[0xff, 0], For::Owner),
+            (b"", For::Owner),
+        ] {
+            replace(&file, content, to).unwrap();
+            assert_eq!(std::fs::read(&file).unwrap(), content);
+        }
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+        std::fs::create_dir_all(folder.path().join("state.new/inside")).unwrap();
+        assert!(replace(&file, b"three", For::Everybody).is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), b"");
+        // Something that no file can take the place of.
+        let taken = folder.path().join("taken");
+        std::fs::create_dir_all(taken.join("inside")).unwrap();
+        assert!(replace(&taken, b"x", For::Everybody).is_err());
+        assert!(!folder.path().join("taken.new").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn who_can_read_it() {
+        use std::fs::Permissions;
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("state");
+        let rights = || std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+        replace(&file, b"1", For::Owner).unwrap();
+        assert_eq!(rights(), 0o600);
+        std::fs::set_permissions(&file, Permissions::from_mode(0o664)).unwrap();
+        replace(&file, b"2", For::Everybody).unwrap();
+        assert_eq!(rights(), 0o664, "as it was");
+        replace(&file, b"3", For::Owner).unwrap();
+        assert_eq!(rights(), 0o600);
+        let new = folder.path().join("new");
+        replace(&new, b"4", For::Everybody).unwrap();
+        std::fs::write(&file, "").unwrap();
+        let usual = folder.path().join("usual");
+        std::fs::write(&usual, "").unwrap();
+        let mode = |file: &Path| std::fs::metadata(file).unwrap().permissions().mode();
+        assert_eq!(mode(&new), mode(&usual), "as the system has it");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_stays_one_except_for_a_secret() {
+        use std::os::unix::fs::symlink;
+        let folder = tempfile::tempdir().unwrap();
+        let at = |name: &str| folder.path().join(name);
+        let read = |name: &str| std::fs::read(at(name)).unwrap();
+        std::fs::create_dir(at("disk")).unwrap();
+        // To another link, and from there to what is not there yet.
+        symlink("disk/link", at("state")).unwrap();
+        symlink("real", at("disk/link")).unwrap();
+        for content in [&b"1"[..], b"2"] {
+            replace(&at("state"), content, For::Everybody).unwrap();
+            assert_eq!(read("disk/real"), content);
+        }
+        assert!(at("state").is_symlink() && at("disk/link").is_symlink());
+        replace(&at("state"), b"secret", For::Owner).unwrap();
+        assert!(!at("state").is_symlink());
+        assert_eq!(read("state"), b"secret");
+        assert_eq!(read("disk/real"), b"2");
+        symlink("circle", at("circle")).unwrap();
+        replace(&at("circle"), b"3", For::Everybody).unwrap();
+        assert_eq!(read("circle"), b"3");
+    }
+
+    #[test]
+    fn a_file_without_a_folder_is_where_the_program_is() {
+        let file = Path::new("wstack-keep-test.json");
+        let replaced = replace(file, b"here", For::Everybody);
+        let read = std::fs::read(file);
+        let _ = std::fs::remove_file(file);
+        replaced.unwrap();
+        assert_eq!(read.unwrap(), b"here");
+    }
+
+    #[test]
+    fn what_is_wrong_for_good_is_told_at_once() {
+        let pause = |_| panic!("it waits");
+        patiently(|| Ok(()), pause).unwrap();
+        let gone = || Err(ErrorKind::NotFound.into());
+        assert_eq!(
+            patiently(gone, pause).unwrap_err().kind(),
+            ErrorKind::NotFound
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cannot_be_written_down_is_no_fault() {
+        written_down(Ok(())).unwrap();
+        for kind in [
+            ErrorKind::InvalidInput,
+            ErrorKind::PermissionDenied,
+            ErrorKind::Unsupported,
+        ] {
+            written_down(Err(kind.into())).unwrap();
+        }
+        written_down(Err(ErrorKind::StorageFull.into())).unwrap_err();
+    }
+
+    /// As a program that looks for viruses holds it.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_another_program_holds_is_waited_for() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("state");
+        std::fs::write(&file, "old").unwrap();
+        let hold = || {
+            OpenOptions::new()
+                .read(true)
+                .share_mode(1)
+                .open(&file)
+                .unwrap()
+        };
+        let held = hold();
+        let freed = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            drop(held);
+        });
+        replace(&file, b"new", For::Everybody).unwrap();
+        freed.join().unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"new");
+        let held = hold();
+        replace(&file, b"never", For::Everybody).unwrap_err();
+        drop(held);
+        assert_eq!(std::fs::read(&file).unwrap(), b"new");
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+    }
+}

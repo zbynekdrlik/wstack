@@ -249,4 +249,20 @@ mod tests {
         after(1).await;
         assert!(!line.is_free());
     }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_shortest_way_counts_for_its_whole_time() {
+        let mut line = Line::new();
+        for (pause, way) in [(0, 1), (9_799, 200)] {
+            after(pause).await;
+            line.ping();
+            after(way).await;
+            line.pong(&line.number.to_le_bytes());
+        }
+        assert_eq!((line.way, line.way_before), (Duration::from_millis(1), FAR));
+        line.ping();
+        after(1).await;
+        line.pong(&line.number.to_le_bytes());
+        assert_eq!(line.way_before, Duration::from_millis(1));
+    }
 }

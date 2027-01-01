@@ -101,7 +101,9 @@ impl<A: Api> Door<A> {
     /// example. Pages from elsewhere are refused at all of it.
     ///
     /// The server has to be started with `into_make_service_with_connect_info::<SocketAddr>`, so
-    /// that the log says who asks.
+    /// that the log says who asks, and with `set_nodelay(true)` on each connection
+    /// (`axum::serve::ListenerExt::tap_io`): else each answer comes 40 ms late, because it waits
+    /// until the change before it is confirmed. `wstack-https` does that by itself.
     pub fn router(self, about: Info, own: ApiRouter, beside: Router) -> Router
     where
         A::State: JsonSchema,

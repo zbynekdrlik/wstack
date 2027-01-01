@@ -2,9 +2,9 @@
 //! (DPAPI): others can perhaps read the file, but nobody else can open it. Other systems have no
 //! such seal, there only the rights of the file keep others away.
 
-use crate::serve::file::replace_private;
 use std::io::{ErrorKind, Result};
 use std::path::Path;
+use wstack_keep::{For, replace};
 
 #[cfg(windows)]
 #[path = "sealed/dpapi.rs"]
@@ -37,7 +37,7 @@ pub fn write(file: &Path, secret: &[u8]) -> Result<()> {
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    replace_private(file, &seal::close(secret)?)
+    replace(file, &seal::close(secret)?, For::Owner)
 }
 
 #[cfg(test)]

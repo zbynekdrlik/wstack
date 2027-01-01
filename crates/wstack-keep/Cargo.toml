@@ -1,0 +1,19 @@
+[package]
+name = "wstack-keep"
+description = "Keeps an application's state in a file through a crash and a loss of power"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde = "1"
+serde_json = "1"
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+tempfile = "3"
+
+[lints]
+workspace = true

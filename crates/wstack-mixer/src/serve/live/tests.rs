@@ -591,4 +591,16 @@ fn of_two_channels_as_much_waits_as_of_one() {
     }
     given(&mut live, ear);
     assert_eq!(waiting(&mut live, ear).len(), 5);
+    // Blocks of 100 ms: one, and 10 ms of the one before.
+    for hundred in 2..5 {
+        let block = Block {
+            first: hundred * 800,
+            at: at(1),
+            rate: 8000,
+            channels: 2,
+            samples: &[0.0; 1600],
+        };
+        assert!(live.sound("a", "in", &block));
+    }
+    assert_eq!(waiting(&mut live, ear).len(), 11);
 }

@@ -2082,6 +2082,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "matchers"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d1525a2a28c7f4fa0fc98bb91ae755d1e2d1505079e05539e35bc876b5d65ae9"
+dependencies = [
+ "regex-automata",
+]
+
+[[package]]
 name = "matchit"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3888,10 +3897,14 @@ version = "0.3.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9e98ad6ef3fc67ef03a0d0907ced80cb96de58862a9bcca4cb7b97405178c213"
 dependencies = [
+ "matchers",
  "nu-ansi-term",
+ "once_cell",
+ "regex-automata",
  "sharded-slab",
  "smallvec",
  "thread_local",
+ "tracing",
  "tracing-core",
  "tracing-log",
 ]
@@ -4522,6 +4535,7 @@ dependencies = [
  "tower-service",
  "tracing",
  "windows",
+ "wstack-keep",
  "x509-parser",
 ]
 
@@ -4529,6 +4543,15 @@ dependencies = [
 name = "wstack-install"
 version = "0.32.0"
 dependencies = [
+ "tempfile",
+]
+
+[[package]]
+name = "wstack-keep"
+version = "0.32.0"
+dependencies = [
+ "serde",
+ "serde_json",
  "tempfile",
 ]
 
@@ -4541,6 +4564,15 @@ dependencies = [
  "tokio",
  "tracing",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "wstack-log"
+version = "0.32.0"
+dependencies = [
+ "tempfile",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -4563,6 +4595,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "web-sys",
+ "wstack-keep",
 ]
 
 [[package]]

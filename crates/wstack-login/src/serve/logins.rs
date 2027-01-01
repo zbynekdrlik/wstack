@@ -9,6 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use wstack_keep::{For, replace};
 
 use super::pins::Hashes;
 use super::{file, lock};
@@ -141,7 +142,7 @@ impl Logins {
         *is_older = true;
         // As they are now that it is this one's turn, so the last one to write writes the newest.
         let text = serde_json::to_vec(&*lock(&self.all))?;
-        file::replace(&self.file, &text)?;
+        replace(&self.file, &text, For::Owner)?;
         *is_older = false;
         Ok(())
     }

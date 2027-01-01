@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::routing::get;
+use axum::serve::ListenerExt;
 use tokio::net::TcpListener;
 use tokio::sync::mpsc::UnboundedReceiver;
 use wstack_mixer::follow::{Live, Seen, Surface};
@@ -145,6 +146,7 @@ pub fn router(desk: &Desk) -> Router {
 pub async fn listen(router: Router, at: &str) -> SocketAddr {
     let listener = TcpListener::bind(at).await.unwrap();
     let address = listener.local_addr().unwrap();
+    let listener = listener.tap_io(|stream| stream.set_nodelay(true).unwrap());
     let service = router.into_make_service_with_connect_info::<SocketAddr>();
     tokio::spawn(axum::serve(listener, service).into_future());
     address

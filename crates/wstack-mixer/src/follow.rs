@@ -282,7 +282,7 @@ async fn talk(
     let mut is_new = false;
     let mut shown = Instant::now();
     loop {
-        if is_new && shown.elapsed() >= SHOW {
+        if is_time(is_new, shown.elapsed()) {
             (is_new, shown) = (show(&follower, see), Instant::now());
         }
         let message = tokio::select! {
@@ -354,6 +354,11 @@ fn heard(message: Came, last: &mut Instant) -> Result<Message, String> {
         Some(Ok(message)) => Ok(message),
         Some(Err(e)) => Err(e.to_string()),
     }
+}
+
+/// To show it although there is more to read.
+fn is_time(is_new: bool, since: Duration) -> bool {
+    is_new && since >= SHOW
 }
 
 /// Shows what is known. Returns that nothing is new any more.
@@ -444,6 +449,12 @@ async fn hear(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_new_is_shown_in_time_while_there_is_more_to_read() {
+        assert!(is_time(true, SHOW));
+        assert!(!is_time(true, SHOW / 2) && !is_time(false, 2 * SHOW));
+    }
 
     #[test]
     fn why_a_command_was_not_done_is_said() {

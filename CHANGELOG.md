@@ -6,6 +6,10 @@ What an application has to do is said with each breaking change.
 
 - `wstack-mixer` is new: what a surface and a mixer say to each other (#88). The mixer gives the list of its strips with what each can do; a surface writes steps of several values and ramps, and gets levels and sound as it wants them. `serve` is for a mixer, `follow` for a surface that is a program, and the messages alone also for a page. Nothing to do for the other parts.
 - `wstack-state`: a large state with many changes a second can say in `State::take` how a change goes into its own fields, and whoever reads many messages at once looks at `Follower::state` after the last one. Nothing to do.
+- `wstack-keep` is new: an application's state in a file that a crash or a loss of power does not take (#89). It says when it is time to write, puts aside what it cannot read, and never takes a file that cannot be read for none.
+- `wstack-log` is new: a program's log, out of smixer and wall-songs (#91). A file for each day, 30 of them, or the console; no thread waits for the disk, and a panic is in the file before the program ends.
+- `wstack-login`, `wstack-https`: their files are written by `wstack-keep`. On Windows a file that another program holds for a moment is waited for, up to half a second. What root writes into the folder of another user belongs to that user, now also certificate, key and token. Nothing to do.
+- `wstack-state`, `wstack-mixer`: each answer comes 40 ms late when the application listens by itself with `axum::serve` and leaves its connections as they are. Give them `set_nodelay(true)` (README). Nothing to do with `wstack_https::serve`.
 
 ## 0.31.0
 

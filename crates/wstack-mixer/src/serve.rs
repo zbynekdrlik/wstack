@@ -122,7 +122,9 @@ impl Desk {
     /// around this puts [`May`] into the extensions of the request.
     ///
     /// It has to be called inside of tokio, and the server has to be started with
-    /// `into_make_service_with_connect_info::<SocketAddr>`.
+    /// `into_make_service_with_connect_info::<SocketAddr>` and with `set_nodelay(true)` on each
+    /// connection (`axum::serve::ListenerExt::tap_io`): else each answer comes 40 ms late.
+    /// `wstack-https` does that by itself.
     pub fn router(&self, keys: Keys, domains: &[&str], beside: Router) -> Router {
         let door = |may: May, beside: Router| {
             let (link, requests) = Link::new();

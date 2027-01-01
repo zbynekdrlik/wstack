@@ -708,3 +708,18 @@ async fn a_wish_goes_out_when_it_is_another_one() {
     let again = timeout(Duration::from_millis(300), live.recv()).await;
     assert!(again.is_err(), "{again:?}");
 }
+
+/// Over plain HTTP, as the description of `Desk::router` says to start it.
+#[tokio::test]
+async fn an_answer_does_not_wait_for_the_change_before_it() {
+    let (_, address) = mixer().await;
+    let (surface, _live) = surface(address, WRITE);
+    let list = version(&there(&surface).await);
+    let start = std::time::Instant::now();
+    for step in 0..50 {
+        let writes = vec![fader("voc1", -f64::from(step))];
+        assert_eq!(surface.set(list, "x", ALL, writes).await, Ok(vec![]));
+    }
+    let took = start.elapsed();
+    assert!(took < Duration::from_secs(1), "{took:?}");
+}
