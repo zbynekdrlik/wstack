@@ -583,6 +583,32 @@ mod tests {
     }
 
     #[test]
+    fn who_deletes_the_damaged_one_meanwhile_stops_no_write() {
+        let folder = tempfile::tempdir().unwrap();
+        let own = folder.path().join("set.1.0.0.json");
+        fs::write(&own, "by hand").unwrap();
+        let (mut keep, _) = open::<Old>(&folder, "1.0.0");
+        fs::remove_file(&own).unwrap();
+        write(&mut keep, Old { fader: 1 });
+        let (_, newest) = open::<Old>(&folder, "1.0.0");
+        assert_eq!(newest.state, Some(Old { fader: 1 }));
+        assert_eq!(names(&folder), ["set.1.0.0.json"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_cannot_be_kept_is_not_written_over() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let own = folder.path().join("set.1.0.0.json");
+        fs::write(&own, "by hand").unwrap();
+        let (mut keep, _) = open::<Old>(&folder, "1.0.0");
+        fs::set_permissions(&own, fs::Permissions::from_mode(0)).unwrap();
+        let why = keep.write(&Old { fader: 1 }, Instant::now()).unwrap_err();
+        assert_eq!(why.kind(), ErrorKind::PermissionDenied);
+    }
+
+    #[test]
     fn on_windows_capitals_make_no_other_name() {
         assert_eq!(alike("Set.JSON", true), "set.json");
         assert_eq!(alike("Set.JSON", false), "Set.JSON");
