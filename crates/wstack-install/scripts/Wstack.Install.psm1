@@ -236,13 +236,15 @@ function Protect-Programs($App) {
 # 'Users' lets every user of the computer write there, and 'User' the one of the desktop, and then
 # nobody else may look into it.
 function Grant-Folders($App) {
-    foreach ($name in $App.Folders.Keys) {
+    # And the one that Install-Files lays beside a file: programs save through such a name themselves.
+    $beside = @($App.Folders.Keys | Where-Object { -not $App.Folders.Contains("$_.new") -and (Test-Path (Join-Path $App.Root "$_.new") -PathType Leaf) } | ForEach-Object { "$_.new" })
+    foreach ($name in @($App.Folders.Keys) + $beside) {
         $path = Join-Path $App.Root $name
         $isFile = Test-Path $path -PathType Leaf
         # A file that does not exist yet is laid down later, and this runs again.
         if (-not $isFile -and (Test-IsFile $App $name)) { continue }
         $deep = if ($isFile) { '' } else { '(OI)(CI)' }
-        switch ($App.Folders[$name]) {
+        switch ($App.Folders[$(if ($name -in $beside) { $name -replace '\.new$', '' } else { $name })]) {
             'Users' {
                 if (-not $isFile) { New-OwnFolder $path }
                 Invoke-Icacls $path '/grant', "$($script:Users):${deep}M"
