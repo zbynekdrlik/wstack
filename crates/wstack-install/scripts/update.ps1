@@ -3,8 +3,8 @@
   Installs the newest release of the application when there is one. A task of the system runs it
   every hour; it changes something only in the hours that app.ps1 gives, or with -Now.
 .DESCRIPTION
-  A file update.off in the application's folder turns it off. A version that did not work where the
-  one before does is not tried again (failed.txt).
+  A file update.off in the application's folder turns it off. No version is taken up to the one in
+  skip.txt: it did not work where the one before does, or somebody has gone back from it by hand.
 #>
 #Requires -RunAsAdministrator
 param(

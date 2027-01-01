@@ -101,9 +101,18 @@ try {
     Assert ((Install $broken) -ne 0) 'it is refused'
     Assert ((Get-Status).version -eq '1.1.0') 'the one before runs'
     Assert ((Get-CurrentVersion $app) -eq '1.1.0') 'and is the current one'
-    Assert ((Get-Content "$root\failed.txt") -eq '1.2.0') 'it is noted that this one is no good'
+    Assert ((Get-Content "$root\skip.txt") -eq '1.2.0') 'it is noted that this one is no good'
     Assert (-not (Test-Path "$root\wall\second.toml")) 'the scene that it brought is gone'
     Assert ((Get-Content "$root\wall\first.toml") -eq 'of 1.1.0') 'and the other is the one from before'
+
+    Write-Host '=== An installation that never came to its end'
+    Register-Resume $app
+    Stop-App $app
+    Assert (-not (Get-Status)) 'nothing answers'
+    Start-ScheduledTask -TaskPath '\wstack-sample\' -TaskName 'resume'
+    Wait-Until 'it runs again after the next start of the computer' { Get-Status } 60
+    Wait-Until 'with its icon' { Get-One 'sample-icon' }
+    Wait-Until 'and the task for it is gone' { -not (Get-ScheduledTask -TaskPath '\wstack-sample\' -TaskName 'resume' -ErrorAction SilentlyContinue) }
 
     Write-Host '=== A release'
     $web = Join-Path $work 'web'
@@ -132,7 +141,7 @@ try {
         Stop-Process -Id $python.Id -Force
     }
     Assert ((Get-Status).version -eq '1.3.0') 'it answers'
-    Assert (-not (Test-Path "$root\failed.txt")) 'nothing is noted as failed any more'
+    Assert (-not (Test-Path "$root\skip.txt")) 'nothing is noted as failed any more'
     Assert (@(Get-ChildItem "$root\downloads").Count -eq 0) 'nothing of the download is left'
     Assert ((Get-InstalledVersions $app) -join ' ' -eq '1.1.0 1.3.0') 'it and the one before are kept'
 
@@ -140,6 +149,7 @@ try {
     Assert ((Install "$root\app\1.1.0") -eq 0) 'the one before is installed from its folder'
     Assert ((Get-Status).version -eq '1.1.0') 'it answers'
     Assert ((Get-InstalledVersions $app) -join ' ' -eq '1.1.0 1.3.0') 'and the newer one is kept'
+    Assert ((Get-Reason $app '1.3.0') -match 'gone back') 'no update takes that back'
 
     Write-Host '=== Away'
     Assert ((Invoke-Script "$root\app\1.1.0\uninstall.ps1" @()) -eq 0) 'it is removed'

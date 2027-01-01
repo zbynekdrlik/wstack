@@ -10,6 +10,7 @@ $script:Users = '*S-1-5-32-545'
 # The tasks that are ours and no program of the application.
 $script:UpdateTask = 'update'
 $script:EndTask = 'end'
+$script:ResumeTask = 'resume'
 
 # ---- The description ----
 
@@ -40,7 +41,7 @@ function Read-App([string]$Folder, [string]$Root = '', [string]$User = '') {
         }
     })
     foreach ($program in $app.Programs) {
-        if ($program.Task -in $script:UpdateTask, $script:EndTask) { throw "the task '$($program.Task)' is one of ours" }
+        if ($program.Task -in $script:UpdateTask, $script:EndTask, $script:ResumeTask) { throw "the task '$($program.Task)' is one of ours" }
         # Who is asked to end gets the time for it.
         if ($program.Stays -and $program.Place) { throw "$($program.Exe) cannot be replaced at its one place while it stays" }
         if ($program.End -and -not $program.GraceS) { $program.GraceS = 5 }
@@ -72,12 +73,17 @@ function Read-Installed($App, [string]$Version) {
 
 # ---- Versions ----
 
+# It never fails: with a full disk the way back is more important than the word about it.
 function Write-InstallLog($App, [string]$Message) {
     $line = '{0:yyyy-MM-ddTHH:mm:ss} {1}' -f (Get-Date), $Message
     Write-Host $line
-    $logs = Join-Path $App.Root 'logs'
-    New-Item -ItemType Directory -Force $logs | Out-Null
-    Add-Content -Path (Join-Path $logs 'install.log') -Value $line
+    try {
+        $logs = Join-Path $App.Root 'logs'
+        New-Item -ItemType Directory -Force $logs | Out-Null
+        Add-Content -Path (Join-Path $logs 'install.log') -Value $line
+    } catch {
+        Write-Warning "that could not be written down: $($_.Exception.Message)"
+    }
 }
 
 function Get-VersionFolder($App, [string]$Version) { Join-Path $App.Root "app\$Version" }
@@ -103,23 +109,54 @@ function Get-InstalledVersions($App) {
     @($folders | ForEach-Object Name | Where-Object { $_ -match '^\d+\.\d+\.\d+$' } | Sort-Object { [version]$_ })
 }
 
-# After a successful start: this version is the current one, and older ones go, but for the one to go
-# back to and one of which something still runs.
+# The version to go back to from $Version: the one that ran until now, or the newest one below it when
+# the same version is installed again. A newer one that lies there did not work.
+function Get-WayBack($App, [string]$Version) {
+    $previous = Get-CurrentVersion $App
+    if ($previous -and $previous -ne $Version) { return $previous }
+    $others = @(Get-InstalledVersions $App | Where-Object { $_ -ne $Version })
+    $below = @($others | Where-Object { [version]$_ -lt [version]$Version })
+    "$(@(if ($below) { $below } else { $others }) | Select-Object -Last 1)"
+}
+
+# No update goes to a version up to the one in skip.txt: it did not work here, or somebody has gone
+# back from it by hand.
+function Set-Skipped($App, [string]$Version) {
+    $until = Get-NotedVersion $App 'skip.txt'
+    if (-not $until -or [version]$Version -gt [version]$until) {
+        Set-Content (Join-Path $App.Root 'skip.txt') $Version -NoNewline
+    }
+}
+
+# After a successful start: this version is the current one.
 function Complete-Install($App, [string]$Version) {
     $previous = Get-CurrentVersion $App
-    $versions = Get-InstalledVersions $App
-    if (-not $previous -or $previous -eq $Version) {
-        # The same version again: the newest other one stays the way back.
-        $previous = "$($versions | Where-Object { $_ -ne $Version } | Select-Object -Last 1)"
-    }
+    $back = Get-WayBack $App $Version
     Set-Content (Join-Path $App.Root 'current.txt') $Version -NoNewline
+    if ($previous -and [version]$previous -gt [version]$Version) { Set-Skipped $App $previous }
+    $until = Get-NotedVersion $App 'skip.txt'
+    if ($until -and [version]$Version -ge [version]$until) { Remove-Item (Join-Path $App.Root 'skip.txt') }
+    try {
+        Remove-Leftovers $App $Version $back
+    } catch {
+        # It works, and the next installation tries again.
+        Write-InstallLog $App "not everything old could be removed: $($_.Exception.Message)"
+    }
+}
+
+# Removes the versions nobody needs: not these two, and nothing of them runs. And what was fetched for
+# another version.
+function Remove-Leftovers($App, [string]$Version, [string]$Back) {
     $running = @(Get-Ours $App | ForEach-Object { $_.Path })
-    foreach ($old in $versions | Where-Object { $_ -ne $Version -and $_ -ne $previous }) {
+    foreach ($old in Get-InstalledVersions $App | Where-Object { $_ -ne $Version -and $_ -ne $Back }) {
         $folder = Get-VersionFolder $App $old
         if ($running -like "$([Management.Automation.WildcardPattern]::Escape($folder))\*") { continue }
         Remove-Item $folder -Recurse -Force
         Write-InstallLog $App "removed the old version $old"
     }
+    $names = @($App.Fetch | ForEach-Object File)
+    Get-ChildItem (Join-Path $App.Root 'fetched') -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -notin $names } | Remove-Item -Force
 }
 
 # ---- Files and rights ----
@@ -147,14 +184,32 @@ function Get-Sid([string]$User) {
     (New-Object Security.Principal.NTAccount $User).Translate([Security.Principal.SecurityIdentifier]).Value
 }
 
+# Takes what is in $Folder already from whoever made it: the owner of a file may always change its
+# rights, whatever its folder allows. Not what is in $Except, where others may write.
+function Reset-Content([string]$Folder, [string[]]$Except = @()) {
+    foreach ($one in Get-ChildItem $Folder -Force | Where-Object { $_.FullName -notin $Except }) {
+        $links = @($one) + @(if ($one.PSIsContainer) { Get-ChildItem $one.FullName -Recurse -Force }) |
+            Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }
+        if ($links) { throw "$($links[0].FullName) is a link" }
+        Invoke-Icacls $one.FullName '/setowner', $script:Admins, '/T'
+        Invoke-Icacls $one.FullName '/reset', '/T'
+    }
+}
+
 # Where the programs lie, only administrators write: a task of the system runs what is there, and a
 # library beside a program would be loaded with it. Users may run them.
 function Protect-Programs($App) {
     $run = "$($script:Users):(OI)(CI)RX"
-    Protect-Folder (Join-Path $App.Root 'app') $run
-    if ($App.Fetch) { Protect-Folder (Join-Path $App.Root 'fetched') $run }
-    foreach ($place in $App.Programs | ForEach-Object Place | Where-Object { $_ } | Sort-Object -Unique) {
-        Protect-Folder (Join-Path $App.Root $place) $run
+    # Nobody may rename what is in it: it has the rights that ProgramData gives, and no others.
+    New-OwnFolder $App.Root
+    Invoke-Icacls $App.Root '/setowner', $script:Admins
+    Invoke-Icacls $App.Root '/reset'
+    $open = @($App.Folders.Keys | ForEach-Object { Join-Path $App.Root $_ })
+    $places = @($App.Programs | ForEach-Object Place | Where-Object { $_ } | Sort-Object -Unique)
+    foreach ($name in @('app') + @(if ($App.Fetch) { 'fetched' }) + $places) {
+        $folder = Join-Path $App.Root $name
+        Protect-Folder $folder $run
+        Reset-Content $folder $open
     }
 }
 
@@ -229,7 +284,7 @@ function Get-FileNotes($App) {
     $file = Join-Path $App.Root 'app\files.json'
     if (Test-Path $file) {
         try {
-            $read = Get-Content $file -Raw | ConvertFrom-Json
+            $read = Get-Content $file -Raw -Encoding UTF8 | ConvertFrom-Json
             foreach ($one in $read.PSObject.Properties) { $notes[$one.Name] = @{ laid = "$($one.Value.laid)"; seen = "$($one.Value.seen)" } }
         } catch {
             # Without it every file counts as somebody's own, and none is lost.
@@ -241,7 +296,7 @@ function Get-FileNotes($App) {
 }
 
 function Set-FileNotes($App, [hashtable]$Notes) {
-    $Notes | ConvertTo-Json | Set-Content (Join-Path $App.Root 'app\files.json')
+    $Notes | ConvertTo-Json | Set-Content (Join-Path $App.Root 'app\files.json') -Encoding UTF8
 }
 
 # The files that come with a version and belong to people afterwards, as pairs of the path under the
@@ -260,30 +315,40 @@ function Get-FilesOf($App, [string]$Folder) {
     }
 }
 
+# The whole file or nothing of it.
+function Copy-Whole([string]$From, [string]$To) {
+    New-Item -ItemType Directory -Force (Split-Path $To) | Out-Null
+    Copy-Item -LiteralPath $From "$To.part" -Force
+    Move-Item -LiteralPath "$To.part" $To -Force
+}
+
 # Lays one down where there is none, and where it is as we wrote it. What somebody has changed stays,
 # and the new one lies beside it, once.
 function Install-Files($App, [string]$Folder) {
     $notes = Get-FileNotes $App
-    foreach ($file in @(Get-FilesOf $App $Folder)) {
-        $to = Join-Path $App.Root $file.Name
-        $new = Get-Hash $file.From
-        $note = if ($notes.ContainsKey($file.Name)) { $notes[$file.Name] } else { @{ laid = ''; seen = '' } }
-        $is = if (Test-Path -LiteralPath $to) { Get-Hash $to } else { '' }
-        if (-not $is -or $is -eq $note.laid) {
-            if ($is -ne $new) {
-                New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
-                Copy-Item -LiteralPath $file.From $to -Force
+    try {
+        foreach ($file in @(Get-FilesOf $App $Folder)) {
+            $to = Join-Path $App.Root $file.Name
+            $new = Get-Hash $file.From
+            $note = if ($notes.ContainsKey($file.Name)) { $notes[$file.Name] } else { @{ laid = ''; seen = '' } }
+            $is = if (Test-Path -LiteralPath $to) { Get-Hash $to } else { '' }
+            if ($is -eq $new) {
+                $note.laid = $new
+            } elseif (-not $is -or $is -eq $note.laid) {
+                Copy-Whole $file.From $to
+                $note.laid = $new
+                if (-not $is) { $App.Brought.Add($file.Name) }
+            } elseif ($note.seen -ne $new) {
+                Copy-Whole $file.From "$to.new"
+                Write-InstallLog $App "$($file.Name) was changed here and stays; the one of this version is $($file.Name).new"
             }
-            $note.laid = $new
-            if (-not $is) { $App.Brought.Add($file.Name) }
-        } elseif ($is -ne $new -and $note.seen -ne $new) {
-            Copy-Item -LiteralPath $file.From "$to.new" -Force
-            Write-InstallLog $App "$($file.Name) was changed here and stays; the one of this version is $($file.Name).new"
+            $note.seen = $new
+            $notes[$file.Name] = $note
         }
-        $note.seen = $new
-        $notes[$file.Name] = $note
+    } finally {
+        # Also of those that were laid down before one that could not be.
+        Set-FileNotes $App $notes
     }
-    Set-FileNotes $App $notes
 }
 
 # Takes away those that only a version that did not work has brought: the one before may not know
@@ -312,24 +377,32 @@ function Test-Fetched($File, [string]$Path) {
     (Test-Path $Path) -and (Get-Item $Path).Length -eq $File.Size -and (Get-Hash $Path) -eq $File.Sha256
 }
 
+# Under its name with the sum behind it lies a file that waits for its version, or that the version
+# before had.
+function Get-Waiting([string]$To, [string]$Sum) { "$To.$($Sum.ToLower())" }
+
 # Fetches what is not there yet. Nothing has to stop for it: a file that is in use is replaced later.
 function Receive-Files($App) {
     foreach ($file in $App.Fetch) {
         $to = Join-Path $App.Root "fetched\$($file.File)"
-        if ((Test-Fetched $file $to) -or (Test-Fetched $file "$to.part")) { continue }
+        $waiting = Get-Waiting $to $file.Sha256
+        if ((Test-Fetched $file $to) -or (Test-Fetched $file $waiting)) { continue }
         Write-InstallLog $App "fetching $($file.Url)"
-        Save-Url $file.Url "$to.part"
-        if (-not (Test-Fetched $file "$to.part")) {
-            Remove-Item "$to.part" -Force
+        Save-Url $file.Url $waiting
+        if (-not (Test-Fetched $file $waiting)) {
+            Remove-Item $waiting -Force
             throw "$($file.Url) is not the file that is wanted"
         }
     }
 }
 
+# The one that was there is kept until the new version works: the way back needs no network.
 function Complete-Files($App) {
     foreach ($file in $App.Fetch) {
         $to = Join-Path $App.Root "fetched\$($file.File)"
-        if (-not (Test-Fetched $file $to)) { Move-Item "$to.part" $to -Force }
+        if (Test-Fetched $file $to) { continue }
+        if (Test-Path $to) { Move-Item $to (Get-Waiting $to (Get-Hash $to)) -Force }
+        Move-Item (Get-Waiting $to $file.Sha256) $to -Force
     }
 }
 
@@ -384,6 +457,28 @@ function Register-Program($App, $Program, [string]$Version) {
     $task.SetSecurityDescriptor($task.GetSecurityDescriptor(4) + "(A;;GRGX;;;$(Get-Sid $App.User))", 0)
 }
 
+# Turns the tasks on again when an installation never came to its end: the computer lost its power, or
+# the window was closed. It is there only while one runs.
+function Register-Resume($App) {
+    $path = Get-TaskPath $App
+    $command = "Get-ScheduledTask -TaskPath '$path' | Enable-ScheduledTask; " +
+        "Get-ScheduledTask -TaskPath '$path' | Where-Object TaskName -notin '$script:UpdateTask', '$script:ResumeTask' | Start-ScheduledTask; " +
+        "Unregister-ScheduledTask -TaskPath '$path' -TaskName '$script:ResumeTask' -Confirm:`$false"
+    $task = @{
+        TaskPath = $path
+        TaskName = $script:ResumeTask
+        Action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -Command `"$command`""
+        Trigger = @((New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(30)))
+        Principal = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
+        Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+    }
+    Register-ScheduledTask @task -Force | Out-Null
+}
+
+function Unregister-Own($App, [string]$Name) {
+    Unregister-ScheduledTask -TaskPath (Get-TaskPath $App) -TaskName $Name -Confirm:$false -ErrorAction SilentlyContinue
+}
+
 function Register-Update($App, [string]$Version) {
     $script = Join-Path (Get-VersionFolder $App $Version) 'update.ps1'
     $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Root "{1}" -User "{2}"' -f $script, $App.Root, $App.User
@@ -420,7 +515,7 @@ function Set-Firewall($App, [string]$Version) {
 function Register-Version($App, [string]$Version) {
     Set-Firewall $App $Version
     foreach ($program in $App.Programs) { Register-Program $App $program $Version }
-    $wanted = @($App.Programs | ForEach-Object Task)
+    $wanted = @($App.Programs | ForEach-Object Task) + $script:ResumeTask
     # A version from before this part has no such script.
     if ($App.Update -and (Test-Path (Join-Path (Get-VersionFolder $App $Version) 'Wstack.Install.psm1'))) {
         Register-Update $App $Version
@@ -465,7 +560,7 @@ function Request-End($App, $Program) {
 # or they would start it again meanwhile. What stays is left alone, unless -All.
 function Stop-App($App, [switch]$All) {
     $staying = if ($All) { @() } else { @($App.Programs | Where-Object Stays) }
-    $kept = @($staying | ForEach-Object Task) + $script:UpdateTask
+    $kept = @($staying | ForEach-Object Task) + $script:UpdateTask + $script:ResumeTask
     Get-ScheduledTask -TaskPath (Get-TaskPath $App) -ErrorAction SilentlyContinue |
         Where-Object { $_.TaskName -notin $kept } | Disable-ScheduledTask | Out-Null
     $names = @($staying | ForEach-Object Exe)
@@ -491,7 +586,7 @@ function Stop-App($App, [switch]$All) {
         Stop-Process -InputObject $one.Process -Force -ErrorAction SilentlyContinue
         if (-not $one.Process.WaitForExit(15000)) { throw "$($one.Name) $($one.Process.Id) does not end" }
     }
-    Unregister-ScheduledTask -TaskPath (Get-TaskPath $App) -TaskName $script:EndTask -Confirm:$false -ErrorAction SilentlyContinue
+    Unregister-Own $App $script:EndTask
 }
 
 # The port of the page: a key in a file of settings, in a section or before the first one.
@@ -564,16 +659,19 @@ function Install-App([string]$Source, [string]$Root = '', [string]$User = '') {
     Protect-Programs $app
     Grant-Folders $app
     Receive-Files $app
+    $running = $app
+    $isStarted = $false
     try {
-        Stop-App $app
-        Copy-Version $app $Source $version
-        Use-Version $app $version
-        Start-App $app
-        $status = Wait-App $app $version
-    } catch {
-        $why = $_
-        $running = $app
         try {
+            Register-Resume $app
+            Stop-App $app
+            Copy-Version $app $Source $version
+            Use-Version $app $version
+            Start-App $app
+            $status = Wait-App $app $version
+            $isStarted = $true
+        } catch {
+            $why = $_
             Write-InstallLog $app "$version is not installed: $($why.Exception.Message)"
             if ($previous -and $previous -ne $version -and (Test-Path (Get-VersionFolder $app $previous))) {
                 Write-InstallLog $app "going back to $previous"
@@ -584,15 +682,15 @@ function Install-App([string]$Source, [string]$Root = '', [string]$User = '') {
                 Use-Version $old $previous
                 $running = $old
             }
-        } finally {
-            # Also with a full disk, where not even the log can be written.
-            Start-App $running
+            throw $why
         }
+    } finally {
+        # Whatever happened, also when somebody has pressed Ctrl+C: what was stopped runs again.
+        if (-not $isStarted) { Start-App $running }
+        Unregister-Own $app $script:ResumeTask
         if ($running -ne $app) { Confirm-WayBack $running $previous $version }
-        throw $why
     }
     Complete-Install $app $version
-    Remove-Item (Join-Path $app.Root 'failed.txt') -ErrorAction SilentlyContinue
     Write-InstallLog $app "$version is installed"
     $status
 }
@@ -603,7 +701,7 @@ function Confirm-WayBack($App, [string]$Version, [string]$Failed) {
     try {
         Wait-App $App $Version | Out-Null
         Write-InstallLog $App "$Version works again"
-        Set-Content (Join-Path $App.Root 'failed.txt') $Failed -NoNewline
+        Set-Skipped $App $Failed
     } catch {
         Write-InstallLog $App "nor does the one before: $($_.Exception.Message)"
     }
@@ -611,9 +709,13 @@ function Confirm-WayBack($App, [string]$Version, [string]$Failed) {
 
 # Takes the application out of the computer. What is in its folder stays.
 function Uninstall-App([string]$Source, [string]$Root = '') {
-    $app = Read-App $Source $Root $env:USERNAME
-    Stop-App $app -All
+    $app = Read-App $Source $Root
     $path = Get-TaskPath $app
+    # Whose programs they are: only this user can ask the icon to end.
+    $task = Get-ScheduledTask -TaskPath $path -ErrorAction SilentlyContinue |
+        Where-Object TaskName -EQ $app.Programs[0].Task
+    $app.User = if ($task) { $task.Principal.UserId } else { $env:USERNAME }
+    Stop-App $app -All
     Get-ScheduledTask -TaskPath $path -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false
     Get-NetFirewallRule -Group $app.Name -ErrorAction SilentlyContinue | Remove-NetFirewallRule
     Write-InstallLog $app "removed the tasks and the firewall rules; $($app.Root) stays"
@@ -635,11 +737,16 @@ function Get-Reason($App, [string]$Version) {
     if ($Version -notmatch '^\d+\.\d+\.\d+$') { return "'$Version' is no version" }
     $current = Get-CurrentVersion $App
     if ($current -and [version]$Version -le [version]$current) { return "$current is not older than $Version" }
-    if ((Get-NotedVersion $App 'failed.txt') -eq $Version) { return "$Version did not work here" }
+    $until = Get-NotedVersion $App 'skip.txt'
+    if ($until -and [version]$Version -le [version]$until) { return "$until did not work here, or somebody has gone back from it" }
     ''
 }
 
-function Test-IsTime($Update, [int]$Hour) { $Hour -ge $Update.Hours[0] -and $Hour -lt $Update.Hours[1] }
+# The hours may go over midnight.
+function Test-IsTime($Update, [int]$Hour) {
+    $from, $to = $Update.Hours
+    if ($from -le $to) { $Hour -ge $from -and $Hour -lt $to } else { $Hour -ge $from -or $Hour -lt $to }
+}
 
 # Installs the newest release when there is one. A task of the system runs it every hour; it changes
 # something only in the hours that the application gives, or with -Now. A file update.off in the folder

@@ -83,6 +83,19 @@ Describe 'Versions side by side' {
         '0.1.0', '0.2.0', '0.2.0' | ForEach-Object { Add-Version $app $_ }
         Get-InstalledVersions $app | Should -Be @('0.1.0', '0.2.0')
     }
+    It 'does not keep a newer one that did not work as the way back' {
+        '0.1.0', '0.2.0' | ForEach-Object { Add-Version $app $_ }
+        New-Item -ItemType Directory (Get-VersionFolder $app '0.3.0') | Out-Null
+        Add-Version $app '0.2.0'
+        Get-InstalledVersions $app | Should -Be @('0.1.0', '0.2.0')
+    }
+    It 'works also when an old one cannot be removed' {
+        '0.1.0', '0.2.0' | ForEach-Object { Add-Version $app $_ }
+        $held = [IO.File]::Open((Join-Path (Get-VersionFolder $app '0.1.0') 'a.exe'), 'Open', 'Read', 'None')
+        try { Add-Version $app '0.3.0' } finally { $held.Close() }
+        Get-CurrentVersion $app | Should -Be '0.3.0'
+        Get-Content (Join-Path $app.Root 'logs\install.log') -Raw | Should -Match 'not everything old could be removed'
+    }
     It 'keeps one of which something still runs' {
         '0.1.0', '0.2.0' | ForEach-Object { Add-Version $app $_ }
         Mock -ModuleName Wstack.Install Get-Ours { [pscustomobject]@{ Path = $global:runs; Name = 'a.exe' } }
@@ -140,6 +153,39 @@ Describe 'Files that belong to people' {
         Remove-Item (Join-Path $app.Root 'wall\a.toml.new')
         Install-Files $app $second
         Join-Path $app.Root 'wall\a.toml.new' | Should -Not -Exist
+    }
+    It 'follow again when somebody has taken the new one over' {
+        Install-Files $app (New-Files 'one' 'a.toml')
+        Set-Content (Join-Path $app.Root 'wall\a.toml') 'mine'
+        Install-Files $app (New-Files 'two' 'a.toml')
+        Move-Item (Join-Path $app.Root 'wall\a.toml.new') (Join-Path $app.Root 'wall\a.toml') -Force
+        Install-Files $app (New-Files 'two' 'a.toml')
+        Install-Files $app (New-Files 'three' 'a.toml')
+        Read-File 'wall\a.toml' | Should -Be 'three'
+    }
+    It 'follow when another installer has laid down the same' {
+        Set-Content (Join-Path $app.Root 'config.toml') 'one'
+        Install-Files $app (New-Files 'one' 'a.toml')
+        Install-Files $app (New-Files 'two' 'a.toml')
+        Read-File 'config.toml' | Should -Be 'two'
+    }
+    It 'are known by their names in every language' {
+        $name = "$([char]0x017E)al$([char]0x013E).toml"
+        Install-Files $app (New-Files 'one' $name)
+        Install-Files $app (New-Files 'two' $name)
+        Read-File "wall\$name" | Should -Be 'two'
+    }
+    It 'go back as well when one of them could not be written' {
+        $first = New-Files 'one' 'a.toml', 'c.toml'
+        Install-Files $app $first
+        $app.Brought.Clear()
+        $held = [IO.File]::Open((Join-Path $app.Root 'wall\c.toml'), 'Open', 'Read', 'Read')
+        try { { Install-Files $app (New-Files 'two' 'a.toml', 'b.toml', 'c.toml') } | Should -Throw } finally { $held.Close() }
+        Remove-Brought $app
+        Install-Files $app $first
+        'a.toml', 'c.toml' | ForEach-Object { Read-File "wall\$_" | Should -Be 'one' }
+        Join-Path $app.Root 'wall\b.toml' | Should -Not -Exist
+        Get-ChildItem $app.Root -Filter '*.new' -Recurse | Should -BeNullOrEmpty
     }
     It 'stay when they were there before the first installation' {
         Set-Content (Join-Path $app.Root 'config.toml') 'old'
@@ -204,6 +250,20 @@ Describe 'Rights' {
         Grant-Folders $app
         Get-Rights $file | Should -Contain 'S-1-5-32-545 Modify, Synchronize'
     }
+    It 'takes what lay there from whoever made it, but not where they may write' {
+        foreach ($name in 'app\9.9.9\update.ps1', 'placed\state\mine.txt') {
+            $file = Join-Path $app.Root $name
+            New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null
+            Set-Content $file 'x'
+            & icacls.exe $file /grant '*S-1-5-32-545:F' /Q | Out-Null
+            & icacls.exe $file /setowner '*S-1-5-32-545' /Q | Out-Null
+        }
+        Protect-Programs $app
+        $file = Join-Path $app.Root 'app\9.9.9\update.ps1'
+        Get-Rights $file | Should -Be ($closed + 'S-1-5-32-545 ReadAndExecute, Synchronize')
+        (Get-Acl $file).GetOwner([Security.Principal.SecurityIdentifier]).Value | Should -Be 'S-1-5-32-544'
+        Get-Rights (Join-Path $app.Root 'placed\state\mine.txt') | Should -Contain 'S-1-5-32-545 FullControl'
+    }
     It 'refuses a folder that leads elsewhere' {
         $link = Join-Path $TestDrive 'link'
         New-Item -ItemType Junction $link -Target (Join-Path $app.Root 'app') | Out-Null
@@ -226,6 +286,21 @@ Describe 'Files from elsewhere' {
         Get-Content $file | Should -Be 'foo'
         Receive-Files $app
         Should -Invoke -ModuleName Wstack.Install Save-Url -Times 1 -Exactly
+    }
+    It 'are there for the way back without the network' {
+        Mock -ModuleName Wstack.Install Save-Url { [IO.File]::WriteAllText($File, 'foo') }
+        [IO.File]::WriteAllText($file, 'bar')
+        $old = New-App "Fetch = @(@{ File = 'tool.exe'; Url = 'https://x/gone'; Size = 3; Sha256 = '$((Get-FileHash $file).Hash)' })"
+        $old.Root = $app.Root
+        Receive-Files $app
+        Complete-Files $app
+        Get-Content $file | Should -Be 'foo'
+        Receive-Files $old
+        Complete-Files $old
+        Get-Content $file | Should -Be 'bar'
+        Should -Invoke -ModuleName Wstack.Install Save-Url -Times 1 -Exactly
+        Remove-Leftovers $old '1.0.0' ''
+        (Get-ChildItem (Join-Path $app.Root 'fetched')).Name | Should -Be 'tool.exe'
     }
     It 'are refused when they are something else' {
         Mock -ModuleName Wstack.Install Save-Url { [IO.File]::WriteAllText($File, 'bar') }
@@ -341,11 +416,23 @@ Describe 'Install-App' {
     }
     It 'starts everything again when it cannot even write its log' {
         Add-Exe
-        Mock -ModuleName Wstack.Install Write-InstallLog { if ($Message -match 'not installed') { throw 'the disk is full' } }
+        Mock -ModuleName Wstack.Install Add-Content { throw 'the disk is full' }
         Mock -ModuleName Wstack.Install Stop-App { throw 'it does not end' }
         Mock -ModuleName Wstack.Install Start-App {}
-        { Install-App $bundle $app.Root $me } | Should -Throw 'the disk is full'
+        { Install-App $bundle $app.Root $me } | Should -Throw 'it does not end'
         Should -Invoke -ModuleName Wstack.Install Start-App -Times 1 -Exactly
+    }
+    It 'starts everything again when somebody breaks it off' {
+        Add-Exe
+        Mock -ModuleName Wstack.Install Stop-App {}
+        Mock -ModuleName Wstack.Install Start-App {}
+        # As with Ctrl+C, no catch sees it.
+        Mock -ModuleName Wstack.Install Copy-Version { break }
+        foreach ($once in 1) { Install-App $bundle $app.Root $me }
+        Should -Invoke -ModuleName Wstack.Install Start-App -Times 1 -Exactly
+        Should -Invoke -ModuleName Wstack.Install Copy-Version -Times 1 -Exactly
+        Get-CurrentVersion $app | Should -Be ''
+        Get-ScheduledTask -TaskPath '\wstack-test\' -TaskName 'resume' -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
     }
     It 'does not blame a version when the one before does not work either' {
         Add-Exe
@@ -355,7 +442,7 @@ Describe 'Install-App' {
         Mock -ModuleName Wstack.Install Wait-App { throw 'nobody is logged on' }
         { Install-App $bundle $app.Root $me } | Should -Throw 'nobody is logged on'
         Get-CurrentVersion $app | Should -Be '0.1.0'
-        Join-Path $app.Root 'failed.txt' | Should -Not -Exist
+        Join-Path $app.Root 'skip.txt' | Should -Not -Exist
     }
 }
 
@@ -368,12 +455,22 @@ Describe 'Update' {
         Get-Reason $app '1.9.0' | Should -Match 'not older'
         Get-Reason $app '1.8.9' | Should -Match 'not older'
         Get-Reason $app 'latest' | Should -Match 'no version'
-        Set-Content (Join-Path $app.Root 'failed.txt') '1.10.0'
+        Set-Skipped $app '1.10.0'
+        Set-Skipped $app '1.9.5'
         Get-Reason $app '1.10.0' | Should -Match 'did not work'
         Get-Reason $app '1.10.1' | Should -Be ''
     }
+    It 'does not take back that somebody has gone back by hand' {
+        $app = New-App
+        '1.0.0', '1.1.0', '1.0.0', '1.0.0' | ForEach-Object { Add-Version $app $_ }
+        Get-Reason $app '1.1.0' | Should -Match 'gone back'
+        Add-Version $app '1.1.0'
+        Join-Path $app.Root 'skip.txt' | Should -Not -Exist
+    }
     It 'has its hours' {
         2, 3, 4, 5 | ForEach-Object { Test-IsTime $app.Update $_ } | Should -Be @($false, $true, $true, $false)
+        $app.Update.Hours = 23, 2
+        22, 23, 1, 2 | ForEach-Object { Test-IsTime $app.Update $_ } | Should -Be @($false, $true, $true, $false)
     }
     It 'finds the sum of a file' {
         Get-Sum "aa  x.zip`r`nbb *y.zip`n" 'y.zip' | Should -Be 'bb'
