@@ -1,8 +1,6 @@
 //! A file that is replaced in one step.
 
-#[cfg(unix)]
-use std::fs::File;
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::path::{Path, PathBuf};
@@ -239,25 +237,18 @@ pub(crate) fn read(file: &Path) -> Result<Vec<u8>> {
     patiently(|| std::fs::read(file), HELD, std::thread::sleep)
 }
 
-/// Has what is in a file also under another name, before something takes its place. The file itself
-/// stays: so there is no moment without one.
+/// Copies a file before something takes its place. The file itself stays: so there is no moment
+/// without one. No link, or who changes the one by hand would change the other.
 pub(crate) fn keep_as(file: &Path, other: &Path) -> Result<()> {
-    if let Err(error) = std::fs::remove_file(other)
-        && error.kind() != ErrorKind::NotFound
-    {
-        return Err(error);
+    let copied = std::fs::copy(file, other);
+    if copied.is_err() {
+        // A part of it, when the disk is full.
+        let _ = std::fs::remove_file(other);
+    } else if let Ok(other) = File::open(other) {
+        // Windows does not do it for who only reads, and writes it down within seconds.
+        let _ = other.sync_all();
     }
-    keep_by(file, other, |file, other| std::fs::hard_link(file, other))
-}
-
-/// Not every disk has links.
-fn keep_by(file: &Path, other: &Path, link: impl Fn(&Path, &Path) -> Result<()>) -> Result<()> {
-    link(file, other).or_else(|_| {
-        std::fs::copy(file, other).map(|_| ()).inspect_err(|_| {
-            // A part of it, when the disk is full.
-            let _ = std::fs::remove_file(other);
-        })
-    })
+    copied.map(|_| ())
 }
 
 /// Not every folder can do it, such as one of another computer, and one that may only be written in
@@ -333,9 +324,8 @@ mod tests {
         assert_eq!(std::fs::read(at("other")).unwrap(), b"1");
         keep_as(&at("file"), &at("other")).unwrap();
         assert_eq!(std::fs::read(at("other")).unwrap(), b"2");
-        let none = |_: &Path, _: &Path| Err(ErrorKind::Unsupported.into());
-        keep_by(&at("file"), &at("copy"), none).unwrap();
-        assert_eq!(std::fs::read(at("copy")).unwrap(), b"2");
+        std::fs::write(at("file"), "by hand").unwrap();
+        assert_eq!(std::fs::read(at("other")).unwrap(), b"2");
         std::fs::create_dir(at("folder")).unwrap();
         keep_as(&at("file"), &at("folder")).unwrap_err();
     }
