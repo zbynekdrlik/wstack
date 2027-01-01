@@ -52,10 +52,16 @@ pub fn replace(file: &Path, content: &[u8], to: For) -> Result<()> {
 
 /// Somebody may have put the file on another disk.
 pub(crate) fn behind_links(file: &Path) -> PathBuf {
+    behind_links_for(file, own_user())
+}
+
+/// Goes by the links of this user and of root.
+fn behind_links_for(file: &Path, user: u32) -> PathBuf {
     let mut file = file.to_path_buf();
     // Links can go in a circle.
     for _ in 0..16 {
-        let Some(to) = std::fs::read_link(&file).ok().filter(|_| is_trusted(&file)) else {
+        let may_lead = whose(&file).is_some_and(|whose| whose == user || whose == 0);
+        let Some(to) = std::fs::read_link(&file).ok().filter(|_| may_lead) else {
             break;
         };
         file = file.parent().unwrap_or(Path::new("")).join(to);
@@ -63,22 +69,20 @@ pub(crate) fn behind_links(file: &Path) -> PathBuf {
     file
 }
 
-#[cfg(unix)]
-fn is_trusted(link: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    let own = rustix::process::geteuid().as_raw();
-    std::fs::symlink_metadata(link).is_ok_and(|link| may_lead(link.uid(), own))
+/// On Windows only an administrator makes links, so all are as if of root.
+fn own_user() -> u32 {
+    #[cfg(unix)]
+    return rustix::process::geteuid().as_raw();
+    #[cfg(not(unix))]
+    0
 }
 
-#[cfg(unix)]
-fn may_lead(whose: u32, own: u32) -> bool {
-    whose == own || whose == 0
-}
-
-/// Only an administrator can make one there.
-#[cfg(not(unix))]
-fn is_trusted(_: &Path) -> bool {
-    true
+fn whose(link: &Path) -> Option<u32> {
+    let link = std::fs::symlink_metadata(link).ok()?;
+    #[cfg(unix)]
+    return Some(std::os::unix::fs::MetadataExt::uid(&link));
+    #[cfg(not(unix))]
+    Some(link).map(|_| 0)
 }
 
 fn write(new: &Path, old: &Path, content: &[u8], to: For) -> Result<()> {
@@ -250,11 +254,29 @@ mod tests {
         assert_eq!(read("circle"), b"3");
     }
 
+    /// Needs a user who is not root, as CI has.
     #[cfg(unix)]
     #[test]
-    fn nobody_else_leads_root_somewhere() {
-        assert!(may_lead(1000, 1000) && may_lead(0, 1000) && may_lead(0, 0));
-        assert!(!may_lead(1000, 0) && !may_lead(1000, 1001));
+    fn a_link_of_somebody_else_leads_nowhere() {
+        let folder = tempfile::tempdir().unwrap();
+        let link = folder.path().join("link");
+        std::os::unix::fs::symlink("there", &link).unwrap();
+        assert_eq!(behind_links_for(&link, own_user() + 1), link);
+        assert_eq!(behind_links(&link), folder.path().join("there"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cannot_be_written_down_is_no_fault() {
+        written_down(Ok(())).unwrap();
+        for kind in [
+            ErrorKind::InvalidInput,
+            ErrorKind::PermissionDenied,
+            ErrorKind::Unsupported,
+        ] {
+            written_down(Err(kind.into())).unwrap();
+        }
+        written_down(Err(ErrorKind::StorageFull.into())).unwrap_err();
     }
 
     #[test]

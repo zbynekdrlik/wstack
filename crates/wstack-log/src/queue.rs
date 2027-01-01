@@ -274,6 +274,19 @@ mod tests {
     }
 
     #[test]
+    fn nobody_takes_the_place_of_what_waits() {
+        let disk = Disk::default();
+        let queue = Queue::new(disk.clone()).unwrap();
+        queue.waiting.store(1, Ordering::SeqCst);
+        queue.say(b"an error\n");
+        queue.waiting.store(0, Ordering::SeqCst);
+        queue.say(b"a\n");
+        queue.flush(LONG);
+        let hole = "1 lines are missing here: the disk did not follow\n";
+        assert_eq!(*disk.hold(), format!("{hole}a\n"));
+    }
+
+    #[test]
     fn others_are_heard_while_it_waits_for_the_disk() {
         let disk = Disk::default();
         let queue = Queue::new(disk.clone()).unwrap();
