@@ -73,6 +73,34 @@ async fn a_surface_sees_the_strips_and_what_is_not_known_yet() {
 }
 
 #[tokio::test]
+async fn a_surface_hears_what_a_device_does_now() {
+    let (desk, address) = mixer().await;
+    let (surface, _live) = surface(address, READ);
+    let gate = |state: &wstack_mixer::State| state.at["voc1"].devices["gate"].clone();
+    assert_eq!(gate(&there(&surface).await).does, None);
+    let says = |does: Option<&str>| {
+        desk.now("voc1", |now| {
+            now.devices.get_mut("gate").unwrap().does = does.map(Into::into);
+        });
+    };
+    for does in [Some("waits"), Some("knows"), None, Some("looks")] {
+        says(does);
+        until(&surface, |seen| {
+            gate(seen.state.as_ref().unwrap()).does.as_deref() == does
+        })
+        .await;
+    }
+    let rev = desk.state().rev;
+    says(Some("looks"));
+    assert_eq!(desk.state().rev, rev, "the same word is no change");
+
+    let mut others = strips();
+    others[0].devices[0].values.pop();
+    desk.list("Monday", others).unwrap();
+    assert_eq!(gate(&desk.state()).does.as_deref(), Some("looks"));
+}
+
+#[tokio::test]
 async fn a_step_is_done_and_its_values_are_there_with_the_answer() {
     let (_, address) = mixer().await;
     let (surface, _live) = surface(address, WRITE);

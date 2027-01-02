@@ -6,9 +6,9 @@ An application takes a part by a tag, and of the part only the half that it need
 
 ```toml
 # the server
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.40.0", features = ["serve"] }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.41.0", features = ["serve"] }
 # the page, compiled to WebAssembly
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.40.0" }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.41.0" }
 ```
 
 | Part | Without a feature | Features |
@@ -231,6 +231,8 @@ while let Some(job) = jobs.blocking_recv() {
 // Whenever something is new: `desk.now("voc1", |now| now.fader = …)`, `desk.peaks(list, &peaks)`,
 // `desk.loudness(list, &places)`, `desk.sound("voc1", "before", &block)`.
 ```
+
+A device says with `state` whether it runs, and with `does` what it is busy with, in a word such as `waits` or `knows` that the mixer and its surfaces agree on by themselves. A surface that does not know a word never takes it for "ready".
 
 Step and ramp are checked already: the version of the list, the strip, what it can, and the range. What only the mixer knows, such as a plug-in that still starts, it answers with `answered` or `refused`. The server is started as that of `wstack-state` above, with `set_nodelay`. The mixer's own page goes through its login: a layer around the router puts `May::Write` into the request's extensions.
 
