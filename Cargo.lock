@@ -2187,7 +2187,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "listen-page"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "futures-util",
  "gloo-net",
@@ -2238,7 +2238,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "login-page"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "futures-util",
  "gloo-timers",
@@ -2251,7 +2251,7 @@ dependencies = [
 
 [[package]]
 name = "look-page"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "leptos",
  "wstack-look",
@@ -2701,7 +2701,7 @@ dependencies = [
 
 [[package]]
 name = "parts-page"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "leptos",
  "wstack-look",
@@ -2941,7 +2941,7 @@ dependencies = [
 
 [[package]]
 name = "push-page"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "gloo-net",
  "leptos",
@@ -3605,7 +3605,7 @@ dependencies = [
 
 [[package]]
 name = "serve-pages"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "aide",
  "axum",
@@ -3820,7 +3820,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "state-page"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "leptos",
  "schemars",
@@ -4506,7 +4506,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "view-page"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "futures-util",
  "gloo-net",
@@ -4926,7 +4926,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "wstack-https"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -4952,14 +4952,14 @@ dependencies = [
 
 [[package]]
 name = "wstack-install"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
 name = "wstack-keep"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "rustix",
  "serde",
@@ -4969,7 +4969,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-listen"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "js-sys",
  "opus",
@@ -4980,7 +4980,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-log"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "tempfile",
  "tracing",
@@ -4989,7 +4989,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-login"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "argon2",
  "axum",
@@ -5012,7 +5012,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-look"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "js-sys",
  "leptos",
@@ -5022,7 +5022,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-mixer"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "aide",
  "axum",
@@ -5042,7 +5042,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-page"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "axum",
  "http-body-util",
@@ -5052,7 +5052,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-push"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -5079,7 +5079,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-state"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "aide",
  "axum",
@@ -5104,7 +5104,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-tray"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "arboard",
  "gtk",
@@ -5125,7 +5125,7 @@ dependencies = [
 
 [[package]]
 name = "wstack-view"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "axum",
  "bytes",

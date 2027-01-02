@@ -6,9 +6,9 @@ An application takes a part by a tag, and of the part only the half that it need
 
 ```toml
 # the server
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.39.0", features = ["serve"] }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.40.0", features = ["serve"] }
 # the page, compiled to WebAssembly
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.39.0" }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.40.0" }
 ```
 
 | Part | Without a feature | Features |
@@ -204,6 +204,8 @@ view! {
 ```
 
 What is pressed without a connection is not done later. `remote.ask` in place of `send` says what came of it. What is not in the state is asked for with `page::get`, which loads the page anew when somebody on the way, such as Cloudflare Access, wants a sign-in, or with `page::ask`, which never does and says that one has to sign in: that one is for asking again and again. [pages/state](pages/state/src/main.rs) is such a page.
+
+A server can have several doors, each with a state of its own: `Door::router` is nested at a path, `.nest_service("/show/sunday", door.router(…))` (with `.nest` its page would not be at `/show/sunday/`), and the page follows it with `Remote::start_at("/show/sunday/api/v1", page)`. A page knows that path from its own address only when it runs; `status` is given then as `format!("{show}/api/status").leak()`. A door that lies `beside` another one is behind both, so both need the same `domains`.
 
 A mixer says by a `Desk` which strips it has, what each can do and how it stands, and gets what is asked of it out of one queue. Nobody else has to know anything of it before:
 

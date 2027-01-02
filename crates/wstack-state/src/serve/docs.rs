@@ -3,11 +3,12 @@ use std::any::TypeId;
 use aide::openapi::OpenApi;
 use aide::scalar::Scalar;
 use aide::transform::TransformOpenApi;
-use axum::Router;
+use axum::extract::OriginalUri;
 use axum::http::HeaderName;
 use axum::http::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE};
 use axum::response::Html;
 use axum::routing::get;
+use axum::{Json, Router};
 use schemars::{JsonSchema, SchemaGenerator, schema_for};
 use serde_json::{Value, json};
 
@@ -16,6 +17,8 @@ use crate::{Api, ClientMessage, Never, ServerMessage};
 const PAGE: &str = "/api/v1/docs";
 const OPENAPI: &str = "/api/v1/openapi.json";
 const MESSAGES: &str = "/api/v1/messages.json";
+/// From the page. A door may be nested at a path, which it does not know before somebody asks.
+const OPENAPI_BESIDE: &str = "openapi.json";
 
 /// A foreign page could lay ours under something else that people click on.
 const OWN_FRAMES: [(HeaderName, &str); 1] = [(CONTENT_SECURITY_POLICY, "frame-ancestors 'self'")];
@@ -42,16 +45,28 @@ where
     A::Warning: JsonSchema,
     A::Told: JsonSchema,
 {
-    let openapi = json!(description).to_string();
+    let openapi = json!(description);
     let server = schema_for!(ServerMessage<A::State, A::Code, A::Warning>);
     let messages = json!({"client": client::<A>(), "server": server}).to_string();
     let page = page(&description.info.title);
     let json =
         |text: String| get(move || async move { ([(CONTENT_TYPE, "application/json")], text) });
     Router::new()
-        .route(OPENAPI, json(openapi))
+        .route(
+            OPENAPI,
+            get(async move |OriginalUri(asked): OriginalUri| Json(placed(openapi, asked.path()))),
+        )
         .route(MESSAGES, json(messages))
         .route(PAGE, get(move || async move { (OWN_FRAMES, Html(page)) }))
+}
+
+/// The description with the path of its door in front of all addresses: else whoever tries a command
+/// of a nested door changes the state of the one at the root.
+fn placed(mut openapi: Value, asked: &str) -> Value {
+    if let Some(door) = asked.strip_suffix(OPENAPI).filter(|door| !door.is_empty()) {
+        openapi["servers"] = json!([{"url": door}]);
+    }
+    openapi
 }
 
 /// What a client sends, together with what the application's clients tell without an answer.
@@ -96,7 +111,7 @@ fn page(title: &str) -> String {
     let theirs =
         format!("spec: {{\n                        url: '{OPENAPI}'\n                    }}");
     let ours = format!(
-        "url: '{OPENAPI}', withDefaultFonts: false, hideClientButton: true, \
+        "url: '{OPENAPI_BESIDE}', withDefaultFonts: false, hideClientButton: true, \
          theme: 'default', customCss: '{LOOK}'"
     );
     Scalar::new(OPENAPI)

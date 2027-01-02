@@ -62,7 +62,8 @@ pub struct Page<A: Api> {
     /// for each version.
     pub version: &'static str,
     /// Where the server says what it is, such as `/api/status`: JSON with its `version`, and with
-    /// `"state": "off"` while the application is switched off. See [`Server`].
+    /// `"state": "off"` while the application is switched off. See [`Server`]. One that the page
+    /// makes of its own address is given with [`String::leak`]: it is there as long as the page.
     pub status: &'static str,
     /// What the person reads.
     pub words: fn(Notice<'_, A>) -> String,
@@ -100,6 +101,8 @@ pub struct Remote<A: Api> {
     /// When something came the last time.
     heard: StoredValue<f64>,
     page: StoredValue<Arc<Page<A>>>,
+    /// The path of its door, without the `/` at the end.
+    door: StoredValue<String>,
 }
 
 impl<A: Api> Copy for Remote<A> {}
@@ -114,6 +117,14 @@ impl<A: Api> Remote<A> {
     /// Connects to `/api/v1/ws` of the server that the page came from.
     #[must_use]
     pub fn start(page: Page<A>) -> Self {
+        Self::start_at("/api/v1", page)
+    }
+
+    /// Connects to the door at this path of the server that the page came from, such as
+    /// `/show/sunday/api/v1`: for a server with several doors, each nested under a path of its own.
+    /// It is the path that has `ws` in it, from the root on.
+    #[must_use]
+    pub fn start_at(door: &str, page: Page<A>) -> Self {
         let (commands, wanted) = mpsc::unbounded();
         let remote = Self {
             state: RwSignal::new(None),
@@ -126,6 +137,7 @@ impl<A: Api> Remote<A> {
             commands: StoredValue::new(commands),
             heard: StoredValue::new(now()),
             page: StoredValue::new(Arc::new(page)),
+            door: StoredValue::new(format!("/{}", door.trim_matches('/'))),
         };
         // A phone that slept has an old state on the screen, and its timers begin only now. Safari
         // before 14 tells it to the document alone.
@@ -237,7 +249,7 @@ impl<A: Api> Remote<A> {
         talk: &mut Talk<A>,
         wanted: &mut mpsc::UnboundedReceiver<Wanted<A>>,
     ) -> bool {
-        let Ok(mut socket) = WebSocket::open(&address()) else {
+        let Ok(mut socket) = WebSocket::open(&self.door.with_value(|door| address(door))) else {
             return false;
         };
         let client = self.page.with_value(|page| page.client.clone());
@@ -551,9 +563,9 @@ async fn say<A: Api>(socket: &mut WebSocket, message: &ClientMessage<A::Command>
     socket.send(Message::Text(text)).await.is_ok()
 }
 
-fn address() -> String {
+fn address(door: &str) -> String {
     let here = window().location();
     let is_safe = here.protocol().is_ok_and(|protocol| protocol == "https:");
     let kind = if is_safe { "wss" } else { "ws" };
-    format!("{kind}://{}/api/v1/ws", here.host().unwrap_or_default())
+    format!("{kind}://{}{door}/ws", here.host().unwrap_or_default())
 }

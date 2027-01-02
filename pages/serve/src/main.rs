@@ -115,7 +115,12 @@ fn built(page: &str, name: &str) -> Option<Cow<'static, [u8]>> {
 }
 
 async fn state_page(request: Request) -> Response {
-    let answer = wstack_page::answer(|name| built("state", name), &request);
+    let files: wstack_page::Files = |name| built("state", name);
+    // The same page for each lamp: it knows by its address which one is its own.
+    let answer = match request.uri().path() {
+        "/show/two/" => wstack_page::file(files, "index.html", &request),
+        _ => wstack_page::answer(files, &request),
+    };
     answer.unwrap_or_else(|| StatusCode::NOT_FOUND.into_response())
 }
 
