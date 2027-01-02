@@ -109,6 +109,11 @@ pub struct Now {
 pub struct DeviceNow {
     pub on: Value<bool>,
     pub state: DeviceState,
+    /// What it is busy with while it runs, in a word of its own, such as `waits` or `knows`. A
+    /// surface that does not know the word shows it as it is, or nothing: it never takes it for
+    /// one that means "ready".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub does: Option<String>,
     /// By the id of the value.
     pub values: BTreeMap<String, Value<f64>>,
 }
@@ -274,6 +279,7 @@ mod tests {
         let gate = DeviceNow {
             on: Value::is(true),
             state: DeviceState::PassedBy("no licence".into()),
+            does: Some("looks".into()),
             values: [("depth".to_owned(), Value::is(4.0))].into(),
         };
         let ramp = Ramp {
@@ -305,7 +311,7 @@ mod tests {
             "mute": "unknown",
             "devices": {"gate": {
                 "on": {"is": true}, "state": {"passedBy": "no licence"},
-                "values": {"depth": {"is": 4.0}},
+                "does": "looks", "values": {"depth": {"is": 4.0}},
             }},
             "ramp": {"to": "down", "ms": 300, "by": "scene", "end": {"ended": "hub"}},
         });
@@ -333,6 +339,15 @@ mod tests {
         let mut said = to_value(state()).unwrap();
         said["at:a"] = json!(7);
         assert!(from_value::<State>(said).is_err());
+    }
+
+    #[test]
+    fn a_device_that_says_nothing_of_what_it_does() {
+        let mut gate = state().at["a"].devices["gate"].clone();
+        gate.does = None;
+        let said = to_value(&gate).unwrap();
+        assert_eq!(said.get("does"), None, "older surfaces get what they got");
+        assert_eq!(from_value::<DeviceNow>(said).unwrap(), gate);
     }
 
     #[test]

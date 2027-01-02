@@ -2,6 +2,10 @@
 
 What an application has to do is said with each breaking change.
 
+## 0.41.0
+
+- `wstack-mixer`: a device says in a word what it does now, in `DeviceNow::does` (#111). Older surfaces and mixers understand the new ones. What to do: whoever writes out a `DeviceNow` field by field adds `does: None` or `..DeviceNow::default()`. Others have nothing to do.
+
 ## 0.40.0
 
 - `wstack-state`: `Remote::start_at` connects a page to a door that is not at `/api/v1`, for a server with several states and a door for each (#109). The description of a nested door and its `docs` lead to that door. Nothing to do.
